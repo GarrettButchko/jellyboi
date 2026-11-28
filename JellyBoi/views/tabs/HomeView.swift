@@ -79,13 +79,15 @@ struct HomeView: View {
                             } else {
                                 if preferences.showHomeCarousel && !viewModel.carouselItemIDs.isEmpty {
                                     Carousel(
-                                        title: viewModel.carouselTitle,
                                         namespace: zoomTransition,
                                         initialIndex: viewModel.carouselSnappedIndex ?? viewModel.carouselItemIDs.count
                                     ) { item in
                                         guard let client = serverViewModel.client else { return nil }
-                                        return item.imageWithTitleURL(client: client, seriesLookup: { libraryViewModel.item(for: $0) })
-                                            ?? item.backdropURL(client: client)
+                                        return item.imageWithTitleURL(
+                                            client: client,
+                                            seriesLookup: { libraryViewModel.item(for: $0) },
+                                            allowUntaggedEpisodeThumb: true
+                                        )
                                     } onSelect: { itemID in
                                         let item = libraryViewModel.item(for: itemID)
                                         zoomSourceID = item?.zoomTransitionID(isCarousel: true)
@@ -205,8 +207,11 @@ struct HomeView: View {
             var carouselURLs: [URL] = []
             for itemID in viewModel.carouselItemIDs {
                 guard let item = libraryViewModel.item(for: itemID) else { continue }
-                guard let url = item.imageWithTitleURL(client: client, seriesLookup: { libraryViewModel.item(for: $0) })
-                    ?? item.backdropURL(client: client) else { continue }
+                guard let url = item.imageWithTitleURL(
+                    client: client,
+                    seriesLookup: { libraryViewModel.item(for: $0) },
+                    allowUntaggedEpisodeThumb: true
+                ) else { continue }
                 carouselURLs.append(url)
                 SDWebImageManager.shared.loadImage(
                     with: url,
@@ -323,8 +328,11 @@ private struct HomeHeroBackdrop: View {
            AppPreferences.shared.showHomeBlurredBackdrop,
            let activeID = coordinator.heroItemID ?? defaultItemID,
            let activeItem = libraryViewModel.item(for: activeID),
-           let url = activeItem.imageWithTitleURL(client: client, seriesLookup: seriesLookup)
-            ?? activeItem.backdropURL(client: client) {
+           let url = activeItem.imageWithTitleURL(
+               client: client,
+               seriesLookup: seriesLookup,
+               allowUntaggedEpisodeThumb: true
+           ) {
             HeroBackdropView(
                 url: url,
                 itemID: activeID,

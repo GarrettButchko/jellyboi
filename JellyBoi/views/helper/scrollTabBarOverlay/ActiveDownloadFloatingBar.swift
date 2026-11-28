@@ -119,7 +119,6 @@ struct ActiveDownloadFloatingBar: View {
                 DownloadThumbnailView(
                     imageURL: posterURL,
                     isEpisode: false,
-                    isShow: true,
                     size: .compact
                 )
                 .id("thumb-poster-\(posterURL.absoluteString)")
@@ -141,7 +140,6 @@ struct ActiveDownloadFloatingBar: View {
                 DownloadThumbnailView(
                     imageURL: posterURL,
                     isEpisode: true,
-                    isShow: false,
                     size: .compact
                 )
                 .id("thumb-poster-\(posterURL.absoluteString)")
@@ -163,7 +161,6 @@ struct ActiveDownloadFloatingBar: View {
                 DownloadThumbnailView(
                     imageURL: posterURL,
                     isEpisode: false,
-                    isShow: false,
                     size: .compact
                 )
                 .id("thumb-poster-\(posterURL.absoluteString)")

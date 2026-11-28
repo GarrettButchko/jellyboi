@@ -151,7 +151,7 @@ extension MediaDetailViewModel {
         }
     }
 
-    func selectSeason(_ index: Int, client: JellyfinClient? = nil, userID: String? = nil) async {
+    func selectSeason(_ index: Int) async {
         guard seasons.indices.contains(index) else { return }
         selectedSeasonIndex = index
     }

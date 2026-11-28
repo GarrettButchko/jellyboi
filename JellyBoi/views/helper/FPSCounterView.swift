@@ -32,8 +32,8 @@ public final class FPSMonitor {
         minFPS = 120
         maxFPS = 0
 
-        let link = CADisplayLink(target: DisplayLinkTarget { [weak self] timestamp, targetTimestamp in
-            self?.tick(timestamp: timestamp, targetTimestamp: targetTimestamp)
+        let link = CADisplayLink(target: DisplayLinkTarget { [weak self] timestamp in
+            self?.tick(timestamp: timestamp)
         }, selector: #selector(DisplayLinkTarget.onTick(link:)))
 
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -52,7 +52,7 @@ public final class FPSMonitor {
         maxFPS = currentFPS
     }
 
-    private func tick(timestamp: CFTimeInterval, targetTimestamp: CFTimeInterval) {
+    private func tick(timestamp: CFTimeInterval) {
         if lastTimestamp == 0 {
             lastTimestamp = timestamp
             return
@@ -86,15 +86,15 @@ public final class FPSMonitor {
 }
 
 private final class DisplayLinkTarget: NSObject {
-    private let action: (CFTimeInterval, CFTimeInterval) -> Void
+    private let action: (CFTimeInterval) -> Void
 
-    init(action: @escaping (CFTimeInterval, CFTimeInterval) -> Void) {
+    init(action: @escaping (CFTimeInterval) -> Void) {
         self.action = action
         super.init()
     }
 
     @objc func onTick(link: CADisplayLink) {
-        action(link.timestamp, link.targetTimestamp)
+        action(link.timestamp)
     }
 }
 

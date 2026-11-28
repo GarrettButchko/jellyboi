@@ -40,10 +40,7 @@ extension MediaDetailView {
                     }
                     let isPlayDisabled = detailVM.isPlayDisabled || playbackManager.isPreparing
                     Button {
-                        detailVM.handlePlayTap(
-                            playbackManager: playbackManager,
-                            serverViewModel: serverViewModel
-                        )
+                        detailVM.handlePlayTap()
                     } label: {
                         Image(systemName: "play.fill")
                             .font(.system(size: 16, weight: .semibold))

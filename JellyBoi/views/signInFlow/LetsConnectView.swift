@@ -79,20 +79,17 @@ struct LetsConnectView: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 24)
-        .animation(.default, value: viewModel.serverCheckState)
-        .animation(.default, value: viewModel.discoveredServers.count)
     }
 
     // MARK: - URL Card
 
     private var urlCard: some View {
-        VStack(spacing: 0) {
-            urlRow
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 25, style: .continuous)
-                .fill(Color.sub)
-        }
+        urlRow
+            .background {
+                RoundedRectangle(cornerRadius: 25, style: .continuous)
+                    .fill(Color.sub)
+            }
+            .animation(.default, value: viewModel.serverCheckState)
     }
 
 
@@ -154,6 +151,7 @@ struct LetsConnectView: View {
                     .fill(Color.sub)
             }
         }
+        .animation(.default, value: viewModel.discoveredServers.count)
     }
 
     private var urlRow: some View {
@@ -161,13 +159,17 @@ struct LetsConnectView: View {
             Image(systemName: "globe")
                 .foregroundStyle(Color.appAccent)
                 .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
 
-            TextField(text: $serverURL) {
-                Text(verbatim: "https://jellyfin.example.com")
+            TextField(
+                "Server URL",
+                text: $serverURL,
+                prompt: Text(verbatim: "https://jellyfin.example.com")
                     .foregroundStyle(Color.mainOpp.opacity(0.4))
-            }
+            )
             .textFieldStyle(.plain)
             .keyboardType(.URL)
+            .textContentType(.URL)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .submitLabel(.done)
@@ -181,7 +183,7 @@ struct LetsConnectView: View {
             }
             .focused($urlFieldFocused)
             .foregroundStyle(Color.mainOpp)
-            .frame(height: inputHeight)
+            .frame(minHeight: inputHeight)
             .onChange(of: serverURL) { _, newValue in
                 viewModel.scheduleServerCheck(urlString: newValue)
             }
@@ -189,8 +191,14 @@ struct LetsConnectView: View {
             checkStateIcon
         }
         .padding(16)
-        .contentShape(Rectangle())
-        .onTapGesture { urlFieldFocused = true }
+        .background {
+            // Keep tap-to-focus behind TextField so SwiftUI does not wrap it in a competing gesture recognizer.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    urlFieldFocused = true
+                }
+        }
     }
 
     @ViewBuilder

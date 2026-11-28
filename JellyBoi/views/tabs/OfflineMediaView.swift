@@ -157,7 +157,10 @@ struct OfflineMediaView: View {
                             ForEach(episodes, id: \.id) { episode in
                                 MediaCard(
                                     item: episode,
-                                    posterURL: posterURL(for: episode),
+                                    posterURL: episode.posterURL(
+                                        client: serverViewModel.client,
+                                        preferSeriesPosterForEpisodes: true
+                                    ),
                                     namespace: zoomTransition,
                                     onSelect: {
                                         selectedItem = episode
@@ -179,7 +182,10 @@ struct OfflineMediaView: View {
             ForEach(items, id: \.id) { item in
                 MediaCard(
                     item: item,
-                    posterURL: posterURL(for: item),
+                    posterURL: item.posterURL(
+                        client: serverViewModel.client,
+                        preferSeriesPosterForEpisodes: true
+                    ),
                     namespace: zoomTransition,
                     onSelect: {
                         selectedItem = item
@@ -189,15 +195,6 @@ struct OfflineMediaView: View {
                 .equatable()
             }
         }
-    }
-
-    private func posterURL(for item: BaseItemDto) -> URL? {
-        guard let client = serverViewModel.client else { return nil }
-        if item.type == .episode {
-            return item.seriesPosterURL(client: client)
-                ?? item.posterURL(client: client)
-        }
-        return item.posterURL(client: client)
     }
 
     // MARK: - Retry Button & Offline Indicator

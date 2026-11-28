@@ -24,11 +24,8 @@ extension DownloadManager {
                 if aActive && !bActive { return true }
                 if bActive && !aActive { return false }
                 // Preserve episode order for the same series
-                if let sA = a.item.parentIndexNumber, let sB = b.item.parentIndexNumber,
-                   let eA = a.item.indexNumber, let eB = b.item.indexNumber,
-                   (a.item.seriesID == b.item.seriesID || a.item.seriesName == b.item.seriesName) {
-                    if sA != sB { return sA < sB }
-                    return eA < eB
+                if let sameSeriesOrder = DownloadItem.isOrderedSameSeriesEpisode(a, b) {
+                    return sameSeriesOrder
                 }
                 return a.dateAdded < b.dateAdded
             }

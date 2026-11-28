@@ -128,19 +128,13 @@ struct ContentView: View {
                     }
                     #endif
 
-                    if playerVM.upNextState.isVisible, let nextItem = playerVM.nextItem {
+                    if playerVM.upNextState.isVisible, playerVM.nextItem != nil {
                         UpNextOverlayView(
-                            nextItem: nextItem,
                             state: playerVM.upNextState,
                             areControlsVisible: playerVM.areControlsVisible,
                             onPlayNow: {
                                 Task {
                                     await playerVM.playNextItem()
-                                }
-                            },
-                            onDismiss: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    playerVM.dismissUpNextOverlay()
                                 }
                             }
                         )

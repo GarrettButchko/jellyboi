@@ -11,7 +11,6 @@ import LoggingKit
 
 public enum DownloadPostProcessor {
     public static func processDownloadedFile(
-        itemID: String,
         itemTitle: String,
         tempLocation: URL,
         destinationURL: URL,

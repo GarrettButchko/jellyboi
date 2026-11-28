@@ -26,7 +26,6 @@ struct DownloadsSheet: View {
     var showsCompletedInSeries: Bool
     var showsTopBar: Bool?
     var customDetents: Set<PresentationDetent>?
-    var onDismiss: (() -> Void)?
 
     // MARK: - Initializers
 
@@ -35,8 +34,7 @@ struct DownloadsSheet: View {
         customTitle: String? = nil,
         allowsDrillDown: Bool = true,
         showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil,
-        onDismiss: (() -> Void)? = nil
+        customDetents: Set<PresentationDetent>? = nil
     ) {
         self.initialMode = .allActive
         self.customTitle = customTitle
@@ -44,7 +42,6 @@ struct DownloadsSheet: View {
         self.showsCompletedInSeries = true
         self.showsTopBar = showsTopBar
         self.customDetents = customDetents
-        self.onDismiss = onDismiss
     }
 
     /// Series-specific downloads sheet (replaces ShowDownloadsSheet).
@@ -54,8 +51,7 @@ struct DownloadsSheet: View {
         customTitle: String? = nil,
         showsCompletedInSeries: Bool = true,
         showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil,
-        onDismiss: (() -> Void)? = nil
+        customDetents: Set<PresentationDetent>? = nil
     ) {
         self.initialMode = .series(id: seriesID, name: seriesName)
         self.customTitle = customTitle
@@ -63,7 +59,6 @@ struct DownloadsSheet: View {
         self.showsCompletedInSeries = showsCompletedInSeries
         self.showsTopBar = showsTopBar
         self.customDetents = customDetents
-        self.onDismiss = onDismiss
     }
 
     /// Mode-based initializer for flexible programmatic control.
@@ -73,8 +68,7 @@ struct DownloadsSheet: View {
         allowsDrillDown: Bool = true,
         showsCompletedInSeries: Bool = true,
         showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil,
-        onDismiss: (() -> Void)? = nil
+        customDetents: Set<PresentationDetent>? = nil
     ) {
         self.initialMode = mode
         self.customTitle = customTitle
@@ -82,7 +76,6 @@ struct DownloadsSheet: View {
         self.showsCompletedInSeries = showsCompletedInSeries
         self.showsTopBar = showsTopBar
         self.customDetents = customDetents
-        self.onDismiss = onDismiss
     }
 
     // MARK: - Environment

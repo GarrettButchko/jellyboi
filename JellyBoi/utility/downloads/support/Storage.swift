@@ -189,16 +189,7 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
 
             let uncompletedItems = loaded.values
                 .filter { $0.status == .queued }
-                .sorted { a, b in
-                    // Preserve episode order for the same series
-                    if let sA = a.item.parentIndexNumber, let sB = b.item.parentIndexNumber,
-                       let eA = a.item.indexNumber, let eB = b.item.indexNumber,
-                       (a.item.seriesID == b.item.seriesID || a.item.seriesName == b.item.seriesName) {
-                        if sA != sB { return sA < sB }
-                        return eA < eB
-                    }
-                    return a.dateAdded < b.dateAdded
-                }
+                .sorted { DownloadItem.isOrderedSameSeriesEpisode($0, $1) ?? ($0.dateAdded < $1.dateAdded) }
             let queue = uncompletedItems.map(\.id)
             primeExistenceCache(knownExistingFileNames: existingFileNames)
             AppLogger.info("Loaded \(loaded.count) downloads from index (\(queue.count) queued)")

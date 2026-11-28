@@ -245,10 +245,7 @@ struct StorageSettingsView: View {
         isRefreshingArtwork = true
 
         Task {
-            await libraryViewModel.refreshMediaArtwork(
-                using: serverViewModel.client,
-                userID: serverViewModel.currentUser?.id
-            )
+            await libraryViewModel.refreshMediaArtwork(using: serverViewModel.client)
             refreshSizes()
             isRefreshingArtwork = false
             TransientStatusSignal.shared.pending = StatusMessage(

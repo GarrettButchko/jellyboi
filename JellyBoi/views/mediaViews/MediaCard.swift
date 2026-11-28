@@ -19,6 +19,7 @@ struct MediaCard: View, Equatable {
     let onSelect: () -> Void
     var zoomID: AnyHashable? = nil
     var imageAspectRatio: CGFloat? = nil
+    var preferSeriesPosterForEpisodes: Bool = false
     var onContinueWatching: (() -> Void)? = nil
     var onStartFromBeginning: (() -> Void)? = nil
     var onResetProgress: (() -> Void)? = nil
@@ -31,6 +32,7 @@ struct MediaCard: View, Equatable {
         onSelect: @escaping () -> Void = {},
         zoomID: AnyHashable? = nil,
         imageAspectRatio: CGFloat? = nil,
+        preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
         onStartFromBeginning: (() -> Void)? = nil,
         onResetProgress: (() -> Void)? = nil
@@ -42,6 +44,7 @@ struct MediaCard: View, Equatable {
         self.onSelect = onSelect
         self.zoomID = zoomID
         self.imageAspectRatio = imageAspectRatio
+        self.preferSeriesPosterForEpisodes = preferSeriesPosterForEpisodes
         self.onContinueWatching = onContinueWatching
         self.onStartFromBeginning = onStartFromBeginning
         self.onResetProgress = onResetProgress
@@ -55,6 +58,7 @@ struct MediaCard: View, Equatable {
         onSelect: @escaping () -> Void = {},
         zoomID: AnyHashable? = nil,
         imageAspectRatio: CGFloat? = nil,
+        preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
         onStartFromBeginning: (() -> Void)? = nil,
         onResetProgress: (() -> Void)? = nil
@@ -66,6 +70,7 @@ struct MediaCard: View, Equatable {
         self.onSelect = onSelect
         self.zoomID = zoomID
         self.imageAspectRatio = imageAspectRatio
+        self.preferSeriesPosterForEpisodes = preferSeriesPosterForEpisodes
         self.onContinueWatching = onContinueWatching
         self.onStartFromBeginning = onStartFromBeginning
         self.onResetProgress = onResetProgress
@@ -94,7 +99,8 @@ struct MediaCard: View, Equatable {
         lhs.fallbackItem?.userData?.unplayedItemCount == rhs.fallbackItem?.userData?.unplayedItemCount &&
         lhs.posterURL == rhs.posterURL &&
         lhs.zoomID == rhs.zoomID &&
-        lhs.imageAspectRatio == rhs.imageAspectRatio
+        lhs.imageAspectRatio == rhs.imageAspectRatio &&
+        lhs.preferSeriesPosterForEpisodes == rhs.preferSeriesPosterForEpisodes
     }
 
     private var isFavorite: Bool {
@@ -190,7 +196,12 @@ struct MediaCard: View, Equatable {
 
     @ViewBuilder
     private func cardButton(item: BaseItemDto, isWatched: Bool, isWatching: Bool, watchProgress: Double?) -> some View {
-        let resolvedPosterURL = posterURL ?? serverViewModel?.client.flatMap { item.posterURL(client: $0) }
+        let resolvedPosterURL = posterURL ?? serverViewModel?.client.flatMap { client in
+            if preferSeriesPosterForEpisodes && item.type == .episode {
+                return item.seriesPosterURL(client: client) ?? item.posterURL(client: client)
+            }
+            return item.posterURL(client: client)
+        }
 
         let baseButton = Button(action: onSelect) {
             posterImageView(url: resolvedPosterURL)
@@ -269,25 +280,25 @@ struct MediaCard: View, Equatable {
 
     @ViewBuilder
     private func posterImageView(url: URL?) -> some View {
-        ZStack {
+        Group {
             if isRedacted {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color.mainOpp.opacity(0.08))
             } else {
-                
-
-                if let url {
-                    WebImage(url: url) { phase in
-                        if let image = phase.image {
-                            image
-                                .resizable()
-                                .scaledToFit()
+                placeholder
+                    .overlay {
+                        if let url {
+                            WebImage(url: url) { phase in
+                                if let image = phase.image {
+                                    image
+                                        .resizable()
+                                        .scaledToFill()
+                                }
+                            }
+                            .cancelOnDisappear(true)
                         }
                     }
-                    .cancelOnDisappear(true)
-                } else {
-                    placeholder
-                }
+                    .clipped()
             }
         }
         .frame(maxWidth: .infinity)

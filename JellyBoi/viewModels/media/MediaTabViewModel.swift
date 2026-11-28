@@ -67,9 +67,9 @@ final class MediaTabViewModel {
     private let library: LibraryViewModel
     private let downloadManager: DownloadManager
 
-    init(library: LibraryViewModel? = nil, downloadManager: DownloadManager? = nil) {
-        self.library = library ?? .shared
-        self.downloadManager = downloadManager ?? .shared
+    init() {
+        self.library = .shared
+        self.downloadManager = .shared
     }
 
     // MARK: - Regular Library Items (IDs)
@@ -94,14 +94,14 @@ final class MediaTabViewModel {
         #if DEBUG
         if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
         #endif
-        return library.movieIDs.filter { library.item(for: $0)?.userData?.isFavorite == true }
+        return library.movieIDs.filter { library.item(for: $0)?.isFavorite == true }
     }
 
     var favoriteShowIDs: [String] {
         #if DEBUG
         if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
         #endif
-        return library.tvShowIDs.filter { library.item(for: $0)?.userData?.isFavorite == true }
+        return library.tvShowIDs.filter { library.item(for: $0)?.isFavorite == true }
     }
 
     /// Only show favorite episodes if the whole show isn't starred.
@@ -111,7 +111,7 @@ final class MediaTabViewModel {
         #endif
         let starredShowIDs = Set(favoriteShowIDs)
         return library.episodeIDs.filter { epID in
-            guard let ep = library.item(for: epID), ep.userData?.isFavorite == true else { return false }
+            guard let ep = library.item(for: epID), ep.isFavorite else { return false }
             let showID = library.parentSeriesId(for: ep) ?? ep.parentBackdropItemID
             if let showID, starredShowIDs.contains(showID) {
                 return false
@@ -124,7 +124,7 @@ final class MediaTabViewModel {
         #if DEBUG
         if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
         #endif
-        return library.collectionIDs.filter { library.item(for: $0)?.userData?.isFavorite == true }
+        return library.collectionIDs.filter { library.item(for: $0)?.isFavorite == true }
     }
 
     // MARK: - Download State & Filtering

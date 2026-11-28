@@ -106,8 +106,11 @@ struct ServerSignInView: View {
                     Image(systemName: "person")
                         .foregroundStyle(Color.appAccent)
                         .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+
                     TextField("Username", text: $viewModel.username)
                         .textFieldStyle(.plain)
+                        .textContentType(.username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .focused($focusedField, equals: .username)
@@ -116,12 +119,16 @@ struct ServerSignInView: View {
                             focusedField = .password
                         }
                         .foregroundStyle(Color.mainOpp)
-                        .frame(height: inputHeight)
+                        .frame(minHeight: inputHeight)
                 }
                 .padding(16)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    focusedField = .username
+                .background {
+                    // Keep tap-to-focus behind TextField so SwiftUI does not wrap it in a competing gesture recognizer.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            focusedField = .username
+                        }
                 }
 
                 Divider()
@@ -132,8 +139,11 @@ struct ServerSignInView: View {
                     Image(systemName: "lock")
                         .foregroundStyle(Color.appAccent)
                         .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+
                     SecureField("Password", text: $viewModel.password)
                         .textFieldStyle(.plain)
+                        .textContentType(.password)
                         .focused($focusedField, equals: .password)
                         .submitLabel(.go)
                         .onSubmit {
@@ -145,12 +155,16 @@ struct ServerSignInView: View {
                             }
                         }
                         .foregroundStyle(Color.mainOpp)
-                        .frame(height: inputHeight)
+                        .frame(minHeight: inputHeight)
                 }
                 .padding(16)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    focusedField = .password
+                .background {
+                    // Keep tap-to-focus behind SecureField so SwiftUI does not wrap it in a competing gesture recognizer.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            focusedField = .password
+                        }
                 }
             }
             .background {

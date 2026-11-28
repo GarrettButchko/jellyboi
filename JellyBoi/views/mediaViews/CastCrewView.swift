@@ -219,9 +219,9 @@ struct CastCrewView: View {
     @ViewBuilder
     private var biographyText: some View {
         if let overview = viewModel.overview, !overview.isEmpty {
-            ExpandableText(overview, sheetTitle: "Biography")
+            ExpandableText(overview)
         } else if viewModel.isLoading {
-            ExpandableText(defaultCastCrewBiography, sheetTitle: "Biography")
+            ExpandableText(defaultCastCrewBiography)
         }
     }
 

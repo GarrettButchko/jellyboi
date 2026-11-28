@@ -106,16 +106,32 @@ public nonisolated struct DownloadItem: Codable, Identifiable, Sendable, Equatab
 
     public var title: String {
         if item.type == .episode {
-            var label = ""
-            if let s = item.parentIndexNumber, let e = item.indexNumber {
-                label = "S\(s) E\(e)"
+            let designation = item.formattedEpisodeNumber
+            let name = item.name.flatMap { $0.isEmpty ? nil : $0 }
+            switch (designation, name) {
+            case let (.some(designation), .some(name)):
+                return "\(designation) • \(name)"
+            case let (.some(designation), .none):
+                return designation
+            case let (.none, .some(name)):
+                return name
+            case (.none, .none):
+                return "Episode"
             }
-            if let name = item.name, !name.isEmpty {
-                label = label.isEmpty ? name : "\(label) • \(name)"
-            }
-            return label.isEmpty ? (item.name ?? "Episode") : label
         }
         return item.name ?? "Movie"
+    }
+
+    /// Compares two download items belonging to the same series by season and episode number.
+    /// Returns `nil` when either item lacks season/episode indices or they belong to different series.
+    public static func isOrderedSameSeriesEpisode(_ lhs: DownloadItem, _ rhs: DownloadItem) -> Bool? {
+        guard let sA = lhs.item.parentIndexNumber, let sB = rhs.item.parentIndexNumber,
+              let eA = lhs.item.indexNumber, let eB = rhs.item.indexNumber,
+              (lhs.item.seriesID == rhs.item.seriesID || lhs.item.seriesName == rhs.item.seriesName) else {
+            return nil
+        }
+        if sA != sB { return sA < sB }
+        return eA < eB
     }
 
     public static func formattedRemainingTime(from seconds: TimeInterval?) -> String? {
@@ -146,15 +162,8 @@ public nonisolated struct DownloadItem: Codable, Identifiable, Sendable, Equatab
         Self.formattedRemainingTime(from: estimatedTimeRemaining) ?? "Estimating..."
     }
 
-    public func statusIcon(isCompleted: Bool = false) -> String {
-        if isCompleted {
-            return "checkmark.circle.fill"
-        }
-        return status.icon
-    }
-
     public var statusIcon: String {
-        statusIcon(isCompleted: false)
+        status.icon
     }
 
     public var formattedFileSize: String {
@@ -172,14 +181,7 @@ public nonisolated struct DownloadItem: Codable, Identifiable, Sendable, Equatab
     }
 
     // Don't change format
-    public func statusText(isCompleted: Bool = false) -> String {
-        if isCompleted || status == .completed {
-            if !formattedFileSize.isEmpty {
-                return "\(formattedFileSize)"
-            }
-            return "Downloaded"
-        }
-
+    public var statusText: String {
         switch status {
         case .downloading:
             if let time = Self.formattedRemainingTime(from: estimatedTimeRemaining) {
@@ -195,16 +197,12 @@ public nonisolated struct DownloadItem: Codable, Identifiable, Sendable, Equatab
             return "Queued"
         case .completed:
             if !formattedFileSize.isEmpty {
-                return "\(formattedFileSize) • Downloaded"
+                return "\(formattedFileSize)"
             }
             return "Downloaded"
         case .failed:
             return "Failed"
         }
-    }
-
-    public var statusText: String {
-        statusText(isCompleted: false)
     }
 
     public var formatBadge: String {

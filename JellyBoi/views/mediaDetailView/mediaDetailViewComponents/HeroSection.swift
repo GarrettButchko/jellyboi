@@ -19,15 +19,10 @@ extension MediaDetailView {
         if DebugSettings.shared.hidePoster { return nil }
         #endif
         // Main detail artwork is always requested at full quality.
-        if displayItem.type == .episode {
-            return displayItem.thumbnailURL(
-                client: serverViewModel.client,
-                parameters: .thumbnail(maxWidth: 360, quality: 100)
-            )
-        }
-        return displayItem.posterURL(
+        return displayItem.detailPosterURL(
             client: serverViewModel.client,
-            parameters: .detailPoster(quality: 100)
+            thumbnailParameters: .thumbnail(maxWidth: 360, quality: 100),
+            posterParameters: .detailPoster(quality: 100)
         )
     }
 
@@ -36,10 +31,10 @@ extension MediaDetailView {
         #if DEBUG
         if DebugSettings.shared.hidePoster { return nil }
         #endif
-        if displayItem.type == .episode {
-            return displayItem.thumbnailURL(client: serverViewModel.client, parameters: .thumbnail(maxWidth: 360, quality: 65))
-        }
-        return displayItem.posterURL(client: serverViewModel.client, parameters: .poster(maxWidth: 280, quality: 65))
+        return displayItem.detailPosterURL(
+            client: serverViewModel.client,
+            posterParameters: .poster(maxWidth: 280, quality: 65)
+        )
     }
 
     /// Low-resolution thumbnail for backdrop blur (saves 94% GPU/memory overhead).

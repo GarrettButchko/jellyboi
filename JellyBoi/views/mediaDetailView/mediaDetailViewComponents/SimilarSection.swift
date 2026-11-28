@@ -53,12 +53,10 @@ extension MediaDetailView {
                 selectedRelatedItem = LibraryViewModel.shared[relatedItem]
             },
             posterURL: { relatedItem in
-                guard let client = serverViewModel.client else { return nil }
-                if relatedItem.type == .episode {
-                    return relatedItem.seriesPosterURL(client: client)
-                        ?? relatedItem.posterURL(client: client)
-                }
-                return relatedItem.posterURL(client: client)
+                relatedItem.posterURL(
+                    client: serverViewModel.client,
+                    preferSeriesPosterForEpisodes: true
+                )
             }
         )
     }

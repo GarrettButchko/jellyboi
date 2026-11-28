@@ -46,18 +46,15 @@ enum DownloadThumbnailSize: Equatable {
 struct DownloadThumbnailView: View, Equatable {
     let imageURL: URL?
     let isEpisode: Bool
-    var isShow: Bool
     var size: DownloadThumbnailSize
 
     init(
         imageURL: URL?,
         isEpisode: Bool,
-        isShow: Bool = false,
         size: DownloadThumbnailSize = .regular
     ) {
         self.imageURL = imageURL
         self.isEpisode = isEpisode
-        self.isShow = isShow
         self.size = size
     }
 
@@ -71,7 +68,6 @@ struct DownloadThumbnailView: View, Equatable {
         self.init(
             imageURL: url,
             isEpisode: isEp,
-            isShow: item.group?.type == .show,
             size: size
         )
     }
@@ -85,7 +81,6 @@ struct DownloadThumbnailView: View, Equatable {
         self.init(
             imageURL: url,
             isEpisode: false,
-            isShow: group.groupInfo?.type != .collection,
             size: size
         )
     }
@@ -126,7 +121,6 @@ struct DownloadThumbnailView: View, Equatable {
     static func == (lhs: DownloadThumbnailView, rhs: DownloadThumbnailView) -> Bool {
         lhs.imageURL == rhs.imageURL &&
         lhs.isEpisode == rhs.isEpisode &&
-        lhs.isShow == rhs.isShow &&
         lhs.size == rhs.size
     }
 }

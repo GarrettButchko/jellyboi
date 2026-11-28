@@ -201,10 +201,10 @@ final class PlaybackReporter {
 
     private func updateTimeline(positionSeconds: Double, durationSeconds: Double) {
         if positionSeconds.isFinite, positionSeconds >= 0 {
-            lastKnownPositionTicks = Int(positionSeconds * 10_000_000.0)
+            lastKnownPositionTicks = BaseItemDto.ticks(fromSeconds: positionSeconds)
         }
         if durationSeconds.isFinite, durationSeconds > 0 {
-            lastKnownDurationTicks = Int(durationSeconds * 10_000_000.0)
+            lastKnownDurationTicks = BaseItemDto.ticks(fromSeconds: durationSeconds)
         }
     }
 
@@ -242,7 +242,7 @@ final class PlaybackReporter {
     private func postLocalProgressUpdate(forcePlayed: Bool) {
         let total = lastKnownDurationTicks
         let percent: Double = total > 0 ? (Double(lastKnownPositionTicks) / Double(total)) * 100.0 : 0.0
-        let isPlayed = forcePlayed || percent >= 85.0
+        let isPlayed = forcePlayed || percent >= BaseItemDto.playedThresholdPercentage
 
         NotificationCenter.default.post(
             name: .mediaProgressUpdated,

@@ -10,7 +10,6 @@ import BaseColors
 
 struct ExpandableText: View {
     let text: String
-    var sheetTitle: String? = "Overview"
     var lineLimit: Int = 3
     var font: Font = .system(.body, design: .rounded)
     var textColor: Color = Color.mainOpp.opacity(0.85)
@@ -42,7 +41,6 @@ struct ExpandableText: View {
     init(
         _ text: String,
         isExpanded: Binding<Bool>? = nil,
-        sheetTitle: String? = "Overview",
         lineLimit: Int = 3,
         font: Font = .system(.body, design: .rounded),
         textColor: Color = Color.mainOpp.opacity(0.85),
@@ -52,7 +50,6 @@ struct ExpandableText: View {
         showChevron: Bool = false
     ) {
         self.text = text
-        self.sheetTitle = sheetTitle
         self.lineLimit = lineLimit
         self.font = font
         self.textColor = textColor
@@ -173,7 +170,6 @@ struct ExpandableText: View {
 
         ExpandableText(
             "This is a much longer overview text meant to demonstrate the truncation and popup sheet behavior. When the text exceeds the specified line limit, a subtle gradient fade mask is applied along with a trailing capsule glass 'more' button. Tapping 'more' presents a translucent material bottom sheet with a drag indicator and the full scrollable text.",
-            sheetTitle: "Overview",
             lineLimit: 3
         )
     }

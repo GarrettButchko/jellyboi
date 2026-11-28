@@ -17,7 +17,6 @@ import UIKit
 extension DownloadManager {
     func handleProgress(
         itemID: String,
-        bytesWritten: Int64,
         totalBytesWritten: Int64,
         totalBytesExpected: Int64
     ) {
@@ -106,7 +105,6 @@ extension DownloadManager {
 
             do {
                 let fileSize = try await DownloadPostProcessor.processDownloadedFile(
-                    itemID: itemID,
                     itemTitle: itemTitle,
                     tempLocation: stagedLocation,
                     destinationURL: destinationURL,

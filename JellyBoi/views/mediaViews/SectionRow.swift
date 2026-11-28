@@ -142,7 +142,7 @@ struct SectionRowMediaList: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
-                    let zoomID = rowKey.map { AnyHashable("\($0)-\(itemID)") } ?? AnyHashable(itemID)
+                    let zoomID = BaseItemDto.zoomTransitionID(itemID: itemID, rowKey: rowKey)
                     let item = LibraryViewModel.shared.item(for: itemID)
                     MediaCard(
                         itemID: itemID,

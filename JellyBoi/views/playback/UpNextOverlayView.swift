@@ -6,46 +6,35 @@
 //
 
 import SwiftUI
-import JellyfinAPI
 import BaseColors
 
 struct UpNextOverlayView: View {
-    var nextItem: BaseItemDto? = nil
     let secondsRemaining: Int
     var progressFraction: Double = 0.0
     var areControlsVisible: Bool = true
     let onPlayNow: () -> Void
-    var onDismiss: (() -> Void)? = nil
 
     init(
-        nextItem: BaseItemDto? = nil,
         state: PlayerViewModel.UpNextState,
         areControlsVisible: Bool = true,
-        onPlayNow: @escaping () -> Void,
-        onDismiss: (() -> Void)? = nil
+        onPlayNow: @escaping () -> Void
     ) {
-        self.nextItem = nextItem
         self.secondsRemaining = state.secondsRemaining
         self.progressFraction = state.progressFraction
         self.areControlsVisible = areControlsVisible
         self.onPlayNow = onPlayNow
-        self.onDismiss = onDismiss
     }
 
     init(
-        nextItem: BaseItemDto? = nil,
         secondsRemaining: Int,
         progressFraction: Double = 0.0,
         areControlsVisible: Bool = true,
-        onPlayNow: @escaping () -> Void,
-        onDismiss: (() -> Void)? = nil
+        onPlayNow: @escaping () -> Void
     ) {
-        self.nextItem = nextItem
         self.secondsRemaining = secondsRemaining
         self.progressFraction = progressFraction
         self.areControlsVisible = areControlsVisible
         self.onPlayNow = onPlayNow
-        self.onDismiss = onDismiss
     }
 
     private var effectiveProgressFraction: Double {

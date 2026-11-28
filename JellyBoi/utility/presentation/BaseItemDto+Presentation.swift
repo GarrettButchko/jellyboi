@@ -11,6 +11,31 @@ import JellyfinAPI
 
 extension BaseItemDto {
 
+    /// Number of Jellyfin ticks in one second (100-nanosecond intervals).
+    public static let ticksPerSecond: Double = 10_000_000.0
+
+    /// Client-side completion percentage threshold used when inferring local watch completion.
+    public static let playedThresholdPercentage: Double = 85.0
+
+    /// Converts Jellyfin ticks to seconds.
+    public static func seconds(fromTicks ticks: Int) -> TimeInterval {
+        Double(ticks) / ticksPerSecond
+    }
+
+    /// Converts seconds to Jellyfin ticks.
+    public static func ticks(fromSeconds seconds: TimeInterval) -> Int {
+        Int(seconds * ticksPerSecond)
+    }
+
+    /// Formats a duration in seconds as `"Xh Ym"` or `"Ym"`.
+    private static func formattedHourMinuteDuration(fromSeconds totalSeconds: Int) -> String? {
+        guard totalSeconds > 0 else { return nil }
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        guard hours > 0 || minutes > 0 else { return nil }
+        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+    }
+
     /// Standard aspect ratio (width / height) for poster/thumbnail cards.
     /// Uses `primaryImageAspectRatio` if positive, else defaults to 16:9 for episodes/videos/trailers and 2:3 for others.
     var imageAspectRatio: CGFloat {
@@ -23,11 +48,7 @@ extension BaseItemDto {
     /// Formatted runtime string (e.g. "2h 15m" or "45m") from `runTimeTicks`.
     var formattedRuntime: String? {
         guard let ticks = runTimeTicks, ticks > 0 else { return nil }
-        let totalSeconds = Int(ticks / 10_000_000)
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        guard hours > 0 || minutes > 0 else { return nil }
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+        return Self.formattedHourMinuteDuration(fromSeconds: Int(Self.seconds(fromTicks: ticks)))
     }
 
     // MARK: - Title & Presentation Helpers
@@ -37,7 +58,7 @@ extension BaseItemDto {
     /// Use this where the episode title is displayed separately, such as poster badges and the
     /// episode header capsule. Use `formattedEpisodeName` when the designation and title belong
     /// together in one string.
-    var formattedEpisodeNumber: String? {
+    nonisolated var formattedEpisodeNumber: String? {
         guard type == .episode else { return nil }
         if let season = parentIndexNumber, let episode = indexNumber {
             return "S\(season) E\(episode)"
@@ -105,7 +126,7 @@ extension BaseItemDto {
     mutating func updateProgress(positionTicks: Int, totalTicks: Int?) {
         let total = totalTicks ?? runTimeTicks.map { Int($0) } ?? 0
         let percentage = total > 0 ? (Double(positionTicks) / Double(total)) * 100.0 : 0.0
-        let isPlayed = percentage >= 85.0
+        let isPlayed = percentage >= Self.playedThresholdPercentage
         if userData == nil {
             userData = UserItemDataDto(
                 isPlayed: isPlayed,
@@ -133,18 +154,13 @@ extension BaseItemDto {
         }
     }
 
-    /// Updates the favorite status on the item's `userData`.
-    mutating func setFavorite(_ isFavorite: Bool) {
-        self.isFavorite = isFavorite
-    }
-
     // MARK: - Playback State & Progress Helpers
 
     /// Server-reported watch progress as a 0...1 ratio. Returns nil when no progress is recorded.
     ///
     /// This is the single source every other progress value below derives from.
     var watchProgress: Double? {
-        if userData?.isPlayed == true { return 1.0 }
+        if isWatched { return 1.0 }
         guard let percent = userData?.playedPercentage else { return nil }
         return min(max(percent / 100.0, 0), 1.0)
     }
@@ -208,50 +224,42 @@ extension BaseItemDto {
         progressPercentage > 0
     }
 
-    /// Formatted remaining runtime string (e.g. "1h 12m left").
+    /// Formatted remaining runtime string (e.g. "1h 12m" or "45m").
     var timeRemainingFormatted: String? {
         guard let ticks = runTimeTicks, ticks > 0,
-              let percent = userData?.playedPercentage, percent >= 1.0, percent < 85.0 else { return nil }
-        let totalSeconds = Int(ticks / 10_000_000)
+              let percent = userData?.playedPercentage,
+              percent >= 1.0, percent < Self.playedThresholdPercentage else { return nil }
+        let totalSeconds = Int(Self.seconds(fromTicks: ticks))
         let remainingSeconds = totalSeconds - Int(Double(totalSeconds) * percent / 100.0)
         guard remainingSeconds > 60 else { return nil }
-        let hours = remainingSeconds / 3600
-        let minutes = (remainingSeconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+        return Self.formattedHourMinuteDuration(fromSeconds: remainingSeconds)
     }
 
     // MARK: - Cumulative & Series Progress Helpers
 
-    /// Computes cumulative watched progress (from 0.0 to 1.0) across an array of media items.
-    /// Each completed item contributes 1.0, while in-progress items contribute their individual watchProgress.
-    public static func cumulativeProgress(for items: [BaseItemDto], allEpisodes: [BaseItemDto] = []) -> Double {
+    private func matchingEpisodes(in allEpisodes: [BaseItemDto]) -> [BaseItemDto] {
+        (allEpisodes.first?.seriesID == id) ? allEpisodes : allEpisodes.filter { $0.seriesID == id }
+    }
+
+    /// Computes cumulative watched progress (from 0.0 to 1.0) across an array of episodes.
+    private static func cumulativeProgress(for items: [BaseItemDto]) -> Double {
         guard !items.isEmpty else { return 0.0 }
-        let total = Double(items.count)
         let sum = items.reduce(0.0) { runningSum, item in
-            if item.isWatched {
-                return runningSum + 1.0
-            }
-            if item.type == .series, let seriesID = item.id {
-                let seriesEpisodes = allEpisodes.filter { $0.seriesID == seriesID }
-                if !seriesEpisodes.isEmpty {
-                    return runningSum + cumulativeProgress(for: seriesEpisodes, allEpisodes: allEpisodes)
-                }
-            }
-            return runningSum + (item.watchProgress ?? 0.0)
+            runningSum + (item.isWatched ? 1.0 : (item.watchProgress ?? 0.0))
         }
-        return sum / total
+        return sum / Double(items.count)
     }
 
     /// Evaluates whether a series is watched based on its episode data and user data.
     public func isSeriesWatched(allEpisodes: [BaseItemDto] = []) -> Bool {
         guard type == .series else { return isWatched }
         if let unplayed = userData?.unplayedItemCount, unplayed == 0 { return true }
-        if userData?.isPlayed == true { return true }
+        if isWatched { return true }
         if let unplayed = userData?.unplayedItemCount,
            let total = recursiveItemCount ?? episodeCount, total > 0, unplayed == total {
             return false
         }
-        let showEpisodes = (allEpisodes.first?.seriesID == id) ? allEpisodes : allEpisodes.filter { $0.seriesID == id }
+        let showEpisodes = matchingEpisodes(in: allEpisodes)
         if !showEpisodes.isEmpty {
             return showEpisodes.allSatisfy { $0.isWatched }
         }
@@ -266,9 +274,9 @@ extension BaseItemDto {
            let total = recursiveItemCount ?? episodeCount, total > 0 {
             return max(0.0, min(1.0, Double(total - unplayed) / Double(total)))
         }
-        let showEpisodes = (allEpisodes.first?.seriesID == id) ? allEpisodes : allEpisodes.filter { $0.seriesID == id }
+        let showEpisodes = matchingEpisodes(in: allEpisodes)
         if !showEpisodes.isEmpty {
-            return BaseItemDto.cumulativeProgress(for: showEpisodes, allEpisodes: showEpisodes)
+            return Self.cumulativeProgress(for: showEpisodes)
         }
         return watchProgress
     }
@@ -285,7 +293,7 @@ extension BaseItemDto {
         if resumeShows.contains(where: { $0.seriesID == id || $0.id == id }) {
             return true
         }
-        let showEpisodes = (allEpisodes.first?.seriesID == id) ? allEpisodes : allEpisodes.filter { $0.seriesID == id }
+        let showEpisodes = matchingEpisodes(in: allEpisodes)
         if !showEpisodes.isEmpty {
             return showEpisodes.contains { $0.isWatched || $0.isInProgress }
         }
@@ -297,19 +305,11 @@ extension BaseItemDto {
 
     // MARK: - Image URLs
 
-    /// Whether this item has a backdrop or thumb image available.
-    public var hasBackdrop: Bool {
-        !(backdropImageTags ?? []).isEmpty
-            || imageTags?.keys.contains("Backdrop") == true
-            || imageTags?.keys.contains("Thumb") == true
-            || !(parentBackdropImageTags ?? []).isEmpty
-    }
-
     /// Whether an episode is the first episode of a show and has never been played.
     public var isUnplayedFirstEpisode: Bool {
         guard type == .episode else { return false }
         let isFirst = (parentIndexNumber ?? 1) <= 1 && (indexNumber ?? 1) <= 1
-        let hasBeenPlayed = hasProgress || isWatched || (userData?.isPlayed == true)
+        let hasBeenPlayed = hasProgress || isWatched
         return isFirst && !hasBeenPlayed
     }
 
@@ -334,21 +334,24 @@ extension BaseItemDto {
     }
 
     /// Computes the artwork image URL that includes the title (Thumb image).
-    /// Returns nil if the item has no image with title.
+    /// When `allowUntaggedEpisodeThumb` is true, episodes fall back to an untagged parent series Thumb URL
+    /// even if no tag is present locally. Otherwise returns nil when no titled artwork tag exists.
     public func imageWithTitleURL(
         client: JellyfinClient?,
         allShows: [BaseItemDto] = [],
-        seriesLookup: ((String) -> BaseItemDto?)? = nil
+        seriesLookup: ((String) -> BaseItemDto?)? = nil,
+        allowUntaggedEpisodeThumb: Bool = false
     ) -> URL? {
         guard let client else { return nil }
 
         if type == .episode {
-            let sID = seriesID ?? parentThumbItemID ?? parentBackdropItemID
-            guard let sID else { return nil }
+            guard let sID = seriesID ?? parentThumbItemID ?? parentBackdropItemID else { return nil }
             let parentSeries = seriesLookup?(sID) ?? allShows.first(where: { $0.id == sID })
             let thumbTag = seriesThumbImageTag ?? parentThumbImageTag ?? parentSeries?.imageTags?["Thumb"] ?? parentSeries?.seriesThumbImageTag
-            guard thumbTag != nil || parentSeries?.imageTags?.keys.contains("Thumb") == true else {
-                return nil
+            if !allowUntaggedEpisodeThumb {
+                guard thumbTag != nil || parentSeries?.imageTags?.keys.contains("Thumb") == true else {
+                    return nil
+                }
             }
             return client.itemImageURL(
                 itemID: sID,
@@ -367,48 +370,16 @@ extension BaseItemDto {
         )
     }
 
-    /// Computes the backdrop/hero URL for the item using the given client.
-    /// Prefers the Thumb image (which includes the series or movie title embedded in the artwork).
-    /// If there is no image with title, returns nil so non-title images are not shown in carousel.
-    public func backdropURL(client: JellyfinClient?) -> URL? {
-        guard let client else { return nil }
-
-        if type == .episode {
-            let sID = seriesID ?? parentThumbItemID ?? parentBackdropItemID
-            guard let sID else { return nil }
-            let thumbTag = seriesThumbImageTag ?? parentThumbImageTag
-            if thumbTag != nil {
-                return client.itemImageURL(
-                    itemID: sID,
-                    imageType: "Thumb",
-                    parameters: .backdrop(maxWidth: 800, quality: 70, tag: thumbTag)
-                )
-            }
-            return client.itemImageURL(
-                itemID: sID,
-                imageType: "Thumb",
-                parameters: .backdrop(maxWidth: 800, quality: 70)
-            )
-        }
-
-        guard hasImageWithTitle() else { return nil }
-        let tag = imageTags?["Thumb"] ?? seriesThumbImageTag
-        guard let id else { return nil }
-        return client.itemImageURL(
-            itemID: id,
-            imageType: "Thumb",
-            parameters: .backdrop(maxWidth: 800, quality: 70, tag: tag)
-        )
-    }
-
     /// Computes the poster URL for the item using the given client.
-    /// For episodes without a primary image tag, falls back to the series poster URL.
+    /// For episodes, falls back to the series poster URL when `preferSeriesPosterForEpisodes` is true
+    /// or when the episode has no primary image tag.
     public func posterURL(
         client: JellyfinClient?,
-        parameters: Paths.GetItemImageParameters = .poster()
+        parameters: Paths.GetItemImageParameters = .poster(),
+        preferSeriesPosterForEpisodes: Bool = false
     ) -> URL? {
         guard let client, let id else { return nil }
-        if type == .episode && (imageTags?.keys.contains("Primary") != true) {
+        if type == .episode && (preferSeriesPosterForEpisodes || imageTags?.keys.contains("Primary") != true) {
             return seriesPosterURL(client: client, parameters: parameters)
         }
         return client.itemImageURL(itemID: id, parameters: parameters)
@@ -439,12 +410,16 @@ extension BaseItemDto {
         )
     }
 
-    /// Computes the hero/detail artwork URL for display on detail views (wide thumbnail for episodes, detail poster for others).
-    public func detailPosterURL(client: JellyfinClient?) -> URL? {
+    /// Computes the hero/detail artwork URL for display on detail views (wide thumbnail for episodes, poster for others).
+    public func detailPosterURL(
+        client: JellyfinClient?,
+        thumbnailParameters: Paths.GetItemImageParameters = .thumbnail(maxWidth: 360, quality: 65),
+        posterParameters: Paths.GetItemImageParameters = .detailPoster()
+    ) -> URL? {
         if type == .episode {
-            return thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 360, quality: 65))
+            return thumbnailURL(client: client, parameters: thumbnailParameters)
         }
-        return posterURL(client: client, parameters: .detailPoster())
+        return posterURL(client: client, parameters: posterParameters)
     }
 
     /// Computes the season poster URL for an episode using the given client.
@@ -476,40 +451,25 @@ extension BaseItemDto {
         guard let client else { return [] }
         var urls: [URL] = []
 
-        // 1. Poster URL (matches the card / detail cache key)
-        if let poster = posterURL(client: client) {
-            urls.append(poster)
+        func appendIfUnique(_ url: URL?) {
+            if let url, !urls.contains(url) {
+                urls.append(url)
+            }
         }
 
-        // 2. High-resolution detail poster
-        if let detailPoster = posterURL(client: client, parameters: .detailPoster()), !urls.contains(detailPoster) {
-            urls.append(detailPoster)
-        }
+        appendIfUnique(posterURL(client: client))
+        appendIfUnique(posterURL(client: client, parameters: .detailPoster()))
 
-        // 3. For episodes, fallback to series or season poster
         if type == .episode {
-            if let seriesPoster = seriesPosterURL(client: client, parameters: .detailPoster()), !urls.contains(seriesPoster) {
-                urls.append(seriesPoster)
-            }
-            if let seasonPoster = seasonPosterURL(client: client, parameters: .detailPoster()), !urls.contains(seasonPoster) {
-                urls.append(seasonPoster)
-            }
+            appendIfUnique(seriesPosterURL(client: client, parameters: .detailPoster()))
+            appendIfUnique(seasonPosterURL(client: client, parameters: .detailPoster()))
         }
 
-        // 4. Thumb / Wide thumbnail fallback
-        if let thumb = thumbnailURL(client: client), !urls.contains(thumb) {
-            urls.append(thumb)
-        }
-
-        // 5. Backdrop fallback
-        if let backdrop = backdropImageURL(client: client), !urls.contains(backdrop) {
-            urls.append(backdrop)
-        }
+        appendIfUnique(thumbnailURL(client: client))
+        appendIfUnique(backdropImageURL(client: client))
 
         return urls
     }
-
-
 }
 
 extension BaseItemPerson {
@@ -542,15 +502,6 @@ extension Array where Element == BaseItemDto {
         }
     }
 
-    /// Updates the favorite state for all items matching the given ID.
-    mutating func updateFavorite(for itemID: String, isFavorite: Bool) {
-        for index in indices {
-            if self[index].id == itemID {
-                self[index].setFavorite(isFavorite)
-            }
-        }
-    }
-
     /// Determines the next playable item ID in an ordered sequence of media items (e.g. episodes or collection items).
     /// - If `fromBeginning` is true, returns the first item ID.
     /// - If any items were completed, returns the first in-progress or unplayed item ID after the latest completed item.
@@ -563,39 +514,25 @@ extension Array where Element == BaseItemDto {
         }
 
         func isCompleted(_ item: BaseItemDto) -> Bool {
-            if item.userData?.isPlayed == true { return true }
-            if item.type == .series, let unplayed = item.userData?.unplayedItemCount, unplayed == 0 { return true }
-            if let percent = item.userData?.playedPercentage, percent >= 85.0 { return true }
+            if item.type == .series { return item.isSeriesWatched() }
+            if item.isWatched { return true }
+            if let percent = item.userData?.playedPercentage, percent >= BaseItemDto.playedThresholdPercentage { return true }
             return false
         }
 
-        func isInProgress(_ item: BaseItemDto) -> Bool {
-            guard !isCompleted(item) else { return false }
-            if let percent = item.userData?.playedPercentage, percent > 0 { return true }
-            if let ticks = item.userData?.playbackPositionTicks, ticks > 0 { return true }
-            return false
+        func isItemInProgress(_ item: BaseItemDto) -> Bool {
+            !isCompleted(item) && item.hasProgress
         }
 
-        let lastCompletedIndex = lastIndex(where: { isCompleted($0) })
-
-        if let lastCompletedIndex {
+        if let lastCompletedIndex = lastIndex(where: isCompleted) {
             let remaining = self[(lastCompletedIndex + 1)...]
             if !remaining.isEmpty {
-                if let inProgressItem = remaining.first(where: { isInProgress($0) }) {
-                    return inProgressItem.id
-                }
-                return remaining.first?.id
-            } else {
-                // All items completed
-                return first?.id
+                return remaining.first(where: isItemInProgress)?.id ?? remaining.first?.id
             }
+            return first?.id
         }
 
-        if let inProgressItem = first(where: { isInProgress($0) }) {
-            return inProgressItem.id
-        }
-
-        return first?.id
+        return first(where: isItemInProgress)?.id ?? first?.id
     }
 }
 
@@ -608,14 +545,13 @@ extension BaseItemDto {
     ///   - rowKey: An optional row identifier (e.g. section row id) to distinguish shelf items.
     /// - Returns: An `AnyHashable` identifier to use with `matchedTransitionSource` and `.zoom(sourceID:)`.
     public func zoomTransitionID(isCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
-        let identifier = id ?? ""
-        if isCarousel {
-            return AnyHashable("carousel-\(identifier)")
+        if let id {
+            return Self.zoomTransitionID(itemID: id, isCarousel: isCarousel, rowKey: rowKey)
         }
-        if let rowKey {
-            return AnyHashable("\(rowKey)-\(identifier)")
+        if isCarousel || rowKey != nil {
+            return Self.zoomTransitionID(itemID: nil, isCarousel: isCarousel, rowKey: rowKey)
         }
-        return identifier.isEmpty ? AnyHashable(self) : AnyHashable(identifier)
+        return AnyHashable(self)
     }
 
     /// Generates a unique transition identifier for navigation zoom animations from an optional item ID.
@@ -630,4 +566,3 @@ extension BaseItemDto {
         return AnyHashable(identifier)
     }
 }
-

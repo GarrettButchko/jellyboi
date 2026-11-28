@@ -277,9 +277,9 @@ extension MediaDetailViewModel {
 
     // MARK: - Playback Options Loading (ID-Only)
 
-    func loadPlaybackOptions(itemID: String, client: JellyfinClient? = nil, userID: String? = nil) async {
-        let activeClient = client ?? self.client ?? serverViewModel?.client ?? ServerViewModel.shared.client
-        let activeUserID = userID ?? serverViewModel?.currentUser?.id ?? ServerViewModel.shared.currentUser?.id
+    func loadPlaybackOptions(itemID: String) async {
+        let activeClient = self.client ?? serverViewModel?.client ?? ServerViewModel.shared.client
+        let activeUserID = serverViewModel?.currentUser?.id ?? ServerViewModel.shared.currentUser?.id
         if mediaSources.isEmpty {
             isLoadingPlaybackOptions = true
         }
@@ -302,14 +302,14 @@ extension MediaDetailViewModel {
         isLoadingPlaybackOptions = false
     }
 
-    func loadPlaybackOptions(for item: BaseItemDto, client: JellyfinClient? = nil, userID: String? = nil) async {
+    func loadPlaybackOptions(for item: BaseItemDto) async {
         if let itemSources = item.mediaSources, !itemSources.isEmpty {
             self.mediaSources = itemSources
             configureInitialStreamSelection()
         }
 
         guard let itemID = item.id else { return }
-        await loadPlaybackOptions(itemID: itemID, client: client, userID: userID)
+        await loadPlaybackOptions(itemID: itemID)
     }
 
     // MARK: - Selection Actions

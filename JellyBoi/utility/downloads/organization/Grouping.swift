@@ -326,76 +326,19 @@ public enum DownloadGrouping {
             )
         }
 
-        // State 2: One episode
-        if computedGroups.isEmpty && standalones.count == 1, let singleItem = standalones.first, singleItem.item.type == .episode {
-            let progress = singleItem.progress
-            let percent = Int(progress * 100)
-            let title = singleItem.title
-            let timeString: String = {
-                if singleItem.status == .failed {
-                    return "Failed"
-                } else if singleItem.status == .queued {
-                    return "Queued"
-                } else if let time = DownloadItem.formattedRemainingTime(from: singleItem.estimatedTimeRemaining) {
-                    return time
-                } else if singleItem.status == .converting || singleItem.status == .finalizing {
-                    return "Converting"
-                } else {
-                    return "Downloading"
-                }
-            }()
-            let subtitleLeftText = timeString
-            let subtitleLeftIcon = singleItem.statusIcon
-            let subtitleRightText = "\(percent)%"
-            let posterURL = singleItem.artworkURL(client: client)
-
-            return DownloadSummaryPresentation(
-                stateKind: .episode,
-                title: title,
-                subtitleLeftText: subtitleLeftText,
-                subtitleLeftIcon: subtitleLeftIcon,
-                subtitleRightText: subtitleRightText,
-                subtitle: subtitleLeftText,
-                detailText: "\(subtitleLeftText) • \(subtitleRightText)",
-                progress: progress,
-                itemsRemaining: 1,
-                totalItems: 1,
-                status: singleItem.status,
-                posterImageData: nil,
-                posterURL: posterURL,
-                isSingleElement: true,
-                isEpisode: true
-            )
-        }
-
-        // State 3: One movie
+        // State 2 & 3: Single standalone item (episode or movie)
         if computedGroups.isEmpty && standalones.count == 1, let singleItem = standalones.first {
+            let isEpisode = singleItem.item.type == .episode
             let progress = singleItem.progress
             let percent = Int(progress * 100)
-            let title = singleItem.title
-            let timeString: String = {
-                if singleItem.status == .failed {
-                    return "Failed"
-                } else if singleItem.status == .queued {
-                    return "Queued"
-                } else if let time = DownloadItem.formattedRemainingTime(from: singleItem.estimatedTimeRemaining) {
-                    return time
-                } else if singleItem.status == .converting || singleItem.status == .finalizing {
-                    return "Converting"
-                } else {
-                    return "Downloading"
-                }
-            }()
-            let subtitleLeftText = timeString
-            let subtitleLeftIcon = singleItem.statusIcon
+            let subtitleLeftText = singleItem.statusText
             let subtitleRightText = "\(percent)%"
-            let posterURL = singleItem.artworkURL(client: client)
 
             return DownloadSummaryPresentation(
-                stateKind: .movie,
-                title: title,
+                stateKind: isEpisode ? .episode : .movie,
+                title: singleItem.title,
                 subtitleLeftText: subtitleLeftText,
-                subtitleLeftIcon: subtitleLeftIcon,
+                subtitleLeftIcon: singleItem.statusIcon,
                 subtitleRightText: subtitleRightText,
                 subtitle: subtitleLeftText,
                 detailText: "\(subtitleLeftText) • \(subtitleRightText)",
@@ -404,9 +347,9 @@ public enum DownloadGrouping {
                 totalItems: 1,
                 status: singleItem.status,
                 posterImageData: nil,
-                posterURL: posterURL,
+                posterURL: singleItem.artworkURL(client: client),
                 isSingleElement: true,
-                isEpisode: false
+                isEpisode: isEpisode
             )
         }
 
@@ -445,15 +388,9 @@ extension DownloadItem {
     func artworkURL(client: JellyfinClient?) -> URL? {
         guard let client else { return nil }
         if item.type == .episode {
-            let hasThumb = item.imageTags?.keys.contains("Thumb") == true
-            let hasPrimary = item.imageTags?.keys.contains("Primary") == true
-            if hasPrimary, let id = item.id {
-                let primaryTag = item.imageTags?["Primary"]
-                return client.itemImageURL(
-                    itemID: id,
-                    imageType: "Primary",
-                    parameters: .poster(tag: primaryTag)
-                )
+            if item.imageTags?.keys.contains("Primary") == true,
+               let url = item.posterURL(client: client, parameters: .poster(tag: item.imageTags?["Primary"])) {
+                return url
             }
             if let directURL = group?.posterURL(client: client) {
                 return directURL
@@ -461,28 +398,12 @@ extension DownloadItem {
             if let url = item.seriesPosterURL(client: client) {
                 return url
             }
-            if hasThumb, let id = item.id {
-                let thumbTag = item.imageTags?["Thumb"]
-                return client.itemImageURL(
-                    itemID: id,
-                    imageType: "Thumb",
-                    parameters: .poster(tag: thumbTag)
-                )
+            if item.imageTags?.keys.contains("Thumb") == true,
+               let url = item.thumbnailURL(client: client, parameters: .poster(tag: item.imageTags?["Thumb"])) {
+                return url
             }
-            if let id = item.id {
-                return client.itemImageURL(
-                    itemID: id,
-                    parameters: .poster()
-                )
-            }
-            return nil
-        } else {
-            guard let id = item.id else { return nil }
-            let primaryTag = item.imageTags?["Primary"]
-            return client.itemImageURL(
-                itemID: id,
-                parameters: .poster(tag: primaryTag)
-            )
+            return item.id.flatMap { client.itemImageURL(itemID: $0, parameters: .poster()) }
         }
+        return item.posterURL(client: client, parameters: .poster(tag: item.imageTags?["Primary"]))
     }
 }

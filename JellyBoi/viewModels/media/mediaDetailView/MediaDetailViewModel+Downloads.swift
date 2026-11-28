@@ -18,11 +18,7 @@ extension MediaDetailViewModel {
     }
 
     var isShowFullyDownloaded: Bool {
-        isShowFullyDownloaded(downloadManager: nil)
-    }
-
-    func isShowFullyDownloaded(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .series, let showID = item.id else { return false }
 
         if !episodes.isEmpty {
@@ -43,21 +39,13 @@ extension MediaDetailViewModel {
     }
 
     var isShowDownloading: Bool {
-        isShowDownloading(downloadManager: nil)
-    }
-
-    func isShowDownloading(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .series, let showID = item.id else { return false }
         return dm.activeDownloads.contains(where: { $0.group?.id == showID })
     }
 
     var isCollectionFullyDownloaded: Bool {
-        isCollectionFullyDownloaded(downloadManager: nil)
-    }
-
-    func isCollectionFullyDownloaded(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .boxSet, let _ = item.id else { return false }
         guard !collectionItems.isEmpty else { return false }
         return collectionItems.allSatisfy { id in
@@ -66,21 +54,13 @@ extension MediaDetailViewModel {
     }
 
     var isCollectionDownloading: Bool {
-        isCollectionDownloading(downloadManager: nil)
-    }
-
-    func isCollectionDownloading(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .boxSet, let collectionID = item.id else { return false }
         return dm.activeDownloads.contains(where: { $0.group?.id == collectionID })
     }
 
     var collectionDownloadProgress: Double {
-        collectionDownloadProgress(downloadManager: nil)
-    }
-
-    func collectionDownloadProgress(downloadManager: DownloadManager? = nil) -> Double {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .boxSet, let collectionID = item.id else { return 0 }
         let downloading = dm.activeDownloads.filter {
             $0.group?.id == collectionID
@@ -98,11 +78,7 @@ extension MediaDetailViewModel {
     }
 
     var episodesLeft: Int? {
-        episodesLeft(downloadManager: nil)
-    }
-
-    func episodesLeft(downloadManager: DownloadManager? = nil) -> Int? {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .series, let showID = item.id else { return nil }
         let count = dm.activeDownloads.filter {
             $0.group?.id == showID
@@ -111,11 +87,7 @@ extension MediaDetailViewModel {
     }
 
     var showDownloadProgress: Double {
-        showDownloadProgress(downloadManager: nil)
-    }
-
-    func showDownloadProgress(downloadManager: DownloadManager? = nil) -> Double {
-        let dm = downloadManager ?? self.downloadManager
+        let dm = self.downloadManager
         guard let item = displayItem, item.type == .series, let showID = item.id else { return 0 }
 
         let downloading = dm.activeDownloads.filter {
@@ -134,62 +106,44 @@ extension MediaDetailViewModel {
     }
 
     var isDetailDownloaded: Bool {
-        isDetailDownloaded(downloadManager: nil)
-    }
-
-    func isDetailDownloaded(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
         if displayItem?.type == .series {
-            return isShowFullyDownloaded(downloadManager: dm)
+            return isShowFullyDownloaded
         } else if displayItem?.type == .boxSet {
-            return isCollectionFullyDownloaded(downloadManager: dm)
+            return isCollectionFullyDownloaded
         }
         let playable = playableItem()
-        return dm.isDownloaded(id: playable.id ?? "")
+        return downloadManager.isDownloaded(id: playable.id ?? "")
     }
 
     var isDetailDownloading: Bool {
-        isDetailDownloading(downloadManager: nil)
-    }
-
-    func isDetailDownloading(downloadManager: DownloadManager? = nil) -> Bool {
-        let dm = downloadManager ?? self.downloadManager
         if displayItem?.type == .series {
-            return isShowDownloading(downloadManager: dm)
+            return isShowDownloading
         } else if displayItem?.type == .boxSet {
-            return isCollectionDownloading(downloadManager: dm)
+            return isCollectionDownloading
         }
         let playable = playableItem()
-        return dm.isDownloading(id: playable.id ?? "")
+        return downloadManager.isDownloading(id: playable.id ?? "")
     }
 
     var detailDownloadProgress: Double {
-        detailDownloadProgress(downloadManager: nil)
-    }
-
-    func detailDownloadProgress(downloadManager: DownloadManager? = nil) -> Double {
-        let dm = downloadManager ?? self.downloadManager
         if displayItem?.type == .series {
-            return showDownloadProgress(downloadManager: dm)
+            return showDownloadProgress
         } else if displayItem?.type == .boxSet {
-            return collectionDownloadProgress(downloadManager: dm)
+            return collectionDownloadProgress
         }
         let playable = playableItem()
-        return dm.progress(for: playable.id ?? "") ?? 0.0
+        return downloadManager.progress(for: playable.id ?? "") ?? 0.0
     }
 
     @discardableResult
-    func handleDownloadTap(
-        downloadManager: DownloadManager? = nil,
-        client: JellyfinClient? = nil
-    ) -> DownloadAlertAction? {
-        let dm = downloadManager ?? self.downloadManager
-        let currentClient = client ?? self.client ?? serverViewModel?.client
+    func handleDownloadTap() -> DownloadAlertAction? {
+        let dm = self.downloadManager
+        let currentClient = self.client ?? serverViewModel?.client
         let action: DownloadAlertAction?
         if displayItem?.type == .series {
-            if isShowFullyDownloaded(downloadManager: dm) {
+            if isShowFullyDownloaded {
                 action = .delete
-            } else if isShowDownloading(downloadManager: dm) {
+            } else if isShowDownloading {
                 action = .cancel
             } else if let currentClient {
                 let uncompletedEpisodes: [BaseItemDto] = episodes.compactMap { epID in
@@ -208,9 +162,9 @@ extension MediaDetailViewModel {
                 action = nil
             }
         } else if displayItem?.type == .boxSet {
-            if isCollectionFullyDownloaded(downloadManager: dm) {
+            if isCollectionFullyDownloaded {
                 action = .delete
-            } else if isCollectionDownloading(downloadManager: dm) {
+            } else if isCollectionDownloading {
                 action = .cancel
             } else if let currentClient {
                 let collectionID = displayItem?.id ?? ""
@@ -262,8 +216,8 @@ extension MediaDetailViewModel {
         return action
     }
 
-    func cancelDownload(downloadManager: DownloadManager? = nil) {
-        let dm = downloadManager ?? self.downloadManager
+    func cancelDownload() {
+        let dm = self.downloadManager
         if displayItem?.type == .series {
             guard let showID = displayItem?.id else { return }
             let idsToCancel = dm.activeDownloads
@@ -281,8 +235,8 @@ extension MediaDetailViewModel {
         }
     }
 
-    func deleteDownload(downloadManager: DownloadManager? = nil) {
-        let dm = downloadManager ?? self.downloadManager
+    func deleteDownload() {
+        let dm = self.downloadManager
         if displayItem?.type == .series {
             guard let showID = displayItem?.id else { return }
             let episodeIDs = Set(episodes)

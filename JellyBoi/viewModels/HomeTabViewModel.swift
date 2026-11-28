@@ -18,8 +18,8 @@ final class HomeTabViewModel {
 
     private let library: LibraryViewModel
 
-    init(library: LibraryViewModel? = nil) {
-        self.library = library ?? .shared
+    init() {
+        self.library = .shared
     }
 
     var movieIDs: [String] {

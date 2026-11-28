@@ -103,7 +103,6 @@ private struct AutoScrollTrigger: Equatable {
 }
 
 struct Carousel: View {
-    let title: String
     let namespace: Namespace.ID
     let backdropURL: (BaseItemDto) -> URL?
     let onSelect: (String) -> Void
@@ -141,14 +140,12 @@ struct Carousel: View {
     }
 
     init(
-        title: String,
         namespace: Namespace.ID,
         initialIndex: Int? = nil,
         backdropURL: @escaping (BaseItemDto) -> URL?,
         onSelect: @escaping (String) -> Void,
         onSnap: ((Int, String) -> Void)? = nil
     ) {
-        self.title = title
         self.namespace = namespace
         self.backdropURL = backdropURL
         self.onSelect = onSelect

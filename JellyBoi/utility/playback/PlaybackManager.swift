@@ -556,7 +556,7 @@ final class PlaybackManager {
         }()
 
         if let resumeTicks, resumeTicks > 0 {
-            let seconds = Double(resumeTicks) / 10_000_000.0
+            let seconds = BaseItemDto.seconds(fromTicks: resumeTicks)
             AppLogger.info("Resuming item '\(itemID)' at \(String(format: "%.2f", seconds))s (\(resumeTicks) ticks)")
         } else {
             AppLogger.info("Starting item '\(itemID)' from beginning")
@@ -598,7 +598,7 @@ final class PlaybackManager {
                 existingPlayer.replaceCurrentItem(with: playerItem)
 
                 if let resumeTicks, resumeTicks > 0 {
-                    let seconds = Double(resumeTicks) / 10_000_000.0
+                    let seconds = BaseItemDto.seconds(fromTicks: resumeTicks)
                     let time = CMTime(seconds: seconds, preferredTimescale: 600)
                     AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s for local playback")
                     existingPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
@@ -635,7 +635,7 @@ final class PlaybackManager {
             player.preventsDisplaySleepDuringVideoPlayback = true
 
             if let resumeTicks, resumeTicks > 0 {
-                let seconds = Double(resumeTicks) / 10_000_000.0
+                let seconds = BaseItemDto.seconds(fromTicks: resumeTicks)
                 let time = CMTime(seconds: seconds, preferredTimescale: 600)
                 AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s for local playback")
                 player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
@@ -885,7 +885,7 @@ final class PlaybackManager {
                 existingPlayer.replaceCurrentItem(with: playerItem)
 
                 if let resumeTicks, resumeTicks > 0 {
-                    let seconds = Double(resumeTicks) / 10_000_000.0
+                    let seconds = BaseItemDto.seconds(fromTicks: resumeTicks)
                     let time = CMTime(seconds: seconds, preferredTimescale: 600)
                     AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s")
                     await existingPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -926,7 +926,7 @@ final class PlaybackManager {
             player.preventsDisplaySleepDuringVideoPlayback = true
 
             if let resumeTicks, resumeTicks > 0 {
-                let seconds = Double(resumeTicks) / 10_000_000.0
+                let seconds = BaseItemDto.seconds(fromTicks: resumeTicks)
                 let time = CMTime(seconds: seconds, preferredTimescale: 600)
                 AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s")
                 await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -1144,12 +1144,12 @@ private extension AVAudioSession {
         }
     }
 
-    func deactivateAsynchronously(options: AVAudioSession.SetActiveOptions = .notifyOthersOnDeactivation) async {
+    func deactivateAsynchronously() async {
         if #available(iOS 27.0, *) {
             _ = try? await deactivate(options: .notifyOthersOnDeactivation)
         } else {
             await Task.detached {
-                try? self.setActive(false, options: options)
+                try? self.setActive(false, options: .notifyOthersOnDeactivation)
             }.value
         }
     }

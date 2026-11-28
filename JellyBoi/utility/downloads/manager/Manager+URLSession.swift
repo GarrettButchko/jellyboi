@@ -22,7 +22,6 @@ extension DownloadManager {
         Task { @MainActor in
             DownloadManager.shared.handleProgress(
                 itemID: itemID,
-                bytesWritten: bytesWritten,
                 totalBytesWritten: totalBytesWritten,
                 totalBytesExpected: totalBytesExpectedToWrite
             )

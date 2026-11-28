@@ -100,8 +100,7 @@ class LibraryViewModel {
     var inProgressMovieIDs: [String] {
         movieIDs
             .filter { id in
-                guard let percent = self[id]?.userData?.playedPercentage else { return false }
-                return percent > 0 && percent < 85
+                self[id]?.isInProgress == true
             }
             .sorted {
                 let a = self[$0]?.userData?.lastPlayedDate ?? .distantPast
@@ -113,21 +112,19 @@ class LibraryViewModel {
     var topWatchedMovieIDs: [String] {
         Array(
             inProgressMovieIDs.sorted {
-                let aItem = self[$0]
-                let bItem = self[$1]
-                let a = ((aItem?.userData?.playedPercentage ?? 0) / 100.0) * Double(aItem?.runTimeTicks ?? 0)
-                let b = ((bItem?.userData?.playedPercentage ?? 0) / 100.0) * Double(bItem?.runTimeTicks ?? 0)
+                let a = self[$0]?.resumePlaybackTicks ?? 0
+                let b = self[$1]?.resumePlaybackTicks ?? 0
                 return a > b
             }.prefix(6)
         )
     }
     
     var favoriteIDs: [String] {
-        let favMovies = movieIDs.filter { self[$0]?.userData?.isFavorite == true }
-        let favShows = tvShowIDs.filter { self[$0]?.userData?.isFavorite == true }
+        let favMovies = movieIDs.filter { self[$0]?.isFavorite == true }
+        let favShows = tvShowIDs.filter { self[$0]?.isFavorite == true }
         let starredShowIDs = Set(favShows)
         let favEpisodes = episodeIDs.filter { id in
-            guard let ep = self[id], ep.userData?.isFavorite == true else { return false }
+            guard let ep = self[id], ep.isFavorite else { return false }
             let showID = parentSeriesId(for: ep) ?? ep.parentBackdropItemID
             if let showID, starredShowIDs.contains(showID) {
                 return false
@@ -143,7 +140,7 @@ class LibraryViewModel {
     
     var completedMovieIDs: [String] {
         movieIDs
-            .filter { self[$0]?.userData?.isPlayed == true }
+            .filter { self[$0]?.isWatched == true }
             .sorted {
                 let a = self[$0]?.userData?.lastPlayedDate ?? .distantPast
                 let b = self[$1]?.userData?.lastPlayedDate ?? .distantPast
@@ -155,7 +152,7 @@ class LibraryViewModel {
         movieIDs
             .filter {
                 guard let item = self[$0] else { return false }
-                return (item.userData?.playedPercentage ?? 0) > 0 || item.userData?.isPlayed == true
+                return item.hasProgress || item.isWatched
             }
             .sorted {
                 let a = self[$0]?.userData?.lastPlayedDate ?? .distantPast
@@ -168,7 +165,7 @@ class LibraryViewModel {
 
     var completedCount: Int {
         movieIDs.reduce(0) { count, id in
-            self[id]?.userData?.isPlayed == true ? count + 1 : count
+            self[id]?.isWatched == true ? count + 1 : count
         }
     }
 
@@ -176,8 +173,8 @@ class LibraryViewModel {
         let total = movieIDs.reduce(0.0) { acc, id in
             guard let item = self[id],
                   let ticks = item.runTimeTicks,
-                  let percent = item.userData?.playedPercentage, percent > 0 else { return acc }
-            return acc + (percent / 100.0) * Double(ticks) / 10_000_000
+                  let progress = item.watchProgress, progress > 0 else { return acc }
+            return acc + progress * BaseItemDto.seconds(fromTicks: ticks)
         }
         return Int(total / 3_600)
     }
@@ -569,19 +566,18 @@ class LibraryViewModel {
         let urls: [URL] = neighbors.compactMap { idx -> URL? in
             guard let item = self[targetIDs[idx]] else { return nil }
             let lookup: (String) -> BaseItemDto? = { [weak self] id in self?.item(for: id) }
-            return item.imageWithTitleURL(client: client, seriesLookup: lookup)
-                ?? item.backdropURL(client: client)
+            return item.imageWithTitleURL(client: client, seriesLookup: lookup, allowUntaggedEpisodeThumb: true)
         }
         CarouselImageMemoryCache.shared.preloadImages(for: urls)
     }
 
-    func refreshMediaArtwork(using client: JellyfinClient? = nil, userID: String? = nil) async {
+    func refreshMediaArtwork(using client: JellyfinClient? = nil) async {
         guard let client = client ?? currentClient else { return }
         prefetchArtwork(client: client)
     }
 
-    func prefetchPosters(around index: Int, itemIDs: [String]? = nil, client: JellyfinClient) {
-        let targetIDs = itemIDs ?? movieIDs
+    func prefetchPosters(around index: Int, client: JellyfinClient) {
+        let targetIDs = movieIDs
         let neighbors = [index - 1, index, index + 1]
             .filter { $0 >= 0 && $0 < targetIDs.count }
         let urls: [URL] = neighbors.compactMap { idx -> URL? in
@@ -590,13 +586,12 @@ class LibraryViewModel {
         SDWebImagePrefetcher.shared.prefetchURLs(urls)
     }
 
-    func prefetchArtwork(client: JellyfinClient, maxCount: Int = 50) {
+    func prefetchArtwork(client: JellyfinClient) {
         var backdropURLs: [URL] = []
         let lookup: (String) -> BaseItemDto? = { [weak self] id in self?.item(for: id) }
         for id in carouselItemIDs.prefix(10) {
             guard let item = self[id] else { continue }
-            if let url = item.imageWithTitleURL(client: client, seriesLookup: lookup)
-                ?? item.backdropURL(client: client) {
+            if let url = item.imageWithTitleURL(client: client, seriesLookup: lookup, allowUntaggedEpisodeThumb: true) {
                 backdropURLs.append(url)
             }
         }
@@ -605,7 +600,7 @@ class LibraryViewModel {
         }
 
         var posterURLs: [URL] = []
-        let cardIDs = movieIDs.prefix(maxCount) + tvShowIDs.prefix(maxCount) + collectionIDs.prefix(20)
+        let cardIDs = movieIDs.prefix(50) + tvShowIDs.prefix(50) + collectionIDs.prefix(20)
         for id in cardIDs {
             if let url = self[id]?.posterURL(client: client) {
                 posterURLs.append(url)

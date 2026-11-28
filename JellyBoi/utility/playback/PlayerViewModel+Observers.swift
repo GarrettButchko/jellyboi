@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import AVFoundation
 import CoreMedia
+import JellyfinAPI
 import LoggingKit
 
 extension PlayerViewModel {
@@ -50,7 +51,7 @@ extension PlayerViewModel {
         }
 
         // One-shot boundary time observer to catch first-frame playback progression
-        let initialSeconds = Double(reporter.lastKnownPositionTicks) / 10_000_000.0
+        let initialSeconds = BaseItemDto.seconds(fromTicks: reporter.lastKnownPositionTicks)
         let firstFrameBoundary = CMTime(seconds: max(0.05, initialSeconds + 0.05), preferredTimescale: 600)
         firstFrameBoundaryObserverToken = player.addBoundaryTimeObserver(
             forTimes: [NSValue(time: firstFrameBoundary)],

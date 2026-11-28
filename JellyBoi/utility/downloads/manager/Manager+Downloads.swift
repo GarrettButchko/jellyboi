@@ -137,15 +137,7 @@ extension DownloadManager {
         if downloadQueue.isEmpty {
             let queuedIDs = downloads.values
                 .filter { $0.status == .queued }
-                .sorted { a, b in
-                    if let sA = a.item.parentIndexNumber, let sB = b.item.parentIndexNumber,
-                       let eA = a.item.indexNumber, let eB = b.item.indexNumber,
-                       (a.item.seriesID == b.item.seriesID || a.item.seriesName == b.item.seriesName) {
-                        if sA != sB { return sA < sB }
-                        return eA < eB
-                    }
-                    return a.dateAdded < b.dateAdded
-                }
+                .sorted { DownloadItem.isOrderedSameSeriesEpisode($0, $1) ?? ($0.dateAdded < $1.dateAdded) }
                 .map(\.id)
             downloadQueue.append(contentsOf: queuedIDs)
         }

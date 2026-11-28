@@ -50,12 +50,7 @@ extension MediaDetailViewModel {
                         return resumeID
                     }
                     let matching = library.episodes(forSeriesID: nextItem?.id ?? "")
-                        .sorted { a, b in
-                            let sA = a.parentIndexNumber ?? 1
-                            let sB = b.parentIndexNumber ?? 1
-                            if sA != sB { return sA < sB }
-                            return (a.indexNumber ?? 1) < (b.indexNumber ?? 1)
-                        }
+                        .sortedBySeasonAndEpisode()
                     if let epID = matching.nextPlayableID(fromBeginning: fromBeginning) {
                         return epID
                     }
@@ -111,13 +106,9 @@ extension MediaDetailViewModel {
         return nil
     }
 
-    func playMedia(
-        fromBeginning: Bool,
-        playbackManager: PlaybackManager? = nil,
-        serverViewModel: ServerViewModel? = nil
-    ) {
-        let pm = playbackManager ?? self.playbackManager
-        let svm = serverViewModel ?? self.serverViewModel ?? ServerViewModel.shared
+    func playMedia(fromBeginning: Bool) {
+        let pm = self.playbackManager
+        let svm = self.serverViewModel ?? ServerViewModel.shared
         if pm.client == nil {
             pm.client = self.client ?? svm.client
             pm.userID = svm.currentUser?.id
@@ -160,47 +151,33 @@ extension MediaDetailViewModel {
         return title.isEmpty ? (displayItem?.name ?? "") : title
     }
 
-    func handlePlayTap(
-        playbackManager: PlaybackManager? = nil,
-        serverViewModel: ServerViewModel? = nil
-    ) {
+    func handlePlayTap() {
         if isPlayDisabled {
             return
         }
         let targetID = nextPlayableItem(fromBeginning: false) ?? nextPlayableItemID
         AppLogger.info("[BENCHMARK:PHASE] \(targetID) PLAY_TAP engine=newBackend")
         if displayItem?.isWatched ?? false {
-            playMedia(
-                fromBeginning: true,
-                playbackManager: playbackManager,
-                serverViewModel: serverViewModel
-            )
+            playMedia(fromBeginning: true)
         } else {
-            playMedia(
-                fromBeginning: false,
-                playbackManager: playbackManager,
-                serverViewModel: serverViewModel
-            )
+            playMedia(fromBeginning: false)
         }
     }
 
     /// Resets watch state on the server. Nothing is cleared locally: the server's response is
     /// broadcast through `.mediaUserDataChanged` and applied by `applyUserData`.
-    func resetProgress(serverViewModel: ServerViewModel? = nil) {
+    func resetProgress() {
         guard let item = displayItem else { return }
-        let svm = serverViewModel ?? self.serverViewModel ?? ServerViewModel.shared
+        let svm = self.serverViewModel ?? ServerViewModel.shared
         Task {
             let epItems = episodes.compactMap { library[$0] }
             await svm.resetProgress(for: item, episodes: epItems)
         }
     }
 
-    func startSeriesFromBeginning(
-        playbackManager: PlaybackManager? = nil,
-        serverViewModel: ServerViewModel? = nil
-    ) {
-        let pm = playbackManager ?? self.playbackManager
-        let svm = serverViewModel ?? self.serverViewModel ?? ServerViewModel.shared
+    func startSeriesFromBeginning() {
+        let pm = self.playbackManager
+        let svm = self.serverViewModel ?? ServerViewModel.shared
         Task {
             let epItems = episodes.compactMap { library[$0] }
             if let item = displayItem {

@@ -91,7 +91,7 @@ extension MediaDetailView {
                         VStack(alignment: .leading, spacing: 6) {
                             MediaCard(
                                 itemID: featureID,
-                                posterURL: feature.backdropURL(client: serverViewModel.client)
+                                posterURL: feature.imageWithTitleURL(client: serverViewModel.client)
                                     ?? feature.thumbnailURL(client: serverViewModel.client),
                                 namespace: specialFeatureTransition,
                                 onSelect: {

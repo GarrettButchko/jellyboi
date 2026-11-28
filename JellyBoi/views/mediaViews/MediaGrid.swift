@@ -10,7 +10,6 @@ import BaseColors
 import JellyfinAPI
 
 struct MediaGrid: View {
-    @Environment(ServerViewModel.self) private var serverViewModel: ServerViewModel?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     let itemIDs: [String]
@@ -45,28 +44,19 @@ struct MediaGrid: View {
 
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
-                    let item = LibraryViewModel.shared.item(for: itemID)
                     MediaCard(
                         itemID: itemID,
-                        posterURL: item.flatMap { posterURL(for: $0, client: serverViewModel?.client) },
                         namespace: namespace,
                         onSelect: {
                             onSelect?(itemID)
                         },
-                        imageAspectRatio: item?.type == .episode ? MediaAspectRatio.poster : nil
+                        imageAspectRatio: MediaAspectRatio.poster,
+                        preferSeriesPosterForEpisodes: true
                     )
                     .equatable()
                 }
             }
             .padding(.horizontal, 16)
         }
-    }
-
-    private func posterURL(for item: BaseItemDto, client: JellyfinClient?) -> URL? {
-        if item.type == .episode {
-            return item.seriesPosterURL(client: client)
-                ?? item.posterURL(client: client)
-        }
-        return item.posterURL(client: client)
     }
 }

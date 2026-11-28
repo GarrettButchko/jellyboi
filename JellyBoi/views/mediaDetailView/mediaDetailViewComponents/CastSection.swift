@@ -101,7 +101,6 @@ extension MediaDetailView {
 struct CastCircle: View {
     let person: BaseItemPerson
     let imageURL: URL?
-    var namespace: Namespace.ID? = nil
 
     @Environment(\.redactionReasons) private var redactionReasons
 

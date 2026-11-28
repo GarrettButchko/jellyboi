@@ -191,7 +191,7 @@ extension MediaSearchIndex {
 
         // 8. Subtle Tie-Breakers (Favorites & Community Rating)
         if total > 0 {
-            if item.item.userData?.isFavorite == true {
+            if item.item.isFavorite {
                 total += SearchScoreTier.favoriteBonus
             }
             if let rating = item.item.communityRating {

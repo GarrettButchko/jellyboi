@@ -113,18 +113,18 @@ class MediaCardViewModel {
         let svm = serverViewModel ?? self.serverViewModel ?? ServerViewModel.shared
         let currentFavorite = item.isFavorite
         let newFavorite = !currentFavorite
-        item.setFavorite(newFavorite)
+        item.isFavorite = newFavorite
         Task {
             let result = await svm.setFavorite(newFavorite, forItemID: itemID)
             if result == nil {
-                item.setFavorite(currentFavorite)
+                item.isFavorite = currentFavorite
             }
         }
     }
 
     func handleFavoriteNotification(itemID: String, isFavorite: Bool) {
         if item.id == itemID {
-            item.setFavorite(isFavorite)
+            item.isFavorite = isFavorite
         }
     }
 }

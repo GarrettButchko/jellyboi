@@ -21,11 +21,8 @@ class CastCrewViewModel {
     private(set) var episodeItems: [BaseItemDto] = []
     private(set) var isLoading: Bool = true
 
-    private weak var serverViewModel: ServerViewModel?
-
-    init(person: BaseItemPerson, serverViewModel: ServerViewModel? = nil) {
+    init(person: BaseItemPerson) {
         self.person = person
-        self.serverViewModel = serverViewModel
     }
 
     var personName: String {
@@ -86,11 +83,11 @@ class CastCrewViewModel {
         return URL(string: "https://maps.apple.com/?q=\(encoded)")
     }
 
-    func personImageURL(client: JellyfinClient? = nil) -> URL? {
+    func personImageURL() -> URL? {
         #if DEBUG
         if DebugSettings.shared.hidePersonImage { return nil }
         #endif
-        let activeClient = client ?? serverViewModel?.client ?? ServerViewModel.shared.client
+        let activeClient = ServerViewModel.shared.client
         guard let activeClient else { return nil }
         if let id = detailedPerson?.id ?? person.id {
             let tag = detailedPerson?.imageTags?["Primary"] ?? person.primaryImageTag
@@ -107,10 +104,10 @@ class CastCrewViewModel {
         return nil
     }
 
-    func loadData(client: JellyfinClient? = nil, userID: String? = nil) async {
-        let svm = serverViewModel ?? ServerViewModel.shared
-        let activeClient = client ?? svm.client
-        let activeUserID = userID ?? svm.currentUser?.id
+    func loadData() async {
+        let svm = ServerViewModel.shared
+        let activeClient = svm.client
+        let activeUserID = svm.currentUser?.id
         guard let activeClient else { return }
 
         isLoading = true

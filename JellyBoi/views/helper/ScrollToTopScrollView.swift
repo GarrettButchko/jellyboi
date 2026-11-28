@@ -118,11 +118,13 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
                 ScrollView(.vertical, showsIndicators: true) {
-                    Color.clear
-                        .frame(height: 0)
-                        .id(Self.topAnchorID)
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: 0)
+                            .id(Self.topAnchorID)
 
-                    content()
+                        content()
+                    }
                 }
                 .contentMargins(.top, topInset, for: .scrollContent)
                 .contentMargins(.bottom, 48 + bottomInset, for: .scrollContent)
@@ -175,10 +177,12 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
             .onDisappear {
                 overlayCoordinator?.deactivate(overlaySourceID)
             }
-            .onChange(of: externalPosition?.wrappedValue) { _, _ in
+            .onChange(of: externalPosition?.wrappedValue) { _, newValue in
+                guard let newValue, newValue != ScrollPosition() else { return }
                 withAnimation {
                     proxy.scrollTo(Self.topAnchorID, anchor: .top)
                 }
+                externalPosition?.wrappedValue = ScrollPosition()
             }
         }
     }

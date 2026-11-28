@@ -98,24 +98,18 @@ class MediaDetailViewModel {
 
     init(
         item: String,
-        itemType: ItemType? = nil,
-        fromDetailView: Bool = false,
-        library: LibraryViewModel? = nil,
-        downloadManager: DownloadManager? = nil,
-        playbackManager: PlaybackManager? = nil,
-        serverViewModel: ServerViewModel? = nil
+        itemType: ItemType? = nil
     ) {
-        self.library = library ?? .shared
-        self.downloadManager = downloadManager ?? .shared
-        self.playbackManager = playbackManager ?? .shared
-        self.serverViewModel = serverViewModel
+        self.library = .shared
+        self.downloadManager = .shared
+        self.playbackManager = .shared
         self.sourceItemId = item
         if let item = self.library[item] {
             self.sourceItem = item
             if let itemType {
                 self.itemType = itemType
             } else if item.type == .episode {
-                self.itemType = fromDetailView ? .episodeWithShow : .episodeWithoutShow
+                self.itemType = .episodeWithoutShow
             } else {
                 self.itemType = .from(dtoKind: item.type)
             }
@@ -152,11 +146,7 @@ class MediaDetailViewModel {
                 self.secondaryStatus = .empty
             }
 
-            if let ratio = item.primaryImageAspectRatio, ratio > 0 {
-                self.heroAspectRatio = CGFloat(ratio)
-            } else if item.type == .episode {
-                self.heroAspectRatio = MediaAspectRatio.thumbnail
-            }
+            self.heroAspectRatio = item.imageAspectRatio
             if let sources = item.mediaSources, !sources.isEmpty {
                 self.mediaSources = sources
                 configureInitialStreamSelection()
@@ -264,34 +254,19 @@ class MediaDetailViewModel {
         return nil
     }
 
-    var isPlayed: Bool {
-        get {
-            displayItem?.userData?.isPlayed ?? false
-        }
-        set {
-            if detailedItem != nil {
-                detailedItem?.userData?.isPlayed = newValue
-            }
-            if sourceItem != nil {
-                sourceItem?.userData?.isPlayed = newValue
-            }
-        }
-    }
-
-
     // MARK: - Favorites
 
     var isFavorite: Bool {
         displayItem?.isFavorite ?? false
     }
 
-    func toggleFavorite(serverViewModel: ServerViewModel? = nil) {
-        let svm = serverViewModel ?? self.serverViewModel ?? ServerViewModel.shared
+    func toggleFavorite() {
+        let svm = self.serverViewModel ?? ServerViewModel.shared
         guard let itemID = displayItem?.id else { return }
         let isFavorite = !(displayItem?.isFavorite ?? false)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
-            detailedItem?.setFavorite(isFavorite)
-            sourceItem?.setFavorite(isFavorite)
+            detailedItem?.isFavorite = isFavorite
+            sourceItem?.isFavorite = isFavorite
         }
         Task {
             _ = await svm.setFavorite(isFavorite, forItemID: itemID)
@@ -341,7 +316,6 @@ class MediaDetailViewModel {
     // MARK: - Loading Orchestrator
 
     func load(
-        item: BaseItemDto? = nil,
         client: JellyfinClient,
         userID: String?,
         serverViewModel: ServerViewModel? = nil
@@ -349,7 +323,7 @@ class MediaDetailViewModel {
         self.client = client
         self.serverViewModel = serverViewModel
 
-        let baseItem = item ?? sourceItem ?? BaseItemDto()
+        let baseItem = sourceItem ?? BaseItemDto()
         let itemID = baseItem.id ?? (sourceItemId ?? "")
         let currentItem = library[itemID] ?? baseItem
         self.sourceItem = currentItem
@@ -375,7 +349,7 @@ class MediaDetailViewModel {
                 if isSeries {
                     let downloadedEps = downloadManager.downloadedEpisodes
                         .filter { ($0.seriesID ?? $0.parentBackdropItemID) == itemID }
-                        .sorted { ($0.indexNumber ?? 0) < ($1.indexNumber ?? 0) }
+                        .sortedBySeasonAndEpisode()
                     for ep in downloadedEps {
                         if let id = ep.id {
                             library[id] = ep
@@ -383,10 +357,7 @@ class MediaDetailViewModel {
                     }
                     self.episodes = downloadedEps.compactMap(\.id)
                     self.episodesStatus = downloadedEps.isEmpty ? .empty : .loaded
-                    let seasonNumbers = Set(downloadedEps.compactMap(\.parentIndexNumber))
-                    self.seasons = seasonNumbers.sorted().map { sNum in
-                        BaseItemDto(id: "\(itemID)-season-\(sNum)", indexNumber: sNum, name: "Season \(sNum)", type: .season)
-                    }
+                    self.seasons = Self.deriveSeasons(from: downloadedEps, seriesID: itemID)
                 } else {
                     self.episodes = []
                     self.episodesStatus = .empty
