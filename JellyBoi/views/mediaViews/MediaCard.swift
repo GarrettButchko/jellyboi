@@ -175,14 +175,14 @@ struct MediaCard: View, Equatable {
 
     var body: some View {
         if isRedacted {
-            posterImage
+            posterImageView(url: posterURL)
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         } else if let item = resolvedItem {
             let state = computeWatchState(for: item)
             cardButton(item: item, isWatched: state.isWatched, isWatching: state.isWatching, watchProgress: state.watchProgress)
         } else {
-            posterImage
+            posterImageView(url: posterURL)
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
@@ -268,28 +268,25 @@ struct MediaCard: View, Equatable {
     }
 
     @ViewBuilder
-    private var posterImage: some View {
-        posterImageView(url: posterURL)
-    }
-
-    @ViewBuilder
     private func posterImageView(url: URL?) -> some View {
         ZStack {
             if isRedacted {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color.mainOpp.opacity(0.08))
             } else {
-                placeholder
+                
 
                 if let url {
                     WebImage(url: url) { phase in
                         if let image = phase.image {
                             image
                                 .resizable()
-                                .scaledToFill()
+                                .scaledToFit()
                         }
                     }
                     .cancelOnDisappear(true)
+                } else {
+                    placeholder
                 }
             }
         }

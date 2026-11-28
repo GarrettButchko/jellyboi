@@ -129,13 +129,13 @@ struct SectionRowMediaList: View {
 
     private var resolvedCardWidth: CGFloat {
         if let cardHeight {
-            return cardHeight * (imageAspectRatio ?? MediaAspectRatio.poster)
+            return cardHeight * MediaAspectRatio.poster
         }
         return defaultCardWidth
     }
 
     private var resolvedCardHeight: CGFloat {
-        cardHeight ?? (defaultCardWidth / (imageAspectRatio ?? MediaAspectRatio.poster))
+        cardHeight ?? (defaultCardWidth / MediaAspectRatio.poster)
     }
 
     var body: some View {

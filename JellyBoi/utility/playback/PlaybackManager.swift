@@ -105,33 +105,35 @@ final class PlayerViewModel: Identifiable {
     var legibleGroup: AVMediaSelectionGroup? = nil
     var availableLegibleOptions: [AVMediaSelectionOption] = []
     var isSubtitlesOn: Bool = false
-    let playbackRequestedAt: Date
-    let preparationDuration: TimeInterval?
-    let apiDuration: TimeInterval?
-    let isTranscode: Bool
-    let playSessionID: String?
-    let playMethod: String
-    let container: String
+    private(set) var playbackRequestedAt: Date
+    private(set) var preparationDuration: TimeInterval?
+    private(set) var apiDuration: TimeInterval?
+    private(set) var isTranscode: Bool
+    private(set) var playSessionID: String?
+    private(set) var playMethod: String
+    private(set) var container: String
 
     var currentItem: BaseItemDto? {
         LibraryViewModel.shared[itemID]
     }
 
-    private var timeObserverToken: Any? = nil
-    private var endObserverToken: NSObjectProtocol? = nil
-    private var timeJumpedObserverToken: NSObjectProtocol? = nil
-    private var muteObserver: NSKeyValueObservation? = nil
-    private var itemStatusObserver: NSKeyValueObservation? = nil
-    private var timeControlStatusObserver: NSKeyValueObservation? = nil
-    private var isDismissed: Bool = false
-    private var isCleanedUp: Bool = false
-    private(set) var firstFrameRendered: Bool = false
-    private var isReadyToPlayLogged: Bool = false
-    private var ttfWaitingTimerTask: Task<Void, Never>? = nil
-    private(set) var readyToPlayAt: Date? = nil
-    private(set) var firstFrameRenderedAt: Date? = nil
-    private var lastLoggedBufferSecond: Int = -1
-    let reporter: PlaybackReporter
+    var timeObserverToken: Any? = nil
+    var firstFrameBoundaryObserverToken: Any? = nil
+    var upNextBoundaryObserverToken: Any? = nil
+    var endObserverToken: NSObjectProtocol? = nil
+    var timeJumpedObserverToken: NSObjectProtocol? = nil
+    var muteObserver: NSKeyValueObservation? = nil
+    var itemStatusObserver: NSKeyValueObservation? = nil
+    var timeControlStatusObserver: NSKeyValueObservation? = nil
+    var isDismissed: Bool = false
+    var isCleanedUp: Bool = false
+    var firstFrameRendered: Bool = false
+    var isReadyToPlayLogged: Bool = false
+    var ttfWaitingTimerTask: Task<Void, Never>? = nil
+    var readyToPlayAt: Date? = nil
+    var firstFrameRenderedAt: Date? = nil
+    var lastLoggedBufferSecond: Int = -1
+    var reporter: PlaybackReporter
 
     init(
         itemID: String,
@@ -184,17 +186,6 @@ final class PlayerViewModel: Identifiable {
         startTTFWaitingTimer()
     }
 
-    private func startTTFWaitingTimer() {
-        ttfWaitingTimerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self, !self.firstFrameRendered else { break }
-                let elapsed = String(format: "%.1f", Date().timeIntervalSince(self.playbackRequestedAt))
-                AppLogger.info("Playback TTF timer: waiting for first frame (\(elapsed)s elapsed) for item '\(self.itemID)'")
-            }
-        }
-    }
-
     func resolveNextItem() {
         guard !queue.isEmpty, let currentIndex = queue.firstIndex(of: itemID), currentIndex + 1 < queue.count else {
             self.nextItem = nil
@@ -204,167 +195,6 @@ final class PlayerViewModel: Identifiable {
         let nextID = queue[currentIndex + 1]
         self.nextItem = LibraryViewModel.shared[nextID]
         AppLogger.debug("Resolved next item in queue: '\(self.nextItem?.name ?? nextID)' (\(nextID))")
-    }
-
-    func setupPlayerObservations() {
-        guard let player else { return }
-
-        // Periodic time observer to monitor remaining duration and trigger UpNextOverlay
-        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
-        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor [weak self] in
-                guard let self, let currentItem = self.player?.currentItem else { return }
-                let durationSeconds = currentItem.duration.seconds
-                guard durationSeconds.isFinite, durationSeconds > 0 else { return }
-
-                let currentSeconds = time.seconds
-                let remaining = durationSeconds - currentSeconds
-                let isPaused = self.player?.timeControlStatus == .paused
-
-                self.reporter.handlePeriodicTick(
-                    currentSeconds: currentSeconds,
-                    durationSeconds: durationSeconds,
-                    isPaused: isPaused
-                )
-
-                if !self.firstFrameRendered && currentSeconds > 0.05 {
-                    self.markFirstFrameRendered()
-                }
-
-                let sec = Int(currentSeconds)
-                if sec > 0 && sec % 2 == 0 && sec != self.lastLoggedBufferSecond {
-                    self.lastLoggedBufferSecond = sec
-                    var forwardBuffer: Double = 0.0
-                    if let timeRange = currentItem.loadedTimeRanges.first?.timeRangeValue {
-                        let bufferStart = CMTimeGetSeconds(timeRange.start)
-                        let bufferDuration = CMTimeGetSeconds(timeRange.duration)
-                        forwardBuffer = max(0, (bufferStart + bufferDuration) - currentSeconds)
-                    }
-                    let mem = SystemMetrics.residentMemoryMB
-                    AppLogger.info("[BENCHMARK:BUFFER] engine=newBackend item_id=\(self.itemID) playback_sec=\(String(format: "%.1f", currentSeconds)) forward_buffer_sec=\(String(format: "%.2f", forwardBuffer)) preferred_buffer_sec=\(currentItem.preferredForwardBufferDuration) memory_mb=\(String(format: "%.1f", mem))")
-                }
-
-                if remaining <= 30 && remaining > 0 && self.nextItem != nil && !self.isDismissed {
-                    let secondsRemaining = Int(ceil(remaining))
-                    let fraction = max(0, min(1, (30.0 - remaining) / 30.0))
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        self.upNextState = UpNextState(
-                            isVisible: true,
-                            secondsRemaining: secondsRemaining,
-                            progressFraction: fraction
-                        )
-                    }
-                } else if remaining <= 0 || remaining > 30 || self.isDismissed {
-                    if self.upNextState.isVisible {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            self.upNextState.isVisible = false
-                        }
-                    }
-                }
-            }
-        }
-
-        // Un-mute observer to prevent silent switch / route change mute bugs
-        var lastNonZeroVolume: Float = 1.0
-        muteObserver = player.observe(\.isMuted, options: [.new]) { player, _ in
-            if player.isMuted {
-                if player.volume > 0.0 {
-                    lastNonZeroVolume = player.volume
-                }
-                player.isMuted = false
-                player.volume = lastNonZeroVolume > 0.0 ? lastNonZeroVolume : 1.0
-            }
-        }
-
-        // When item finishes playing to the end, mark completed and automatically advance to next item
-        endObserverToken = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let self,
-                      let endedItem = notification.object as? AVPlayerItem,
-                      endedItem === self.player?.currentItem else { return }
-                self.reporter.handleNaturalCompletion()
-                Task { @MainActor [weak self] in
-                    await self?.playNextItem()
-                }
-            }
-        }
-
-        // Report debounced seek positions when the user scrubs
-        timeJumpedObserverToken = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.timeJumpedNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let self,
-                      let jumpedItem = notification.object as? AVPlayerItem,
-                      jumpedItem === self.player?.currentItem else { return }
-                let positionSeconds = jumpedItem.currentTime().seconds
-                let durationSeconds = jumpedItem.duration.seconds
-                let isPaused = self.player?.timeControlStatus == .paused
-                self.reporter.handleUserSeek(
-                    positionSeconds: positionSeconds,
-                    durationSeconds: durationSeconds,
-                    isPaused: isPaused
-                )
-            }
-        }
-
-        // Observe currentItem status to populate available subtitle tracks once ready
-        if let currentItem = player.currentItem {
-            itemStatusObserver = currentItem.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                if item.status == .failed {
-                    AppLogger.error("Player item failed with error: \(item.error?.localizedDescription ?? "unknown error")")
-                }
-                guard item.status == .readyToPlay else { return }
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if !self.isReadyToPlayLogged {
-                        self.isReadyToPlayLogged = true
-                        self.readyToPlayAt = Date()
-                        let readyElapsed = Date().timeIntervalSince(self.playbackRequestedAt)
-                        let readyMs = Int(readyElapsed * 1000)
-                        let mem = SystemMetrics.residentMemoryMB
-                        AppLogger.info("[BENCHMARK:READINESS] engine=newBackend item_id=\(self.itemID) ready_to_play_ms=\(readyMs) memory_mb=\(String(format: "%.1f", mem))")
-                        AppLogger.info("Player item readyToPlay in \(String(format: "%.2f", readyElapsed))s for item '\(self.itemID)'")
-                    }
-                    await self.loadLegibleOptions()
-                }
-            }
-        }
-
-        // Report playback start/pause/resume transitions and fallback for audio-only items
-        timeControlStatusObserver = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            let status = player.timeControlStatus
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                switch status {
-                case .playing:
-                    if self.reporter.state == .notReported {
-                        self.reporter.handlePlaybackStarted(isPaused: false)
-                    } else {
-                        self.reporter.handlePauseStateChanged(isPaused: false)
-                    }
-                    if !self.firstFrameRendered {
-                        let hasVideo = self.player?.currentItem?.tracks.contains(where: { $0.assetTrack?.mediaType == .video }) ?? true
-                        if !hasVideo {
-                            self.markFirstFrameRendered()
-                        }
-                    }
-                case .paused:
-                    self.reporter.handlePauseStateChanged(isPaused: true)
-                case .waitingToPlayAtSpecifiedRate:
-                    // Buffering/stalling is not a user pause.
-                    break
-                @unknown default:
-                    break
-                }
-            }
-        }
     }
 
     func loadLegibleOptions() async {
@@ -426,80 +256,94 @@ final class PlayerViewModel: Identifiable {
         player?.play()
     }
 
-    func markFirstFrameRendered() {
-        guard !firstFrameRendered else { return }
-        firstFrameRendered = true
-        ttfWaitingTimerTask?.cancel()
-        ttfWaitingTimerTask = nil
+    /// Stops reporting and detaches observers for the outgoing item while keeping the underlying `AVPlayer` alive for reuse.
+    func prepareForItemTransition() {
+        AppLogger.info("Preparing PlayerViewModel for item transition from '\(itemID)'")
+        cancelTTFWaitingTimer()
+        reporter.stop()
+        logAccessSummaryIfAvailable()
+        teardownItemObservations()
+        player?.pause()
+        upNextState = UpNextState()
+    }
 
-        let firstFrameAt = Date()
-        self.firstFrameRenderedAt = firstFrameAt
-        let ttfSeconds = firstFrameAt.timeIntervalSince(playbackRequestedAt)
-        let ttfFormatted = String(format: "%.2f", ttfSeconds)
-        let ttffMs = Int(ttfSeconds * 1000)
+    /// Reconfigures this view model for a new `AVPlayerItem` already loaded via `AVPlayer.replaceCurrentItem(with:)`.
+    func transitionToItem(
+        itemID: String,
+        playbackInfo: PlaybackInfoDto,
+        queue: [String],
+        playbackRequestedAt: Date,
+        preparationDuration: TimeInterval?,
+        apiDuration: TimeInterval?,
+        isTranscode: Bool,
+        playSessionID: String?,
+        playMethod: String,
+        container: String,
+        diagnosticSummary: String,
+        client: JellyfinClient?,
+        userID: String?,
+        resolvedPlayMethod: PlayMethod,
+        resolvedMediaSourceID: String?,
+        initialPositionTicks: Int,
+        initialDurationTicks: Int,
+        isEpisode: Bool
+    ) {
+        teardownItemObservations()
+        cancelTTFWaitingTimer()
 
-        let apiMs = Int((apiDuration ?? 0) * 1000)
-        let prepMs = Int((preparationDuration ?? 0) * 1000)
-        let decodeMs = readyToPlayAt != nil ? Int(firstFrameAt.timeIntervalSince(readyToPlayAt!) * 1000) : max(0, ttffMs - prepMs)
+        self.itemID = itemID
+        self.playbackInfo = playbackInfo
+        self.queue = queue
+        self.playbackRequestedAt = playbackRequestedAt
+        self.preparationDuration = preparationDuration
+        self.apiDuration = apiDuration
+        self.isTranscode = isTranscode
+        self.playSessionID = playSessionID
+        self.playMethod = playMethod
+        self.container = container
+        self.playbackDiagnosticSummary = diagnosticSummary
 
-        AppLogger.info("[BENCHMARK:RENDER] engine=newBackend item_id=\(itemID) first_frame_rendered_ms=\(ttffMs) decode_ms=\(decodeMs)")
-        AppLogger.info("[BENCHMARK:BREAKDOWN] engine=newBackend item_id=\(itemID) ttff_ms=\(ttffMs) t_api_ms=\(apiMs) t_transcode_ms=\(isTranscode ? apiMs : 0) t_seg0_ms=\(prepMs) t_decode_ms=\(decodeMs)")
+        self.upNextState = UpNextState()
+        self.isDismissed = false
+        self.isCleanedUp = false
+        self.firstFrameRendered = false
+        self.isReadyToPlayLogged = false
+        self.readyToPlayAt = nil
+        self.firstFrameRenderedAt = nil
+        self.lastLoggedBufferSecond = -1
+        self.legibleGroup = nil
+        self.availableLegibleOptions = []
+        self.isSubtitlesOn = false
 
-        if let prep = preparationDuration {
-            let prepFormatted = String(format: "%.2f", prep)
-            let renderFormatted = String(format: "%.2f", max(0, ttfSeconds - prep))
-            AppLogger.success("Playback TTF (time to first frame): \(ttfFormatted)s (preparation: \(prepFormatted)s, render: \(renderFormatted)s) for item '\(itemID)'")
-        } else {
-            AppLogger.success("Playback TTF (time to first frame): \(ttfFormatted)s for item '\(itemID)'")
-        }
+        self.reporter = PlaybackReporter(
+            client: client,
+            userID: userID,
+            itemID: itemID,
+            mediaSourceID: resolvedMediaSourceID ?? playbackInfo.mediaSourceID,
+            playSessionID: playSessionID,
+            playMethod: resolvedPlayMethod,
+            initialPositionTicks: initialPositionTicks,
+            initialDurationTicks: initialDurationTicks,
+            audioStreamIndex: playbackInfo.audioStreamIndex,
+            subtitleStreamIndex: playbackInfo.subtitleStreamIndex,
+            queue: queue,
+            isEpisode: isEpisode
+        )
 
-        #if DEBUG
-        if !playbackDiagnosticSummary.isEmpty && !playbackDiagnosticSummary.contains("TTF") {
-            playbackDiagnosticSummary += " • TTF: \(ttfFormatted)s"
-        }
-        #endif
+        resolveNextItem()
+        setupPlayerObservations()
+        startTTFWaitingTimer()
     }
 
     func cleanup() {
         guard !isCleanedUp else { return }
         isCleanedUp = true
         AppLogger.info("Cleaning up PlayerViewModel for itemID: '\(itemID)'")
-        ttfWaitingTimerTask?.cancel()
-        ttfWaitingTimerTask = nil
-        if !firstFrameRendered {
-            let elapsed = String(format: "%.2f", Date().timeIntervalSince(playbackRequestedAt))
-            AppLogger.info("Playback TTF timer stopped after \(elapsed)s before first frame rendered for item '\(itemID)'")
-        }
+        cancelTTFWaitingTimer(logIfUnrendered: true)
 
         reporter.stop()
-
-        if let currentItem = player?.currentItem, let log = currentItem.accessLog(), let lastEvent = log.events.last {
-            let startupTime = lastEvent.startupTime
-            let indicated = Int(lastEvent.indicatedBitrate / 1000)
-            let observed = Int(lastEvent.observedBitrate / 1000)
-            let stalls = lastEvent.numberOfStalls
-            let watched = lastEvent.durationWatched
-            AppLogger.info("[BENCHMARK:ACCESS_LOG] engine=newBackend item_id=\(self.itemID) startup_time_s=\(String(format: "%.3f", startupTime)) indicated_kbps=\(indicated) observed_kbps=\(observed) stalls=\(stalls) duration_watched_s=\(String(format: "%.1f", watched))")
-        }
-
-        if let token = timeObserverToken {
-            player?.removeTimeObserver(token)
-            timeObserverToken = nil
-        }
-        if let endToken = endObserverToken {
-            NotificationCenter.default.removeObserver(endToken)
-            endObserverToken = nil
-        }
-        if let jumpToken = timeJumpedObserverToken {
-            NotificationCenter.default.removeObserver(jumpToken)
-            timeJumpedObserverToken = nil
-        }
-        muteObserver?.invalidate()
-        muteObserver = nil
-        itemStatusObserver?.invalidate()
-        itemStatusObserver = nil
-        timeControlStatusObserver?.invalidate()
-        timeControlStatusObserver = nil
+        logAccessSummaryIfAvailable()
+        teardownItemObservations()
 
         Task {
             await AVAudioSession.sharedInstance().deactivateAsynchronously()
@@ -700,11 +544,10 @@ final class PlaybackManager {
         let preparationStartedAt = Date()
         AppLogger.info("Play invoked for itemID: '\(itemID)', fromBeginning: \(fromBeginning), queue count: \(queue?.count ?? 0) (Playback TTF timer started)")
 
-        // Cancel any pending preparation task and teardown existing player
+        // Cancel any pending preparation task; keep any active player alive for item replacement
         preparationTask?.cancel()
         preparationTask = nil
-        activePlayerViewModel?.cleanup()
-        activePlayerViewModel = nil
+        activePlayerViewModel?.prepareForItemTransition()
 
         let resumeTicks: Int? = fromBeginning ? 0 : {
             let item = LibraryViewModel.shared[itemID]
@@ -741,6 +584,50 @@ final class PlaybackManager {
                 )
             }
 
+            let prepElapsed = Date().timeIntervalSince(preparationStartedAt)
+            let elapsed = String(format: "%.2f", prepElapsed)
+            AppLogger.success("Offline playback started successfully in \(elapsed)s for item '\(itemID)'")
+
+            let effectiveUserID = playbackInfo.userID ?? self.userID
+            let containerName = localURL.pathExtension.uppercased()
+            let diagnosticSummary = "Direct Play (Local) • \(containerName)"
+
+            if let existingVM = activePlayerViewModel, let existingPlayer = existingVM.player {
+                AppLogger.info("Reusing existing AVPlayer via replaceCurrentItem(with:) for local item '\(itemID)'")
+                (existingPlayer.currentItem?.asset as? AVURLAsset)?.cancelLoading()
+                existingPlayer.replaceCurrentItem(with: playerItem)
+
+                if let resumeTicks, resumeTicks > 0 {
+                    let seconds = Double(resumeTicks) / 10_000_000.0
+                    let time = CMTime(seconds: seconds, preferredTimescale: 600)
+                    AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s for local playback")
+                    existingPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
+                }
+
+                existingVM.transitionToItem(
+                    itemID: itemID,
+                    playbackInfo: playbackInfo,
+                    queue: queue ?? [],
+                    playbackRequestedAt: preparationStartedAt,
+                    preparationDuration: prepElapsed,
+                    apiDuration: 0,
+                    isTranscode: false,
+                    playSessionID: nil,
+                    playMethod: "Direct Play (Local)",
+                    container: containerName,
+                    diagnosticSummary: diagnosticSummary,
+                    client: self.client,
+                    userID: effectiveUserID,
+                    resolvedPlayMethod: .directPlay,
+                    resolvedMediaSourceID: playbackInfo.mediaSourceID,
+                    initialPositionTicks: resumeTicks ?? 0,
+                    initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
+                    isEpisode: item.type == .episode
+                )
+                existingPlayer.play()
+                return
+            }
+
             let player = AVPlayer(playerItem: playerItem)
             player.allowsExternalPlayback = true
             player.usesExternalPlaybackWhileExternalScreenIsActive = true
@@ -754,11 +641,6 @@ final class PlaybackManager {
                 player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
             }
 
-            let prepElapsed = Date().timeIntervalSince(preparationStartedAt)
-            let elapsed = String(format: "%.2f", prepElapsed)
-            AppLogger.success("Offline playback started successfully in \(elapsed)s for item '\(itemID)'")
-
-            let effectiveUserID = playbackInfo.userID ?? self.userID
             let vm = PlayerViewModel(
                 itemID: itemID,
                 playbackInfo: playbackInfo,
@@ -770,7 +652,7 @@ final class PlaybackManager {
                 isTranscode: false,
                 playSessionID: nil,
                 playMethod: "Direct Play (Local)",
-                container: localURL.pathExtension.uppercased(),
+                container: containerName,
                 client: self.client,
                 userID: effectiveUserID,
                 resolvedPlayMethod: .directPlay,
@@ -779,7 +661,7 @@ final class PlaybackManager {
                 initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
                 isEpisode: item.type == .episode
             )
-            vm.playbackDiagnosticSummary = "Direct Play (Local) • \(localURL.pathExtension.uppercased())"
+            vm.playbackDiagnosticSummary = diagnosticSummary
             self.activePlayerViewModel = vm
             player.play()
             return
@@ -795,6 +677,9 @@ final class PlaybackManager {
             guard let client = self.client else {
                 AppLogger.error("Cannot start playback for item '\(itemID)': Jellyfin client is nil")
                 self.isPreparing = false
+                if self.activePlayerViewModel != nil {
+                    self.stop()
+                }
                 self.currentError = PlaybackErrorInfo(
                     title: "Playback Error",
                     message: "No server connection available for playback."
@@ -957,6 +842,9 @@ final class PlaybackManager {
             guard let url = negotiatedURL else {
                 AppLogger.error("Failed to construct or resolve playable stream URL for item '\(itemID)'")
                 self.isPreparing = false
+                if self.activePlayerViewModel != nil {
+                    self.stop()
+                }
                 self.currentError = PlaybackErrorInfo(
                     title: "Playback Error",
                     message: "Unable to resolve stream URL from server.",
@@ -969,7 +857,7 @@ final class PlaybackManager {
                 return
             }
 
-            AppLogger.info("Initializing AVPlayer with stream URL: \(url.absoluteString)")
+            AppLogger.info("Initializing AVPlayer item with stream URL: \(url.absoluteString)")
 
             await AVAudioSession.sharedInstance().activateAsynchronously()
 
@@ -986,6 +874,51 @@ final class PlaybackManager {
             let item = LibraryViewModel.shared[itemID] ?? fallbackItem
             playerItem.configureMetadata(for: item, client: client)
 
+            let prepElapsed = Date().timeIntervalSince(preparationStartedAt)
+            let totalElapsed = String(format: "%.2f", prepElapsed)
+            let negotiationElapsed = Date().timeIntervalSince(negotiationStartedAt)
+            let isTranscode = diagnosticSummary.contains("Transcode")
+
+            if let existingVM = self.activePlayerViewModel, let existingPlayer = existingVM.player {
+                AppLogger.info("Reusing existing AVPlayer via replaceCurrentItem(with:) for remote item '\(itemID)'")
+                (existingPlayer.currentItem?.asset as? AVURLAsset)?.cancelLoading()
+                existingPlayer.replaceCurrentItem(with: playerItem)
+
+                if let resumeTicks, resumeTicks > 0 {
+                    let seconds = Double(resumeTicks) / 10_000_000.0
+                    let time = CMTime(seconds: seconds, preferredTimescale: 600)
+                    AppLogger.debug("Seeking AVPlayer to \(String(format: "%.2f", seconds))s")
+                    await existingPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+
+                AppLogger.success("Playback preparation reached ready in \(totalElapsed)s for item '\(itemID)'")
+                AppLogger.info("[BENCHMARK:API] engine=newBackend item_id=\(itemID) duration_ms=\(Int(negotiationElapsed * 1000)) session_id=\(playSessionID ?? "none") method=\(diagnosticSummary) is_transcode=\(isTranscode) container=\(resolvedContainer)")
+
+                existingVM.transitionToItem(
+                    itemID: itemID,
+                    playbackInfo: playbackInfo,
+                    queue: queue ?? [],
+                    playbackRequestedAt: preparationStartedAt,
+                    preparationDuration: prepElapsed,
+                    apiDuration: negotiationElapsed,
+                    isTranscode: isTranscode,
+                    playSessionID: playSessionID,
+                    playMethod: diagnosticSummary,
+                    container: resolvedContainer,
+                    diagnosticSummary: diagnosticSummary,
+                    client: client,
+                    userID: effectiveUserID,
+                    resolvedPlayMethod: resolvedPlayMethod,
+                    resolvedMediaSourceID: resolvedMediaSourceID,
+                    initialPositionTicks: resumeTicks ?? 0,
+                    initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
+                    isEpisode: item.type == .episode
+                )
+                self.isPreparing = false
+                existingPlayer.play()
+                return
+            }
+
             let player = AVPlayer(playerItem: playerItem)
             player.allowsExternalPlayback = true
             player.usesExternalPlaybackWhileExternalScreenIsActive = true
@@ -999,12 +932,7 @@ final class PlaybackManager {
                 await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
             }
 
-            let prepElapsed = Date().timeIntervalSince(preparationStartedAt)
-            let totalElapsed = String(format: "%.2f", prepElapsed)
             AppLogger.success("Playback preparation reached ready in \(totalElapsed)s for item '\(itemID)'")
-
-            let negotiationElapsed = Date().timeIntervalSince(negotiationStartedAt)
-            let isTranscode = diagnosticSummary.contains("Transcode")
             AppLogger.info("[BENCHMARK:API] engine=newBackend item_id=\(itemID) duration_ms=\(Int(negotiationElapsed * 1000)) session_id=\(playSessionID ?? "none") method=\(diagnosticSummary) is_transcode=\(isTranscode) container=\(resolvedContainer)")
 
             let vm = PlayerViewModel(

@@ -62,7 +62,7 @@ struct ContentView: View {
             #endif
         }
         .overlay {
-            if playbackManager.isPreparing{
+            if playbackManager.isPreparing && playbackManager.activePlayerViewModel == nil {
                 PlaybackLoadingOverlay(
                     message: playbackManager.loadingMessage,
                     onStop: {
@@ -150,8 +150,19 @@ struct ContentView: View {
                         ))
                         .zIndex(100)
                     }
+
+                    if playbackManager.isPreparing {
+                        PlaybackLoadingOverlay(
+                            message: playbackManager.loadingMessage,
+                            onStop: {
+                                playbackManager.cancelPreparation()
+                            }
+                        )
+                        .zIndex(200)
+                    }
                 }
                 .animation(.spring(response: 0.45, dampingFraction: 0.8), value: playerVM.upNextState.isVisible)
+                .animation(statusOverlaySpring, value: playbackManager.isPreparing)
                 .onAppear {
                     #if os(iOS)
                     OrientationHelper.lockOrientation(.allButUpsideDown)

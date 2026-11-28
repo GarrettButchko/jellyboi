@@ -33,6 +33,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
         #endif
 
         context.coordinator.setupControlsObservation(for: controller)
+        context.coordinator.setupCurrentItemObservation(for: controller)
         context.coordinator.setupDisplayReadinessObservation(for: controller)
 
         return controller
@@ -45,6 +46,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.onControlsVisibilityChanged = onControlsVisibilityChanged
         context.coordinator.onFirstFrameReady = onFirstFrameReady
         context.coordinator.setupControlsObservation(for: uiViewController)
+        context.coordinator.setupCurrentItemObservation(for: uiViewController)
         context.coordinator.setupDisplayReadinessObservation(for: uiViewController)
     }
 
@@ -70,6 +72,9 @@ struct NativePlayerView: UIViewControllerRepresentable {
 
         private var observations: [NSKeyValueObservation] = []
         private var displayReadinessObservation: NSKeyValueObservation?
+        private var currentItemObservation: NSKeyValueObservation?
+        private weak var observedPlayer: AVPlayer?
+        private weak var lastObservedItem: AVPlayerItem?
         private var lastReportedVisibility: Bool?
         private var trackingView: ControlsTrackingView?
         private var hasTriggeredFirstFrame: Bool = false
@@ -82,16 +87,40 @@ struct NativePlayerView: UIViewControllerRepresentable {
             self.onFirstFrameReady = onFirstFrameReady
         }
 
+        func setupCurrentItemObservation(for controller: AVPlayerViewController) {
+            guard let player = controller.player, observedPlayer !== player else { return }
+
+            currentItemObservation?.invalidate()
+            observedPlayer = player
+            lastObservedItem = player.currentItem
+
+            currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self, weak controller] player, _ in
+                Task { @MainActor [weak self, weak controller] in
+                    guard let self, let controller else { return }
+                    let newItem = player.currentItem
+                    if newItem !== self.lastObservedItem {
+                        self.lastObservedItem = newItem
+                        self.hasTriggeredFirstFrame = false
+                        if controller.isReadyForDisplay, newItem?.status == .readyToPlay {
+                            self.hasTriggeredFirstFrame = true
+                            self.onFirstFrameReady?()
+                        }
+                    }
+                }
+            }
+        }
+
         func setupDisplayReadinessObservation(for controller: AVPlayerViewController) {
             guard displayReadinessObservation == nil else { return }
 
             displayReadinessObservation = controller.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] controller, change in
                 guard let self else { return }
                 let isReady = change.newValue ?? controller.isReadyForDisplay
-                if isReady && !self.hasTriggeredFirstFrame {
-                    self.hasTriggeredFirstFrame = true
-                    Task { @MainActor [weak self] in
-                        self?.onFirstFrameReady?()
+                Task { @MainActor [weak self, weak controller] in
+                    guard let self, let controller else { return }
+                    if isReady && !self.hasTriggeredFirstFrame && controller.player?.currentItem?.status == .readyToPlay {
+                        self.hasTriggeredFirstFrame = true
+                        self.onFirstFrameReady?()
                     }
                 }
             }
@@ -166,6 +195,10 @@ struct NativePlayerView: UIViewControllerRepresentable {
             observations.removeAll()
             displayReadinessObservation?.invalidate()
             displayReadinessObservation = nil
+            currentItemObservation?.invalidate()
+            currentItemObservation = nil
+            observedPlayer = nil
+            lastObservedItem = nil
             trackingView?.removeFromSuperview()
             trackingView = nil
         }
