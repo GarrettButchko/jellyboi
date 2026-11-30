@@ -303,6 +303,15 @@ extension BaseItemDto {
         return isInProgress
     }
 
+    /// Single-pass calculation of watched, watching, and progress for card overlays and menus.
+    var watchState: (isWatched: Bool, isWatching: Bool, watchProgress: Double?) {
+        let watched = type == .series ? isSeriesWatched() : isWatched
+        if watched { return (true, false, 1.0) }
+        let watching = type == .series ? isSeriesInProgress() : isInProgress
+        let progress = watching ? (type == .series ? seriesWatchProgress() : watchProgress) : nil
+        return (false, watching, progress)
+    }
+
     // MARK: - Image URLs
 
     /// Whether an episode is the first episode of a show and has never been played.

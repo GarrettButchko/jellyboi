@@ -40,7 +40,7 @@ struct HomeView: View {
                     .ignoresSafeArea()
 
                 ScrollToTopScrollView(topInset: 8) {
-                    LazyVStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 24) {
                             if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
                                 EmptyStateView(
                                     icon: "exclamationmark.triangle.fill",

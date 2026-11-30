@@ -43,6 +43,7 @@ struct Carousel: View {
     @State private var isViewVisible = true
     @State private var hasAppliedInitialScroll = false
     @State private var interactionResetToken = UUID()
+    @State private var activeContextMenuSlots: Set<Int> = []
 
     private var isEffectivelyActive: Bool {
         isScrollVisible && isViewVisible && (viewManager?.selectedTab ?? .home == .home) && scenePhase == .active
@@ -73,7 +74,7 @@ struct Carousel: View {
         let totalSlots = count > 1 ? count * 3 : count
         let initialTarget = initialIndex.flatMap { (0..<totalSlots).contains($0) ? $0 : nil } ?? loopStart
         let activeLoopedIndex = scrollPosition.viewID(type: Int.self) ?? initialTarget
-        let displayedItemIndex = count > 0 ? ((activeLoopedIndex % count) + count) % count : 0
+        let displayedIndex = count > 0 ? ((activeLoopedIndex % count) + count) % count : 0
 
         #if DEBUG
         let hideIndicator = DebugSettings.shared.hideCarouselIndicator
@@ -88,76 +89,73 @@ struct Carousel: View {
                 if geometry.size.width > 0 {
                     let cardWidth = geometry.size.width * CarouselLayout.cardWidthRatio
                     let cardHeight = cardWidth / MediaAspectRatio.thumbnail
-                    let sideInset = (geometry.size.width - cardWidth) / 2
 
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal) {
-                            HStack(spacing: CarouselLayout.restingGap) {
-                                ForEach(0..<totalSlots, id: \.self) { loopedIndex in
-                                    let itemIndex = ((loopedIndex % count) + count) % count
-                                    let itemID = itemIDs[itemIndex]
-                                    let shouldLoadContent = count <= 10 || abs(loopedIndex - activeLoopedIndex) <= 3
+                    ScrollView(.horizontal) {
+                        HStack(spacing: CarouselLayout.restingGap) {
+                            ForEach(0..<totalSlots, id: \.self) { loopedIndex in
+                                let itemID = itemIDs[((loopedIndex % count) + count) % count]
+                                let shouldLoad = count <= 10 || abs(loopedIndex - activeLoopedIndex) <= 3
 
-                                    Button {
+                                cardSlot(
+                                    itemID: itemID,
+                                    width: cardWidth,
+                                    height: cardHeight,
+                                    shouldLoad: shouldLoad,
+                                    isActive: loopedIndex == activeLoopedIndex,
+                                    onTap: {
                                         if activeLoopedIndex == loopedIndex {
                                             onSelect(itemID)
                                         } else {
                                             interactionResetToken = UUID()
-                                            withAnimation(.smooth(duration: 0.35)) {
-                                                scrollPosition.scrollTo(id: loopedIndex, anchor: .center)
-                                            }
+                                            scroll(to: loopedIndex, animated: true, duration: 0.35)
                                         }
-                                    } label: {
-                                        cardView(
-                                            itemID: itemID,
-                                            width: cardWidth,
-                                            height: cardHeight,
-                                            shouldLoadContent: shouldLoadContent,
-                                            isActive: loopedIndex == activeLoopedIndex
-                                        )
+                                    },
+                                    onContextMenuChange: { isPresented in
+                                        if isPresented { activeContextMenuSlots.insert(loopedIndex) }
+                                        else { activeContextMenuSlots.remove(loopedIndex) }
                                     }
-                                    .buttonStyle(.plain)
-                                    .frame(width: cardWidth, height: cardHeight)
-                                    .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                                        let progress = min(max(abs(phase.value), 0), 1)
-                                        return content.scaleEffect(1.0 - progress * (1.0 - CarouselLayout.neighborScale))
-                                    }
-                                    .id(loopedIndex)
+                                )
+                                .frame(width: cardWidth, height: cardHeight)
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    let progress = min(max(abs(phase.value), 0), 1)
+                                    return content.scaleEffect(1.0 - progress * (1.0 - CarouselLayout.neighborScale))
                                 }
-                            }
-                            .scrollTargetLayout()
-                        }
-                        .contentMargins(.horizontal, sideInset, for: .scrollContent)
-                        .scrollTargetBehavior(.viewAligned)
-                        .scrollPosition($scrollPosition, anchor: .center)
-                        .scrollIndicators(.hidden)
-                        .frame(height: cardHeight)
-                        .onAppear {
-                            guard !hasAppliedInitialScroll else { return }
-                            snapWithoutAnimation(to: initialTarget, proxy: proxy)
-                        }
-                        .task {
-                            await Task.yield()
-                            guard !hasAppliedInitialScroll else { return }
-                            hasAppliedInitialScroll = true
-                            guard !isScrolling else { return }
-                            snapWithoutAnimation(to: initialTarget, proxy: proxy)
-                        }
-                        .onScrollPhaseChange { oldPhase, newPhase in
-                            isScrolling = newPhase.isScrolling
-                            guard newPhase == .idle else { return }
-                            if oldPhase.isScrolling {
-                                interactionResetToken = UUID()
-                            }
-                            guard hasAppliedInitialScroll, count > 1 else { return }
-                            if activeLoopedIndex < count || activeLoopedIndex >= 2 * count {
-                                let normalized = count + displayedItemIndex
-                                snapWithoutAnimation(to: normalized, proxy: proxy)
-                                viewModel.carouselSnappedIndex = normalized
-                            } else {
-                                viewModel.carouselSnappedIndex = activeLoopedIndex
+                                .id(loopedIndex)
                             }
                         }
+                        .scrollTargetLayout()
+                    }
+                    .contentMargins(.horizontal, (geometry.size.width - cardWidth) / 2, for: .scrollContent)
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollPosition($scrollPosition, anchor: .center)
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+                    .frame(height: cardHeight)
+                    .onAppear {
+                        if !hasAppliedInitialScroll {
+                            scroll(to: initialTarget, animated: false)
+                        }
+                    }
+                    .task {
+                        await Task.yield()
+                        guard !hasAppliedInitialScroll else { return }
+                        hasAppliedInitialScroll = true
+                        if !isScrolling {
+                            scroll(to: initialTarget, animated: false)
+                        }
+                    }
+                    .onScrollPhaseChange { oldPhase, newPhase in
+                        isScrolling = newPhase.isScrolling
+                        guard newPhase == .idle else { return }
+                        if oldPhase.isScrolling { interactionResetToken = UUID() }
+                        guard hasAppliedInitialScroll, count > 1 else { return }
+                        let normalized = (activeLoopedIndex < count || activeLoopedIndex >= 2 * count)
+                            ? count + displayedIndex
+                            : activeLoopedIndex
+                        if normalized != activeLoopedIndex {
+                            scroll(to: normalized, animated: false)
+                        }
+                        viewModel.carouselSnappedIndex = normalized
                     }
                 }
             }
@@ -167,19 +165,15 @@ struct Carousel: View {
             if !itemIDs.isEmpty {
                 CarouselPageControl(
                     count: count,
-                    currentPage: displayedItemIndex,
-                    isPaused: !isEffectivelyActive || isScrolling,
+                    currentPage: displayedIndex,
+                    isPaused: !isEffectivelyActive || isScrolling || !activeContextMenuSlots.isEmpty,
                     disableTimerAnimation: disableTimerAnimation,
                     resetToken: interactionResetToken,
                     onAdvance: {
-                        withAnimation(.smooth(duration: 0.45)) {
-                            scrollPosition.scrollTo(id: activeLoopedIndex + 1, anchor: .center)
-                        }
+                        scroll(to: activeLoopedIndex + 1, animated: true, duration: 0.45)
                     },
                     onSelectPage: { page in
-                        withAnimation(.smooth(duration: 0.35)) {
-                            scrollPosition.scrollTo(id: loopStart + page, anchor: .center)
-                        }
+                        scroll(to: loopStart + page, animated: true, duration: 0.35)
                     }
                 )
                 .opacity(hideIndicator ? 0 : 1)
@@ -188,109 +182,92 @@ struct Carousel: View {
             }
         }
         .onScrollVisibilityChange(threshold: 0.2) { isScrollVisible = $0 }
-        .sensoryFeedback(.selection, trigger: displayedItemIndex)
+        .sensoryFeedback(.selection, trigger: displayedIndex)
         .onAppear {
             isViewVisible = true
-            if hasAppliedInitialScroll {
-                syncInitialPositionIfNeeded(count: count, totalSlots: totalSlots, loopStart: initialTarget)
+            if hasAppliedInitialScroll, count > 0 {
+                let target = viewModel.carouselSnappedIndex ?? initialTarget
+                let validTarget = (0..<totalSlots).contains(target) ? target : initialTarget
+                if scrollPosition.viewID(type: Int.self) != validTarget {
+                    scroll(to: validTarget, animated: false)
+                }
             }
             prefetchImages(for: itemIDs)
         }
         .onDisappear {
             isViewVisible = false
+            activeContextMenuSlots.removeAll()
         }
         .onChange(of: activeLoopedIndex) { _, newIndex in
-            guard hasAppliedInitialScroll else { return }
-            viewModel.carouselSnappedIndex = newIndex
+            if hasAppliedInitialScroll { viewModel.carouselSnappedIndex = newIndex }
         }
-        .onChange(of: displayedItemIndex) { _, newIndex in
-            guard itemIDs.indices.contains(newIndex) else { return }
-            onSnap?(newIndex, itemIDs[newIndex])
+        .onChange(of: displayedIndex) { _, newIndex in
+            if itemIDs.indices.contains(newIndex) { onSnap?(newIndex, itemIDs[newIndex]) }
         }
-        .onChange(of: count) { _, newCount in
-            guard newCount > 0 else { return }
-            let start = newCount > 1 ? newCount : 0
-            viewModel.carouselSnappedIndex = start
-            jumpWithoutAnimation(to: start)
-            interactionResetToken = UUID()
-        }
-        .onChange(of: itemIDs) { _, newIDs in
+        .onChange(of: itemIDs) { oldIDs, newIDs in
             prefetchImages(for: newIDs)
             guard !newIDs.isEmpty else { return }
             let newCount = newIDs.count
             let newStart = newCount > 1 ? newCount : 0
             let newTotal = newCount > 1 ? newCount * 3 : newCount
-            if !(0..<newTotal).contains(activeLoopedIndex) {
+            if oldIDs.count != newCount || !(0..<newTotal).contains(activeLoopedIndex) {
                 viewModel.carouselSnappedIndex = newStart
-                jumpWithoutAnimation(to: newStart)
+                scroll(to: newStart, animated: false)
+                interactionResetToken = UUID()
             }
         }
     }
 
     @ViewBuilder
-    private func cardView(
+    private func cardSlot(
         itemID: String,
         width: CGFloat,
         height: CGFloat,
-        shouldLoadContent: Bool,
-        isActive: Bool
+        shouldLoad: Bool,
+        isActive: Bool,
+        onTap: @escaping () -> Void,
+        onContextMenuChange: @escaping (Bool) -> Void
     ) -> some View {
         if let item = LibraryViewModel.shared.item(for: itemID) {
-            let url = shouldLoadContent ? backdropURL(item) : nil
             let card = CarouselCard(
                 item: item,
-                url: url,
+                url: shouldLoad ? backdropURL(item) : nil,
                 width: width,
                 height: height,
-                shouldLoadContent: shouldLoadContent
+                shouldLoadContent: shouldLoad,
+                onTap: onTap,
+                onFallbackSelect: { onSelect(itemID) },
+                onContextMenuChange: onContextMenuChange
             )
             if isActive {
-                card.matchedTransitionSource(
-                    id: item.zoomTransitionID(isCarousel: true),
-                    in: namespace
-                )
+                card.matchedTransitionSource(id: item.zoomTransitionID(isCarousel: true), in: namespace)
             } else {
                 card
             }
         } else {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: CarouselLayout.cornerRadius, style: .continuous)
                 .fill(Color.mainOpp.opacity(0.06))
                 .frame(width: width, height: height)
         }
     }
 
-    private func syncInitialPositionIfNeeded(count: Int, totalSlots: Int, loopStart: Int) {
-        guard count > 0 else { return }
-        let target = viewModel.carouselSnappedIndex ?? loopStart
-        let validTarget = (0..<totalSlots).contains(target) ? target : loopStart
-        if scrollPosition.viewID(type: Int.self) != validTarget {
-            jumpWithoutAnimation(to: validTarget)
-        }
-    }
-
-    private func jumpWithoutAnimation(to id: Int) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            scrollPosition.scrollTo(id: id, anchor: .center)
-        }
-    }
-
-    private func snapWithoutAnimation(to id: Int, proxy: ScrollViewProxy) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            proxy.scrollTo(id, anchor: .center)
-            scrollPosition.scrollTo(id: id, anchor: .center)
+    private func scroll(to id: Int, animated: Bool, duration: TimeInterval = 0.35) {
+        if animated {
+            withAnimation(.smooth(duration: duration)) {
+                scrollPosition.scrollTo(id: id, anchor: .center)
+            }
+        } else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                scrollPosition.scrollTo(id: id, anchor: .center)
+            }
         }
     }
 
     private func prefetchImages(for ids: [String]) {
-        let urls = ids.compactMap { id in
-            LibraryViewModel.shared.item(for: id).flatMap { backdropURL($0) }
-        }
-        guard !urls.isEmpty else { return }
-        SDWebImagePrefetcher.shared.prefetchURLs(urls)
+        let urls = ids.compactMap { LibraryViewModel.shared.item(for: $0).flatMap(backdropURL) }
+        if !urls.isEmpty { SDWebImagePrefetcher.shared.prefetchURLs(urls) }
     }
 }
 
@@ -313,59 +290,44 @@ private struct CarouselPageControl: UIViewRepresentable {
         let control = UIPageControl()
         control.backgroundStyle = .minimal
         control.allowsContinuousInteraction = true
-        control.numberOfPages = count
-        control.currentPage = currentPage
-        control.pageIndicatorTintColor = UIColor(Color.mainOpp.opacity(0.3))
-        control.currentPageIndicatorTintColor = UIColor(Color.mainOpp)
         control.addTarget(context.coordinator, action: #selector(Coordinator.pageChanged(_:)), for: .valueChanged)
-
         context.coordinator.lastSwiftUIPage = currentPage
         context.coordinator.lastResetToken = resetToken
-        configureTimerProgress(for: control, coordinator: context.coordinator)
+        updateUIView(control, context: context)
+        control.currentPage = currentPage
         return control
     }
 
     func updateUIView(_ uiView: UIPageControl, context: Context) {
-        context.coordinator.onAdvance = onAdvance
-        context.coordinator.onSelectPage = onSelectPage
+        let coordinator = context.coordinator
+        coordinator.onAdvance = onAdvance
+        coordinator.onSelectPage = onSelectPage
 
         uiView.numberOfPages = count
         uiView.pageIndicatorTintColor = UIColor(Color.mainOpp.opacity(0.3))
         uiView.currentPageIndicatorTintColor = UIColor(Color.mainOpp)
+        syncTimer(for: uiView, coordinator: coordinator)
 
-        configureTimerProgress(for: uiView, coordinator: context.coordinator)
-
-        if context.coordinator.lastSwiftUIPage != currentPage {
-            context.coordinator.lastSwiftUIPage = currentPage
-            if context.coordinator.expectedAutoAdvancePage == currentPage {
-                context.coordinator.expectedAutoAdvancePage = nil
+        if coordinator.lastSwiftUIPage != currentPage {
+            coordinator.lastSwiftUIPage = currentPage
+            if coordinator.expectedAutoAdvancePage == currentPage {
+                coordinator.expectedAutoAdvancePage = nil
             } else {
-                context.coordinator.expectedAutoAdvancePage = nil
+                coordinator.expectedAutoAdvancePage = nil
                 uiView.currentPage = currentPage
-                context.coordinator.timerProgress?.currentProgress = 0
+                coordinator.timerProgress?.currentProgress = 0
             }
         }
 
-        if context.coordinator.lastResetToken != resetToken {
-            context.coordinator.lastResetToken = resetToken
-            context.coordinator.timerProgress?.currentProgress = 0
+        if coordinator.lastResetToken != resetToken {
+            coordinator.lastResetToken = resetToken
+            coordinator.expectedAutoAdvancePage = nil
+            coordinator.timerProgress?.currentProgress = 0
         }
 
-        if !isPaused,
-           let expected = context.coordinator.expectedAutoAdvancePage,
-           expected != currentPage,
-           uiView.currentPage != currentPage {
-            context.coordinator.expectedAutoAdvancePage = nil
-            uiView.currentPage = currentPage
-            context.coordinator.timerProgress?.currentProgress = 0
-        }
-
-        if let progress = context.coordinator.timerProgress {
-            if isPaused {
-                if progress.isRunning { progress.pauseTimer() }
-            } else {
-                if !progress.isRunning { progress.resumeTimer() }
-            }
+        if let progress = coordinator.timerProgress {
+            if isPaused, progress.isRunning { progress.pauseTimer() }
+            else if !isPaused, !progress.isRunning { progress.resumeTimer() }
         }
     }
 
@@ -378,20 +340,15 @@ private struct CarouselPageControl: UIViewRepresentable {
         )
     }
 
-    private func configureTimerProgress(for control: UIPageControl, coordinator: Coordinator) {
+    private func syncTimer(for control: UIPageControl, coordinator: Coordinator) {
         let shouldUseTimer = count > 1 && !disableTimerAnimation
-        if shouldUseTimer {
-            if coordinator.timerProgress == nil {
-                let progress = UIPageControlTimerProgress(preferredDuration: carouselAutoScrollInterval)
-                progress.resetsToInitialPageAfterEnd = true
-                progress.delegate = coordinator
-                control.progress = progress
-                coordinator.timerProgress = progress
-                if !isPaused {
-                    progress.resumeTimer()
-                }
-            }
-        } else if coordinator.timerProgress != nil {
+        if shouldUseTimer, coordinator.timerProgress == nil {
+            let progress = UIPageControlTimerProgress(preferredDuration: carouselAutoScrollInterval)
+            progress.resetsToInitialPageAfterEnd = true
+            progress.delegate = coordinator
+            control.progress = progress
+            coordinator.timerProgress = progress
+        } else if !shouldUseTimer, coordinator.timerProgress != nil {
             coordinator.timerProgress?.pauseTimer()
             coordinator.timerProgress = nil
             control.progress = nil
@@ -417,10 +374,7 @@ private struct CarouselPageControl: UIViewRepresentable {
             onSelectPage(sender.currentPage)
         }
 
-        func pageControlTimerProgress(
-            _ progress: UIPageControlTimerProgress,
-            shouldAdvanceToPage page: Int
-        ) -> Bool {
+        func pageControlTimerProgress(_ progress: UIPageControlTimerProgress, shouldAdvanceToPage page: Int) -> Bool {
             expectedAutoAdvancePage = page
             onAdvance()
             return true
@@ -436,29 +390,76 @@ private struct CarouselCard: View {
     let width: CGFloat
     let height: CGFloat
     let shouldLoadContent: Bool
+    let onTap: () -> Void
+    let onFallbackSelect: () -> Void
+    let onContextMenuChange: (Bool) -> Void
+
+    @Environment(ServerViewModel.self) private var serverViewModel: ServerViewModel?
+    @Environment(PlaybackManager.self) private var playbackManager: PlaybackManager?
 
     @State private var isHovered = false
-    private let outerCornerRadius: CGFloat = 16
+    @State private var isFavoriteOverride: Bool?
+
+    private var isFavorite: Bool { isFavoriteOverride ?? item.isFavorite }
+
+    private var cachedImage: UIImage? {
+        url.flatMap { SDImageCache.shared.imageFromMemoryCache(forKey: SDWebImageManager.shared.cacheKey(for: $0)) }
+    }
 
     var body: some View {
-        let cachedImage: UIImage? = url.flatMap { url in
-            let key = SDWebImageManager.shared.cacheKey(for: url)
-            return SDImageCache.shared.imageFromMemoryCache(forKey: key)
-        }
+        let state = item.watchState
+        let shape = RoundedRectangle(cornerRadius: CarouselLayout.cornerRadius, style: .continuous)
 
+        Button(action: onTap) {
+            cardContent(watchState: state).clipShape(shape)
+        }
+        .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, shape)
+        .contextMenu {
+            PlaybackMenuContent(
+                title: item.contextMenuTitle(),
+                isInProgress: state.isWatching,
+                isWatched: state.isWatched,
+                isFavorite: isFavorite,
+                onContinueWatching: { play(fromBeginning: false) },
+                onStartFromBeginning: { play(fromBeginning: true) },
+                onStart: { play(fromBeginning: false) },
+                onResetProgress: { Task { _ = await serverViewModel?.resetProgress(for: item) } },
+                onToggleFavorite: toggleFavorite
+            )
+        } preview: {
+            cardContent(watchState: state)
+                .onAppear { onContextMenuChange(true) }
+                .onDisappear { onContextMenuChange(false) }
+        }
+        .onDisappear { onContextMenuChange(false) }
+        .onChange(of: item.isFavorite) { _, _ in isFavoriteOverride = nil }
+        .scaleEffect(isHovered ? 1.05 : 1.0)
+        .brightness(isHovered ? 0.06 : 0)
+        .animation(.easeInOut(duration: 0.2), value: isHovered)
+        .onHover { isHovered = $0 }
+    }
+
+    private func cardContent(watchState: (isWatched: Bool, isWatching: Bool, watchProgress: Double?)) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            placeholder
+            RoundedRectangle(cornerRadius: CarouselLayout.cornerRadius, style: .continuous)
+                .fill(Color.sub)
+                .overlay {
+                    Image("Jellyboi")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 75, height: 75)
+                        .foregroundStyle(Color.mainOpp.opacity(0.05))
+                        .rotationEffect(.degrees(45))
+                }
 
             if let cachedImage {
-                Image(uiImage: cachedImage)
-                    .resizable()
-                    .scaledToFill()
+                Image(uiImage: cachedImage).resizable().scaledToFill()
             } else if shouldLoadContent, let url {
                 WebImage(url: url) { phase in
                     if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
+                        image.resizable().scaledToFill()
                     }
                 }
                 .cancelOnDisappear(true)
@@ -467,8 +468,8 @@ private struct CarouselCard: View {
             if shouldLoadContent {
                 VStack(alignment: .trailing, spacing: 6) {
                     if AppPreferences.shared.showProgressBar,
-                       let progress = item.watchProgress,
-                       !item.isWatched && item.isInProgress && Int(progress * 100) > 0 {
+                       let progress = watchState.watchProgress,
+                       !watchState.isWatched && watchState.isWatching && Int(progress * 100) > 0 {
                         ProgressBar(progress: progress, label: item.timeRemainingFormatted)
                     }
                     if let episodeNumber = item.formattedEpisodeNumber {
@@ -479,25 +480,32 @@ private struct CarouselCard: View {
             }
         }
         .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous))
-        .scaleEffect(isHovered ? 1.05 : 1.0)
-        .brightness(isHovered ? 0.06 : 0)
-        .animation(.easeInOut(duration: 0.2), value: isHovered)
-        .onHover { isHovered = $0 }
+        .clipped()
     }
 
-    private var placeholder: some View {
-        RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
-            .fill(Color.sub)
-            .overlay {
-                Image("Jellyboi")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 75, height: 75)
-                    .foregroundStyle(Color.mainOpp.opacity(0.05))
-                    .rotationEffect(.degrees(45))
+    private func play(fromBeginning: Bool) {
+        let playable: Set<BaseItemKind> = [.movie, .episode, .series, .boxSet, .video, .trailer]
+        if let type = item.type, playable.contains(type) {
+            playbackManager?.play(
+                item: item,
+                fromBeginning: fromBeginning,
+                client: serverViewModel?.client,
+                userID: serverViewModel?.currentUser?.id
+            )
+        } else {
+            onFallbackSelect()
+        }
+    }
+
+    private func toggleFavorite() {
+        guard let serverViewModel, let itemID = item.id else { return }
+        let previous = isFavorite
+        isFavoriteOverride = !previous
+        Task {
+            if await serverViewModel.setFavorite(!previous, forItemID: itemID) == nil {
+                isFavoriteOverride = previous
             }
+        }
     }
 }
 
