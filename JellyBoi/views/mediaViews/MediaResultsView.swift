@@ -80,20 +80,31 @@ struct MediaResultsView: View {
 
     @Namespace private var zoomTransition
     @State private var selectedItemID: String?
+    @State private var isHeaderCollapsed: Bool = false
 
     var body: some View {
-        ScrollToTopScrollView {
-            if itemIDs.isEmpty {
-                EmptyStateView(
-                    icon: emptyIcon,
-                    title: emptyTitle,
-                    message: emptyMessage
-                )
-            } else {
-                MediaGrid(itemIDs: itemIDs, namespace: zoomTransition) { itemID in
-                    selectedItemID = itemID
+        ScrollToTopScrollView(isHeaderCollapsed: $isHeaderCollapsed) {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Color.mainOpp)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .opacity(isHeaderCollapsed ? 0 : 1)
+                    .animation(.easeInOut(duration: 0.2), value: isHeaderCollapsed)
+
+                if itemIDs.isEmpty {
+                    EmptyStateView(
+                        icon: emptyIcon,
+                        title: emptyTitle,
+                        message: emptyMessage
+                    )
+                } else {
+                    MediaGrid(itemIDs: itemIDs, namespace: zoomTransition) { itemID in
+                        selectedItemID = itemID
+                    }
+                    .transition(.opacity)
                 }
-                .transition(.opacity)
             }
         }
         .navigationDestination(item: $selectedItemID) { itemID in
@@ -106,7 +117,17 @@ struct MediaResultsView: View {
             selectedItemID = nil
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.large)
+        .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(title)
+                    .font(.headline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.mainOpp)
+                    .opacity(isHeaderCollapsed ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: isHeaderCollapsed)
+            }
+        }
         .background(Color.bg.ignoresSafeArea())
     }
 }

@@ -151,9 +151,46 @@ struct MediaRowSkeleton: View {
 
 struct CarouselSkeleton: View {
     var body: some View {
-        SkeletonBlock(cornerRadius: 16)
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .padding(.horizontal, 16)
+        #if DEBUG
+        let hideIndicator = DebugSettings.shared.hideCarouselIndicator
+        #else
+        let hideIndicator = false
+        #endif
+
+        VStack(spacing: CarouselLayout.indicatorSpacing) {
+            GeometryReader { geometry in
+                let cardWidth = geometry.size.width * CarouselLayout.cardWidthRatio
+                let cardHeight = cardWidth / MediaAspectRatio.thumbnail
+
+                HStack(spacing: CarouselLayout.restingGap) {
+                    SkeletonBlock(cornerRadius: CarouselLayout.cornerRadius)
+                        .frame(width: cardWidth, height: cardHeight)
+                        .scaleEffect(CarouselLayout.neighborScale)
+
+                    SkeletonBlock(cornerRadius: CarouselLayout.cornerRadius)
+                        .frame(width: cardWidth, height: cardHeight)
+
+                    SkeletonBlock(cornerRadius: CarouselLayout.cornerRadius)
+                        .frame(width: cardWidth, height: cardHeight)
+                        .scaleEffect(CarouselLayout.neighborScale)
+                }
+                .frame(width: geometry.size.width, height: cardHeight)
+                .clipped()
+            }
+            .aspectRatio(MediaAspectRatio.thumbnail / CarouselLayout.cardWidthRatio, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+
+            if !hideIndicator {
+                HStack(spacing: 8) {
+                    SkeletonBlock(cornerRadius: 4)
+                        .frame(width: 20, height: 8)
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonCircle(diameter: 8)
+                    }
+                }
+                .frame(height: 26)
+            }
+        }
     }
 }
 

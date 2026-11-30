@@ -340,7 +340,9 @@ extension BaseItemDto {
         client: JellyfinClient?,
         allShows: [BaseItemDto] = [],
         seriesLookup: ((String) -> BaseItemDto?)? = nil,
-        allowUntaggedEpisodeThumb: Bool = false
+        allowUntaggedEpisodeThumb: Bool = false,
+        maxWidth: Int = 1600,
+        quality: Int = 95
     ) -> URL? {
         guard let client else { return nil }
 
@@ -356,7 +358,7 @@ extension BaseItemDto {
             return client.itemImageURL(
                 itemID: sID,
                 imageType: "Thumb",
-                parameters: .backdrop(maxWidth: 800, quality: 70, tag: thumbTag)
+                parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: thumbTag)
             )
         }
 
@@ -366,7 +368,7 @@ extension BaseItemDto {
         return client.itemImageURL(
             itemID: id,
             imageType: "Thumb",
-            parameters: .backdrop(maxWidth: 800, quality: 70, tag: tag)
+            parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: tag)
         )
     }
 

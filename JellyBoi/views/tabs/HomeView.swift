@@ -39,8 +39,8 @@ struct HomeView: View {
                 Color.bg
                     .ignoresSafeArea()
 
-                ScrollToTopScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                ScrollToTopScrollView(topInset: 8) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                             if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
                                 EmptyStateView(
                                     icon: "exclamationmark.triangle.fill",
@@ -112,7 +112,6 @@ struct HomeView: View {
                                         inProgressCount: viewModel.inProgressMovieIDs.count,
                                         favoritesCount: viewModel.favoritesCount,
                                         completedCount: viewModel.completedCount,
-                                        watchedHours: viewModel.watchedHours,
                                         onSelectStat: { stat in
                                             selectedStat = stat
                                         }
@@ -220,7 +219,7 @@ struct HomeView: View {
                     progress: nil
                 ) { _, _, _, _, _, _ in }
             }
-            CarouselImageMemoryCache.shared.preloadImages(for: carouselURLs)
+            SDWebImagePrefetcher.shared.prefetchURLs(carouselURLs)
         }
     }
 
@@ -274,14 +273,6 @@ struct HomeView: View {
                 emptyIcon: "checkmark.circle.fill",
                 emptyTitle: "No Completed Titles",
                 emptyMessage: "You haven't finished watching any titles yet."
-            )
-        case .watchedHours:
-            MediaResultsView(
-                title: "Watched",
-                itemIDs: viewModel.watchedMovieIDs,
-                emptyIcon: "clock.fill",
-                emptyTitle: "No Watch History",
-                emptyMessage: "You haven't watched any titles yet."
             )
         }
     }

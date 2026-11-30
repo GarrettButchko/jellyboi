@@ -148,35 +148,12 @@ class LibraryViewModel {
             }
     }
 
-    var watchedMovieIDs: [String] {
-        movieIDs
-            .filter {
-                guard let item = self[$0] else { return false }
-                return item.hasProgress || item.isWatched
-            }
-            .sorted {
-                let a = self[$0]?.userData?.lastPlayedDate ?? .distantPast
-                let b = self[$1]?.userData?.lastPlayedDate ?? .distantPast
-                return a > b
-            }
-    }
-    
     // MARK: - Home Aggregates & Computed Stats (ID-Based)
 
     var completedCount: Int {
         movieIDs.reduce(0) { count, id in
             self[id]?.isWatched == true ? count + 1 : count
         }
-    }
-
-    var watchedHours: Int {
-        let total = movieIDs.reduce(0.0) { acc, id in
-            guard let item = self[id],
-                  let ticks = item.runTimeTicks,
-                  let progress = item.watchProgress, progress > 0 else { return acc }
-            return acc + progress * BaseItemDto.seconds(fromTicks: ticks)
-        }
-        return Int(total / 3_600)
     }
 
 
@@ -568,7 +545,7 @@ class LibraryViewModel {
             let lookup: (String) -> BaseItemDto? = { [weak self] id in self?.item(for: id) }
             return item.imageWithTitleURL(client: client, seriesLookup: lookup, allowUntaggedEpisodeThumb: true)
         }
-        CarouselImageMemoryCache.shared.preloadImages(for: urls)
+        SDWebImagePrefetcher.shared.prefetchURLs(urls)
     }
 
     func refreshMediaArtwork(using client: JellyfinClient? = nil) async {
@@ -596,7 +573,7 @@ class LibraryViewModel {
             }
         }
         if !backdropURLs.isEmpty {
-            CarouselImageMemoryCache.shared.preloadImages(for: backdropURLs)
+            SDWebImagePrefetcher.shared.prefetchURLs(backdropURLs)
         }
 
         var posterURLs: [URL] = []

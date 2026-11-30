@@ -17,7 +17,6 @@ enum HomeStatCategory: String, Identifiable, Hashable, CaseIterable {
     case watching
     case favorites
     case completed
-    case watchedHours
 
     var id: String { rawValue }
 }
@@ -31,7 +30,6 @@ struct HomeStatsRow: View {
     var inProgressCount: Int = 0
     var favoritesCount: Int = 0
     var completedCount: Int = 0
-    var watchedHours: Int = 0
     var onSelectStat: ((HomeStatCategory) -> Void)? = nil
 
     static let `default` = HomeStatsRow(
@@ -40,36 +38,34 @@ struct HomeStatsRow: View {
         episodeCount: 999,
         inProgressCount: 99,
         favoritesCount: 99,
-        completedCount: 99,
-        watchedHours: 99
+        completedCount: 99
     )
 
     var body: some View {
         ScrollView(.horizontal) {
-            LazyHStack(spacing: 10) {
-                HomeStatBubble(label: "Movies", value: moviesCount, icon: "film") {
-                    onSelectStat?(.movies)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    HomeStatBubble(label: "Movies", value: moviesCount, icon: "film") {
+                        onSelectStat?(.movies)
+                    }
+                    HomeStatsDoubleBubble(
+                        leftLabel: "Shows", leftValue: tvSeriesCount, leftIcon: "tv",
+                        rightLabel: "Episodes", rightValue: episodeCount, rightIcon: "film.stack",
+                        onSelectLeft: { onSelectStat?(.shows) },
+                        onSelectRight: { onSelectStat?(.episodes) }
+                    )
+                    HomeStatBubble(label: "Watching", value: inProgressCount, icon: "play.circle") {
+                        onSelectStat?(.watching)
+                    }
+                    HomeStatBubble(label: "Favorites", value: favoritesCount, icon: "heart.fill") {
+                        onSelectStat?(.favorites)
+                    }
+                    HomeStatBubble(label: "Completed", value: completedCount, icon: "checkmark.circle.fill") {
+                        onSelectStat?(.completed)
+                    }
                 }
-                HomeStatsDoubleBubble(
-                    leftLabel: "Shows", leftValue: tvSeriesCount, leftIcon: "tv",
-                    rightLabel: "Episodes", rightValue: episodeCount, rightIcon: "film.stack",
-                    onSelectLeft: { onSelectStat?(.shows) },
-                    onSelectRight: { onSelectStat?(.episodes) }
-                )
-                HomeStatBubble(label: "Watching", value: inProgressCount, icon: "play.circle") {
-                    onSelectStat?(.watching)
-                }
-                HomeStatBubble(label: "Favorites", value: favoritesCount, icon: "heart.fill") {
-                    onSelectStat?(.favorites)
-                }
-                HomeStatBubble(label: "Completed", value: completedCount, icon: "checkmark.circle.fill") {
-                    onSelectStat?(.completed)
-                }
-                HomeStatBubble(label: "Hrs Watched", value: watchedHours, icon: "clock.fill") {
-                    onSelectStat?(.watchedHours)
-                }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
         }
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
@@ -166,7 +162,7 @@ struct HomeStatsDoubleBubble: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .glassEffect(.regular.interactive(), in: Capsule())
     }
 }
 
@@ -186,8 +182,7 @@ private struct StatPressButtonStyle: ButtonStyle {
             episodeCount: 340,
             inProgressCount: 5,
             favoritesCount: 22,
-            completedCount: 88,
-            watchedHours: 412
+            completedCount: 88
         )
 
         HomeStatsRow.default

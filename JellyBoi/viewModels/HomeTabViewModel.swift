@@ -94,18 +94,11 @@ final class HomeTabViewModel {
         #endif
         return library.completedMovieIDs
     }
-    var watchedMovieIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
-        #endif
-        return library.watchedMovieIDs
-    }
 
     var tvSeriesCount: Int { library.tvSeriesCount }
     var episodeCount: Int { library.episodeCount }
     var favoritesCount: Int { library.favoritesCount }
     var completedCount: Int { library.completedCount }
-    var watchedHours: Int { library.watchedHours }
 
     var isLoading: Bool { library.isLoading }
     var errorMessage: String? {
