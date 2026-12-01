@@ -27,6 +27,7 @@ enum MediaFilter: CaseIterable, Hashable {
 enum MediaScope: CaseIterable, Hashable {
     case movies
     case tvShows
+    case playlists
     case favorites
     case downloads
 
@@ -34,6 +35,7 @@ enum MediaScope: CaseIterable, Hashable {
         switch self {
         case .movies: "Movies"
         case .tvShows: "TV Shows"
+        case .playlists: "Playlists"
         case .favorites: "Favorites"
         case .downloads: "Downloads"
         }
@@ -43,6 +45,7 @@ enum MediaScope: CaseIterable, Hashable {
         switch self {
         case .movies: "film"
         case .tvShows: "tv"
+        case .playlists: "music.note.list"
         case .favorites: "star"
         case .downloads: "square.and.arrow.down"
         }
@@ -88,6 +91,13 @@ final class MediaTabViewModel {
         return library.tvShowIDs
     }
 
+    var regularPlaylistIDs: [String] {
+        #if DEBUG
+        if DebugSettings.shared.simulateMediaEmptyLibrary { return [] }
+        #endif
+        return library.playlistIDs
+    }
+
     // MARK: - Favorite Items (IDs)
 
     var favoriteMovieIDs: [String] {
@@ -125,6 +135,13 @@ final class MediaTabViewModel {
         if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
         #endif
         return library.collectionIDs.filter { library.item(for: $0)?.isFavorite == true }
+    }
+
+    var favoritePlaylistIDs: [String] {
+        #if DEBUG
+        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
+        #endif
+        return library.playlistIDs.filter { library.item(for: $0)?.isFavorite == true }
     }
 
     // MARK: - Download State & Filtering
@@ -200,10 +217,11 @@ final class MediaTabViewModel {
 
     // MARK: - Sections
 
-    /// Favorited collections, shows, episodes, and movies. Empty sections are dropped.
+    /// Favorited collections, playlists, shows, episodes, and movies. Empty sections are dropped.
     var favoriteSections: [MediaSection] {
         [
             MediaSection(title: "Collections", itemIDs: favoriteCollectionIDs),
+            MediaSection(title: "Playlists", itemIDs: favoritePlaylistIDs),
             MediaSection(title: "TV Shows", itemIDs: favoriteShowIDs),
             MediaSection(title: "Episodes", itemIDs: favoriteEpisodeIDs),
             MediaSection(title: "Movies", itemIDs: favoriteMovieIDs),
@@ -227,6 +245,9 @@ final class MediaTabViewModel {
     /// appear once something has actually been favorited or downloaded.
     var availableScopes: [MediaScope] {
         var scopes: [MediaScope] = [.movies, .tvShows]
+        if !regularPlaylistIDs.isEmpty {
+            scopes.append(.playlists)
+        }
         if !favoriteSections.isEmpty {
             scopes.append(.favorites)
         }
@@ -243,6 +264,8 @@ final class MediaTabViewModel {
             return regularMovieIDs.count
         case .tvShows:
             return regularShowIDs.count
+        case .playlists:
+            return regularPlaylistIDs.count
         case .favorites:
             return favoriteSections.reduce(0) { $0 + $1.itemIDs.count }
         case .downloads:

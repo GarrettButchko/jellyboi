@@ -17,6 +17,7 @@ extension DownloadStatus {
 public nonisolated enum DownloadGroupType: String, Codable, Sendable {
     case show
     case collection
+    case playlist
 }
 
 public nonisolated struct DownloadGroupInfo: Codable, Sendable, Equatable, Hashable {

@@ -77,6 +77,39 @@ extension MediaDetailViewModel {
         return totalProgress / Double(totalCount)
     }
 
+    var isPlaylistFullyDownloaded: Bool {
+        let dm = self.downloadManager
+        guard let item = displayItem, item.type == .playlist, item.id != nil else { return false }
+        guard !playlistItems.isEmpty else { return false }
+        return Set(playlistItems).allSatisfy { id in
+            dm.isDownloaded(id: id)
+        }
+    }
+
+    var isPlaylistDownloading: Bool {
+        let dm = self.downloadManager
+        guard let item = displayItem, item.type == .playlist, let playlistID = item.id else { return false }
+        return dm.activeDownloads.contains(where: { $0.group?.id == playlistID })
+    }
+
+    var playlistDownloadProgress: Double {
+        let dm = self.downloadManager
+        guard let item = displayItem, item.type == .playlist, let playlistID = item.id else { return 0 }
+        let downloading = dm.activeDownloads.filter {
+            $0.group?.id == playlistID
+        }
+        guard !downloading.isEmpty else { return 0 }
+
+        let completed = dm.completedDownloads.filter {
+            $0.group?.id == playlistID
+        }
+        let totalCount = downloading.count + completed.count
+        guard totalCount > 0 else { return 0 }
+
+        let totalProgress = Double(completed.count) + downloading.reduce(0.0) { $0 + $1.progress }
+        return totalProgress / Double(totalCount)
+    }
+
     var episodesLeft: Int? {
         let dm = self.downloadManager
         guard let item = displayItem, item.type == .series, let showID = item.id else { return nil }
@@ -110,6 +143,8 @@ extension MediaDetailViewModel {
             return isShowFullyDownloaded
         } else if displayItem?.type == .boxSet {
             return isCollectionFullyDownloaded
+        } else if displayItem?.type == .playlist {
+            return isPlaylistFullyDownloaded
         }
         let playable = playableItem()
         return downloadManager.isDownloaded(id: playable.id ?? "")
@@ -120,6 +155,8 @@ extension MediaDetailViewModel {
             return isShowDownloading
         } else if displayItem?.type == .boxSet {
             return isCollectionDownloading
+        } else if displayItem?.type == .playlist {
+            return isPlaylistDownloading
         }
         let playable = playableItem()
         return downloadManager.isDownloading(id: playable.id ?? "")
@@ -130,6 +167,8 @@ extension MediaDetailViewModel {
             return showDownloadProgress
         } else if displayItem?.type == .boxSet {
             return collectionDownloadProgress
+        } else if displayItem?.type == .playlist {
+            return playlistDownloadProgress
         }
         let playable = playableItem()
         return downloadManager.progress(for: playable.id ?? "") ?? 0.0
@@ -195,6 +234,42 @@ extension MediaDetailViewModel {
             } else {
                 action = nil
             }
+        } else if displayItem?.type == .playlist {
+            if isPlaylistFullyDownloaded {
+                action = .delete
+            } else if isPlaylistDownloading {
+                action = .cancel
+            } else if let currentClient {
+                let playlistID = displayItem?.id ?? ""
+                let playlistName = displayItem?.name ?? "Playlist"
+                let groupInfo = DownloadGroupInfo(
+                    id: playlistID,
+                    title: playlistName,
+                    type: .playlist,
+                    primaryImageTag: displayItem?.imageTags?["Primary"]
+                )
+                let startItems: ([String]) -> Void = { ids in
+                    var seen = Set<String>()
+                    let uncompletedItems: [BaseItemDto] = ids.compactMap { itemID in
+                        guard seen.insert(itemID).inserted else { return nil }
+                        guard !dm.isDownloaded(id: itemID), !dm.isDownloading(id: itemID) else { return nil }
+                        return self.library[itemID]
+                    }
+                    dm.startDownloads(items: uncompletedItems, client: currentClient, group: groupInfo)
+                }
+
+                if playlistItems.isEmpty {
+                    Task {
+                        await self.loadPlaylistItems(client: currentClient, userID: nil)
+                        startItems(self.playlistItems)
+                    }
+                } else {
+                    startItems(playlistItems)
+                }
+                action = nil
+            } else {
+                action = nil
+            }
         } else {
             let playable = playableItem()
             if let itemID = playable.id {
@@ -230,6 +305,12 @@ extension MediaDetailViewModel {
                 .filter { $0.group?.id == collectionID }
                 .map(\.id)
             dm.cancelDownloads(ids: idsToCancel)
+        } else if displayItem?.type == .playlist {
+            guard let playlistID = displayItem?.id else { return }
+            let idsToCancel = dm.activeDownloads
+                .filter { $0.group?.id == playlistID }
+                .map(\.id)
+            dm.cancelDownloads(ids: idsToCancel)
         } else if let itemID = playableItem().id {
             dm.cancelDownload(id: itemID)
         }
@@ -259,13 +340,23 @@ extension MediaDetailViewModel {
                 }
                 .map(\.id)
             dm.deleteDownloads(ids: idsToDelete)
+        } else if displayItem?.type == .playlist {
+            guard let playlistID = displayItem?.id else { return }
+            let playlistItemIDs = Set(playlistItems)
+            let idsToDelete = dm.completedDownloads
+                .filter {
+                    $0.group?.id == playlistID ||
+                    playlistItemIDs.contains($0.id)
+                }
+                .map(\.id)
+            dm.deleteDownloads(ids: idsToDelete)
         } else if let itemID = playableItem().id {
             dm.deleteDownload(id: itemID)
         }
     }
 
     func downloadAlertItemName() -> String {
-        if displayItem?.type == .series || displayItem?.type == .boxSet {
+        if displayItem?.type == .series || displayItem?.type == .boxSet || displayItem?.type == .playlist {
             return displayItem?.name ?? "this item"
         }
         let playable = playableItem()

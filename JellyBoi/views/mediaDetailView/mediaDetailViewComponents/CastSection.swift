@@ -34,6 +34,7 @@ extension MediaDetailView {
     /// still empty, so the section keeps its skeleton until the fetch (or cache) lands.
     private var shouldIncludeCast: Bool {
         displayItem.type != .boxSet
+            && displayItem.type != .playlist
             && !detailVM.isCastHidden
             && (!detailVM.cast.isEmpty || detailVM.primaryDetailsStatus.isLoading)
     }

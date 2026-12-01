@@ -18,6 +18,10 @@ struct PlaybackMenuContent: View {
     var onStart: (() -> Void)? = nil
     var onResetProgress: (() -> Void)? = nil
     var onToggleFavorite: (() -> Void)? = nil
+    var onAddToCollection: (() -> Void)? = nil
+    var onAddToPlaylist: (() -> Void)? = nil
+    var removeFromParentTitle: String? = nil
+    var onRemoveFromParent: (() -> Void)? = nil
 
     var body: some View {
         Section {
@@ -78,6 +82,31 @@ struct PlaybackMenuContent: View {
         } header: {
             if let title, !title.isEmpty {
                 Text(title)
+            }
+        }
+
+        if onAddToCollection != nil || onAddToPlaylist != nil || (removeFromParentTitle != nil && onRemoveFromParent != nil) {
+            Section {
+                if let onAddToCollection {
+                    Button(action: onAddToCollection) {
+                        Label("Add to Collection", systemImage: "square.stack.3d.up")
+                            .tint(Color.mainOpp)
+                    }
+                }
+
+                if let onAddToPlaylist {
+                    Button(action: onAddToPlaylist) {
+                        Label("Add to Playlist", systemImage: "music.note.list")
+                            .tint(Color.mainOpp)
+                    }
+                }
+
+                if let removeFromParentTitle, let onRemoveFromParent {
+                    Button(role: .destructive, action: onRemoveFromParent) {
+                        Label(removeFromParentTitle, systemImage: "minus.circle")
+                            .tint(Color.red)
+                    }
+                }
             }
         }
     }

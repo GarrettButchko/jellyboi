@@ -27,6 +27,7 @@ struct MediaDetailView: View {
     @State var selectedSpecialFeature: BaseItemDto?
     @State var selectedRelatedItem: BaseItemDto?
     @State var selectedCollectionItem: BaseItemDto?
+    @State var selectedPlaylistItem: BaseItemDto?
     @State var selectedSeries: BaseItemDto?
     
     @State var showOptionsSheet: Bool = false
@@ -40,10 +41,13 @@ struct MediaDetailView: View {
     @Namespace var specialFeatureTransition
     @Namespace var relatedTransition
     @Namespace var collectionTransition
+    @Namespace var playlistTransition
     @Namespace var glassNamespace
     @State var episodeZoomID: AnyHashable?
     @State var specialFeatureZoomID: AnyHashable?
     @State var relatedZoomID: AnyHashable?
+    @State var collectionZoomID: AnyHashable?
+    @State var playlistZoomID: AnyHashable?
 
     init(item: BaseItemDto, itemType: ItemType? = nil) {
         _detailVM = State(initialValue: MediaDetailViewModel(item: item.id ?? "", itemType: itemType))
@@ -73,6 +77,9 @@ struct MediaDetailView: View {
                     specialFeaturesSection
                     if displayItem.type == .boxSet {
                         collectionSection
+                    }
+                    if displayItem.type == .playlist {
+                        playlistSection
                     }
                     similarItemsSection
                     tagsSection
@@ -142,7 +149,27 @@ struct MediaDetailView: View {
         }
         .navigationDestination(item: $selectedCollectionItem) { col in
             MediaDetailView(item: col)
-                .navigationTransition(.zoom(sourceID: AnyHashable(col), in: collectionTransition))
+                .navigationTransition(.zoom(sourceID: collectionZoomID ?? AnyHashable(col), in: collectionTransition))
+        }
+        .navigationDestination(item: $selectedPlaylistItem) { playlistEntry in
+            MediaDetailView(
+                item: playlistEntry,
+                itemType: playlistEntry.type == .episode ? .episodeWithoutShow : nil
+            )
+                .navigationTransition(.zoom(sourceID: playlistZoomID ?? AnyHashable(playlistEntry), in: playlistTransition))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mediaContainerContentsChanged)) { notification in
+            guard let changedID = notification.object as? String,
+                  changedID == displayItem.id,
+                  let client = serverViewModel.client else { return }
+            let userID = serverViewModel.currentUser?.id
+            Task {
+                if displayItem.type == .boxSet {
+                    await detailVM.loadCollectionItems(client: client, userID: userID)
+                } else if displayItem.type == .playlist {
+                    await detailVM.loadPlaylistItems(client: client, userID: userID)
+                }
+            }
         }
         .onAppear {
             viewAppearDate = Date()

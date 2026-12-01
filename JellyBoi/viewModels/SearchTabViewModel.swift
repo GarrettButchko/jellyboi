@@ -46,7 +46,7 @@ final class SearchTabViewModel {
     }
 
     private var searchPool: [BaseItemDto] {
-        (library.movieIDs + library.tvShowIDs + library.episodeIDs + library.collectionIDs)
+        (library.movieIDs + library.tvShowIDs + library.episodeIDs + library.collectionIDs + library.playlistIDs)
             .compactMap { library.item(for: $0) }
     }
 

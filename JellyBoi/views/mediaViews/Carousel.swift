@@ -484,8 +484,14 @@ private struct CarouselCard: View {
     }
 
     private func play(fromBeginning: Bool) {
-        let playable: Set<BaseItemKind> = [.movie, .episode, .series, .boxSet, .video, .trailer]
-        if let type = item.type, playable.contains(type) {
+        if item.type == .boxSet || item.type == .playlist {
+            playbackManager?.playContainer(
+                item: item,
+                fromBeginning: fromBeginning,
+                client: serverViewModel?.client,
+                userID: serverViewModel?.currentUser?.id
+            )
+        } else if let type = item.type, [.movie, .episode, .series, .video, .trailer].contains(type) {
             playbackManager?.play(
                 item: item,
                 fromBeginning: fromBeginning,

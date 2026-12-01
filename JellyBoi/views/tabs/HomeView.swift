@@ -31,6 +31,7 @@ struct HomeView: View {
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
     @State private var isShowingCollections: Bool = false
+    @State private var isShowingPlaylists: Bool = false
     @State private var selectedStat: HomeStatCategory?
     
     var body: some View {
@@ -167,12 +168,22 @@ struct HomeView: View {
                 .navigationDestination(isPresented: $isShowingCollections) {
                     MediaResultsView(collections: viewModel.collectionIDs)
                 }
+                .navigationDestination(isPresented: $isShowingPlaylists) {
+                    MediaResultsView(
+                        title: "Playlists",
+                        itemIDs: viewModel.playlistIDs,
+                        emptyIcon: "music.note.list",
+                        emptyTitle: "No Playlists",
+                        emptyMessage: "No playlists found in your library."
+                    )
+                }
                 .navigationDestination(item: $selectedStat) { stat in
                     statResultsView(for: stat)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
                     selectedItemID = nil
                     isShowingCollections = false
+                    isShowingPlaylists = false
                     selectedStat = nil
                 }
             }
@@ -290,6 +301,7 @@ struct HomeView: View {
     private var sectionRows: [HomeSectionConfig] {
         [
             .init(id: "collections",         title: "Collections",           itemIDs: viewModel.collectionIDs,         posterStyle: .poster, onTitleTap: { isShowingCollections = true }),
+            .init(id: "playlists",           title: "Playlists",             itemIDs: viewModel.playlistIDs,           posterStyle: .poster, onTitleTap: { isShowingPlaylists = true }),
             .init(id: "continueWatching",    title: "Continue Watching",     itemIDs: viewModel.inProgressMovieIDs,    posterStyle: .poster),
             .init(id: "continueShows",       title: "Continue Shows",        itemIDs: viewModel.resumeShowIDs,          posterStyle: .seriesPoster),
             .init(id: "topRated",            title: "Top Rated",             itemIDs: viewModel.recommendedIDs,          posterStyle: .poster),

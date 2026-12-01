@@ -100,22 +100,6 @@ nonisolated extension Paths.GetItemsParameters {
         )
     }
 
-    /// Preset for fetching collections / box sets.
-    public static func collections(
-        userID: String?,
-        sortBy: [ItemSortBy] = [.sortName],
-        sortOrder: [JellyfinAPI.SortOrder] = [.ascending],
-        limit: Int? = nil
-    ) -> Paths.GetItemsParameters {
-        standard(
-            userID: userID,
-            includeItemTypes: [.boxSet],
-            sortBy: sortBy,
-            sortOrder: sortOrder,
-            limit: limit
-        )
-    }
-
     /// Preset for recommended / top rated items.
     public static func recommended(
         userID: String?,
@@ -171,22 +155,6 @@ nonisolated extension Paths.GetItemsParameters {
             enableTotalRecordCount: false,
             enableImages: false
         )
-    }
-
-    /// Preset for collection / box set contents.
-    public static func collectionItems(
-        collectionID: String,
-        userID: String?
-    ) -> Paths.GetItemsParameters {
-        var params = Paths.GetItemsParameters()
-        params.userID = userID
-        params.parentID = collectionID
-        params.isRecursive = true
-        params.isCollapseBoxSetItems = false
-        params.fields = playbackItemFields
-        params.enableUserData = userID != nil
-        params.enableImages = true
-        return params
     }
 
     /// Preset for items associated with a person / actor / director.

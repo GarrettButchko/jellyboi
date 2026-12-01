@@ -38,10 +38,12 @@ extension MediaDetailViewModel {
             return defaultID
         }
 
-        // 3. BoxSet / Collection: Next unplayed item ID (or next episode ID if that item is a show)
-        if displayItem?.type == .boxSet {
-            let resolvedCollectionItems: [BaseItemDto] = collectionItems.compactMap { library[$0] }
-            if let nextItemID = resolvedCollectionItems.nextPlayableID(fromBeginning: fromBeginning) {
+        /// 3. BoxSet / Collection / Playlist: Next unplayed item ID (or next episode ID if that item is a show)
+        if displayItem?.type == .boxSet || displayItem?.type == .playlist {
+            let resolvedContainerItems: [BaseItemDto] = displayItem?.type == .playlist
+                ? playlistEntries
+                : collectionItems.compactMap { library[$0] }
+            if let nextItemID = resolvedContainerItems.nextPlayableID(fromBeginning: fromBeginning) {
                 let nextItem = library[nextItemID]
                 if nextItem?.type == .series {
                     if !fromBeginning,
@@ -103,6 +105,9 @@ extension MediaDetailViewModel {
         if displayItem?.type == .boxSet, !collectionItems.isEmpty {
             return collectionItems
         }
+        if displayItem?.type == .playlist, !playlistItems.isEmpty {
+            return playlistItems
+        }
         return nil
     }
 
@@ -115,11 +120,32 @@ extension MediaDetailViewModel {
         }
         let itemID = nextPlayableItem(fromBeginning: fromBeginning) ?? nextPlayableItemID
         guard !itemID.isEmpty else { return }
+        let queue = playbackQueue
+        let queueIndex = queue?.firstIndex(of: itemID)
         pm.play(
             itemID: itemID,
             playbackInfo: currentPlaybackInfo,
             fromBeginning: fromBeginning,
-            queue: playbackQueue
+            queue: queue,
+            queueIndex: queueIndex
+        )
+    }
+
+    func playPlaylistEntry(at index: Int, fromBeginning: Bool = false) {
+        guard playlistEntries.indices.contains(index),
+              let itemID = playlistEntries[index].id, !itemID.isEmpty else { return }
+        let pm = self.playbackManager
+        let svm = self.serverViewModel ?? ServerViewModel.shared
+        if pm.client == nil {
+            pm.client = self.client ?? svm.client
+            pm.userID = svm.currentUser?.id
+        }
+        pm.play(
+            itemID: itemID,
+            playbackInfo: PlaybackInfoDto(),
+            fromBeginning: fromBeginning,
+            queue: playlistItems,
+            queueIndex: index
         )
     }
 
@@ -211,6 +237,9 @@ extension MediaDetailViewModel {
             if sourceItem?.id == itemID {
                 sourceItem?.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
             }
+        }
+        for idx in playlistEntries.indices where playlistEntries[idx].id == itemID {
+            playlistEntries[idx].updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
         }
         library.updateProgress(for: itemID, positionTicks: positionTicks, totalTicks: totalTicks)
     }

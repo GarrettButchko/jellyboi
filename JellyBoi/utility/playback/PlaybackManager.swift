@@ -102,6 +102,7 @@ final class PlayerViewModel: Identifiable {
     var upNextState: UpNextState = UpNextState()
     var nextItem: BaseItemDto? = nil
     var queue: [String] = []
+    var queueIndex: Int? = nil
     var legibleGroup: AVMediaSelectionGroup? = nil
     var availableLegibleOptions: [AVMediaSelectionOption] = []
     var isSubtitlesOn: Bool = false
@@ -140,6 +141,7 @@ final class PlayerViewModel: Identifiable {
         playbackInfo: PlaybackInfoDto,
         player: AVPlayer? = nil,
         queue: [String] = [],
+        queueIndex: Int? = nil,
         playbackRequestedAt: Date = Date(),
         preparationDuration: TimeInterval? = nil,
         apiDuration: TimeInterval? = nil,
@@ -159,6 +161,7 @@ final class PlayerViewModel: Identifiable {
         self.playbackInfo = playbackInfo
         self.player = player
         self.queue = queue
+        self.queueIndex = queueIndex
         self.playbackRequestedAt = playbackRequestedAt
         self.preparationDuration = preparationDuration
         self.apiDuration = apiDuration
@@ -186,8 +189,15 @@ final class PlayerViewModel: Identifiable {
         startTTFWaitingTimer()
     }
 
+    private var resolvedQueueIndex: Int? {
+        if let queueIndex, queue.indices.contains(queueIndex), queue[queueIndex] == itemID {
+            return queueIndex
+        }
+        return queue.firstIndex(of: itemID)
+    }
+
     func resolveNextItem() {
-        guard !queue.isEmpty, let currentIndex = queue.firstIndex(of: itemID), currentIndex + 1 < queue.count else {
+        guard !queue.isEmpty, let currentIndex = resolvedQueueIndex, currentIndex + 1 < queue.count else {
             self.nextItem = nil
             AppLogger.debug("No next item in queue for itemID: '\(itemID)'")
             return
@@ -228,17 +238,19 @@ final class PlayerViewModel: Identifiable {
     }
 
     func playNextItem() async {
-        guard !queue.isEmpty, let currentIndex = queue.firstIndex(of: itemID), currentIndex + 1 < queue.count else {
+        guard !queue.isEmpty, let currentIndex = resolvedQueueIndex, currentIndex + 1 < queue.count else {
             AppLogger.warning("playNextItem called but queue has no subsequent item for itemID: '\(itemID)'")
             return
         }
-        let nextID = queue[currentIndex + 1]
-        AppLogger.info("Advancing playback to next queued item: '\(nextID)'")
+        let nextIndex = currentIndex + 1
+        let nextID = queue[nextIndex]
+        AppLogger.info("Advancing playback to next queued item: '\(nextID)' (index \(nextIndex))")
         PlaybackManager.shared.play(
             itemID: nextID,
             playbackInfo: PlaybackInfoDto(),
             fromBeginning: true,
-            queue: queue
+            queue: queue,
+            queueIndex: nextIndex
         )
     }
 
@@ -272,6 +284,7 @@ final class PlayerViewModel: Identifiable {
         itemID: String,
         playbackInfo: PlaybackInfoDto,
         queue: [String],
+        queueIndex: Int? = nil,
         playbackRequestedAt: Date,
         preparationDuration: TimeInterval?,
         apiDuration: TimeInterval?,
@@ -294,6 +307,7 @@ final class PlayerViewModel: Identifiable {
         self.itemID = itemID
         self.playbackInfo = playbackInfo
         self.queue = queue
+        self.queueIndex = queueIndex
         self.playbackRequestedAt = playbackRequestedAt
         self.preparationDuration = preparationDuration
         self.apiDuration = apiDuration
@@ -539,7 +553,8 @@ final class PlaybackManager {
         itemID: String,
         playbackInfo: PlaybackInfoDto = PlaybackInfoDto(),
         fromBeginning: Bool = false,
-        queue: [String]? = nil
+        queue: [String]? = nil,
+        queueIndex: Int? = nil
     ) {
         let preparationStartedAt = Date()
         AppLogger.info("Play invoked for itemID: '\(itemID)', fromBeginning: \(fromBeginning), queue count: \(queue?.count ?? 0) (Playback TTF timer started)")
@@ -608,6 +623,7 @@ final class PlaybackManager {
                     itemID: itemID,
                     playbackInfo: playbackInfo,
                     queue: queue ?? [],
+                    queueIndex: queueIndex,
                     playbackRequestedAt: preparationStartedAt,
                     preparationDuration: prepElapsed,
                     apiDuration: 0,
@@ -646,6 +662,7 @@ final class PlaybackManager {
                 playbackInfo: playbackInfo,
                 player: player,
                 queue: queue ?? [],
+                queueIndex: queueIndex,
                 playbackRequestedAt: preparationStartedAt,
                 preparationDuration: prepElapsed,
                 apiDuration: 0,
@@ -850,7 +867,7 @@ final class PlaybackManager {
                     message: "Unable to resolve stream URL from server.",
                     retryAction: { [weak self] in
                         Task { @MainActor [weak self] in
-                            self?.play(itemID: itemID, playbackInfo: playbackInfo, fromBeginning: fromBeginning, queue: queue)
+                            self?.play(itemID: itemID, playbackInfo: playbackInfo, fromBeginning: fromBeginning, queue: queue, queueIndex: queueIndex)
                         }
                     }
                 )
@@ -898,6 +915,7 @@ final class PlaybackManager {
                     itemID: itemID,
                     playbackInfo: playbackInfo,
                     queue: queue ?? [],
+                    queueIndex: queueIndex,
                     playbackRequestedAt: preparationStartedAt,
                     preparationDuration: prepElapsed,
                     apiDuration: negotiationElapsed,
@@ -940,6 +958,7 @@ final class PlaybackManager {
                 playbackInfo: playbackInfo,
                 player: player,
                 queue: queue ?? [],
+                queueIndex: queueIndex,
                 playbackRequestedAt: preparationStartedAt,
                 preparationDuration: prepElapsed,
                 apiDuration: negotiationElapsed,
@@ -997,7 +1016,8 @@ final class PlaybackManager {
         audioStreamIndex: Int? = nil,
         subtitleStreamIndex: Int? = nil,
         maxBitrate: Int? = nil,
-        queue: [BaseItemDto]? = nil
+        queue: [BaseItemDto]? = nil,
+        queueIndex: Int? = nil
     ) {
         guard let itemID = item.id else {
             AppLogger.error("Cannot play item without ID: '\(item.name ?? "Unknown")'")
@@ -1015,7 +1035,95 @@ final class PlaybackManager {
             subtitleStreamIndex: subtitleStreamIndex,
             userID: userID ?? self.userID
         )
-        play(itemID: itemID, playbackInfo: info, fromBeginning: fromBeginning, queue: queue?.compactMap(\.id))
+        play(itemID: itemID, playbackInfo: info, fromBeginning: fromBeginning, queue: queue?.compactMap(\.id), queueIndex: queueIndex)
+    }
+
+    /// Resolves child items for a collection or playlist and begins playback from the next unplayed entry.
+    func playContainer(
+        item: BaseItemDto,
+        fromBeginning: Bool = false,
+        client: JellyfinClient? = nil,
+        userID: String? = nil
+    ) {
+        guard let containerID = item.id, !containerID.isEmpty else { return }
+        if let client { self.client = client }
+        if let userID { self.userID = userID }
+
+        guard let activeClient = self.client else {
+            currentError = PlaybackErrorInfo(
+                title: "Playback Error",
+                message: "No server connection available for playback."
+            )
+            return
+        }
+
+        let effectiveUserID = userID ?? self.userID
+        let containerType = item.type
+        preparationTask?.cancel()
+        isPreparing = true
+        loadingMessage = "Preparing Playback..."
+
+        preparationTask = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            let rawItems: [BaseItemDto]
+            if containerType == .playlist {
+                rawItems = await activeClient.fetchPlaylistItemsOrEmpty(playlistID: containerID, userID: effectiveUserID)
+            } else {
+                let fetched = await activeClient.fetchCollectionItemsOrEmpty(collectionID: containerID, userID: effectiveUserID)
+                rawItems = fetched.sorted { a, b in
+                    let dateA = a.premiereDate ?? (a.productionYear.flatMap { Calendar.current.date(from: DateComponents(year: $0)) } ?? .distantPast)
+                    let dateB = b.premiereDate ?? (b.productionYear.flatMap { Calendar.current.date(from: DateComponents(year: $0)) } ?? .distantPast)
+                    if dateA != dateB { return dateA < dateB }
+                    return (a.sortName ?? a.name ?? "") < (b.sortName ?? b.name ?? "")
+                }
+            }
+
+            guard !Task.isCancelled else {
+                self.isPreparing = false
+                return
+            }
+
+            for child in rawItems {
+                if let id = child.id {
+                    LibraryViewModel.shared[id] = child
+                }
+            }
+
+            let queueIDs = rawItems.compactMap(\.id)
+            guard !queueIDs.isEmpty else {
+                self.isPreparing = false
+                self.currentError = PlaybackErrorInfo(
+                    title: "Nothing to Play",
+                    message: "No playable items were found."
+                )
+                return
+            }
+
+            let targetID = rawItems.nextPlayableID(fromBeginning: fromBeginning) ?? queueIDs[0]
+            let targetIndex = queueIDs.firstIndex(of: targetID) ?? 0
+            var resolvedPlayableID = targetID
+
+            if LibraryViewModel.shared[targetID]?.type == .series {
+                let episodes = await activeClient.fetchEpisodesOrEmpty(seriesID: targetID, userID: effectiveUserID)
+                    .sortedBySeasonAndEpisode()
+                for ep in episodes {
+                    if let epID = ep.id {
+                        LibraryViewModel.shared[epID] = ep
+                    }
+                }
+                if let epID = episodes.nextPlayableID(fromBeginning: fromBeginning) {
+                    resolvedPlayableID = epID
+                }
+            }
+
+            self.play(
+                itemID: resolvedPlayableID,
+                playbackInfo: PlaybackInfoDto(),
+                fromBeginning: fromBeginning,
+                queue: queueIDs,
+                queueIndex: targetIndex
+            )
+        }
     }
 }
 

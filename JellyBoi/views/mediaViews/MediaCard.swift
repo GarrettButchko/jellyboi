@@ -23,6 +23,8 @@ struct MediaCard: View, Equatable {
     var onContinueWatching: (() -> Void)? = nil
     var onStartFromBeginning: (() -> Void)? = nil
     var onResetProgress: (() -> Void)? = nil
+    var removeFromParentTitle: String? = nil
+    var onRemoveFromParent: (() -> Void)? = nil
 
     /// Primary ID-based initializer
     init(
@@ -35,7 +37,9 @@ struct MediaCard: View, Equatable {
         preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
         onStartFromBeginning: (() -> Void)? = nil,
-        onResetProgress: (() -> Void)? = nil
+        onResetProgress: (() -> Void)? = nil,
+        removeFromParentTitle: String? = nil,
+        onRemoveFromParent: (() -> Void)? = nil
     ) {
         self.itemID = itemID
         self.fallbackItem = nil
@@ -48,6 +52,8 @@ struct MediaCard: View, Equatable {
         self.onContinueWatching = onContinueWatching
         self.onStartFromBeginning = onStartFromBeginning
         self.onResetProgress = onResetProgress
+        self.removeFromParentTitle = removeFromParentTitle
+        self.onRemoveFromParent = onRemoveFromParent
     }
 
     /// Direct item initializer for offline or ephemeral items
@@ -61,7 +67,9 @@ struct MediaCard: View, Equatable {
         preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
         onStartFromBeginning: (() -> Void)? = nil,
-        onResetProgress: (() -> Void)? = nil
+        onResetProgress: (() -> Void)? = nil,
+        removeFromParentTitle: String? = nil,
+        onRemoveFromParent: (() -> Void)? = nil
     ) {
         self.itemID = item.id
         self.fallbackItem = item
@@ -74,6 +82,8 @@ struct MediaCard: View, Equatable {
         self.onContinueWatching = onContinueWatching
         self.onStartFromBeginning = onStartFromBeginning
         self.onResetProgress = onResetProgress
+        self.removeFromParentTitle = removeFromParentTitle
+        self.onRemoveFromParent = onRemoveFromParent
     }
 
     @Environment(ServerViewModel.self) private var serverViewModel: ServerViewModel?
@@ -100,7 +110,8 @@ struct MediaCard: View, Equatable {
         lhs.posterURL == rhs.posterURL &&
         lhs.zoomID == rhs.zoomID &&
         lhs.imageAspectRatio == rhs.imageAspectRatio &&
-        lhs.preferSeriesPosterForEpisodes == rhs.preferSeriesPosterForEpisodes
+        lhs.preferSeriesPosterForEpisodes == rhs.preferSeriesPosterForEpisodes &&
+        lhs.removeFromParentTitle == rhs.removeFromParentTitle
     }
 
     private var isFavorite: Bool {
@@ -146,7 +157,14 @@ struct MediaCard: View, Equatable {
             onSelect()
             return
         }
-        if item.type == .movie || item.type == .episode || item.type == .series || item.type == .boxSet || item.type == .video || item.type == .trailer {
+        if item.type == .boxSet || item.type == .playlist {
+            playbackManager?.playContainer(
+                item: item,
+                fromBeginning: fromBeginning,
+                client: serverViewModel?.client,
+                userID: serverViewModel?.currentUser?.id
+            )
+        } else if item.type == .movie || item.type == .episode || item.type == .series || item.type == .video || item.type == .trailer {
             playbackManager?.play(
                 item: item,
                 fromBeginning: fromBeginning,
@@ -229,6 +247,7 @@ struct MediaCard: View, Equatable {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contextMenu {
+            let canOrganize = serverViewModel?.client != nil && NetworkMonitor.shared.isConnected && item.canOrganizeInLibrary
             PlaybackMenuContent(
                 title: item.contextMenuTitle(),
                 isInProgress: isWatching,
@@ -260,7 +279,15 @@ struct MediaCard: View, Equatable {
                 },
                 onToggleFavorite: {
                     handleToggleFavorite()
-                }
+                },
+                onAddToCollection: canOrganize ? {
+                    ViewManager.shared.presentAddToCollection(for: item)
+                } : nil,
+                onAddToPlaylist: canOrganize ? {
+                    ViewManager.shared.presentAddToPlaylist(for: item)
+                } : nil,
+                removeFromParentTitle: removeFromParentTitle,
+                onRemoveFromParent: onRemoveFromParent
             )
         }
         .scaleEffect(isHovered ? 1.04 : 1.0)

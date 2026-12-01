@@ -107,6 +107,8 @@ extension MediaDetailView {
     @ViewBuilder
     private var playbackMenuContent: some View {
         let isSeriesContainer = detailVM.displayItem?.type == .series
+        let currentItem = detailVM.displayItem
+        let canOrganize = currentItem?.canOrganizeInLibrary == true && serverViewModel.client != nil && NetworkMonitor.shared.isConnected
         PlaybackMenuContent(
             title: !isSeriesContainer ? detailVM.targetPlayableTitle() : nil,
             isInProgress: detailVM.isInProgress,
@@ -132,7 +134,17 @@ extension MediaDetailView {
                         detailVM.resetProgress()
                     }
                 }
-            }
+            },
+            onAddToCollection: canOrganize ? {
+                if let currentItem {
+                    ViewManager.shared.presentAddToCollection(for: currentItem)
+                }
+            } : nil,
+            onAddToPlaylist: canOrganize ? {
+                if let currentItem {
+                    ViewManager.shared.presentAddToPlaylist(for: currentItem)
+                }
+            } : nil
         )
     }
 }

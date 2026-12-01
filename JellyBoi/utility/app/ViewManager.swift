@@ -19,6 +19,20 @@ extension Notification.Name {
     static let dismissMediaDetailToRoot = Notification.Name("dismissMediaDetailToRoot")
 }
 
+enum MediaOrganizationSheet: Identifiable {
+    case collection(BaseItemDto)
+    case playlist(BaseItemDto)
+
+    var id: String {
+        switch self {
+        case .collection(let item):
+            return "collection-\(item.id ?? "")"
+        case .playlist(let item):
+            return "playlist-\(item.id ?? "")"
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class ViewManager {
@@ -27,6 +41,7 @@ final class ViewManager {
 
     var isSignedIn: Bool
     var selectedTab: AppTab = .home
+    var organizationSheet: MediaOrganizationSheet? = nil
 
     init() {
         isSignedIn = KeychainStore.read(for: "jellyfinSession") != nil
@@ -54,5 +69,13 @@ final class ViewManager {
 
     func dismissToRoot() {
         NotificationCenter.default.post(name: .dismissMediaDetailToRoot, object: nil)
+    }
+
+    func presentAddToCollection(for item: BaseItemDto) {
+        organizationSheet = .collection(item)
+    }
+
+    func presentAddToPlaylist(for item: BaseItemDto) {
+        organizationSheet = .playlist(item)
     }
 }

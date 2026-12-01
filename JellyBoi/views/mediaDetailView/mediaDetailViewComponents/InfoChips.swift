@@ -43,6 +43,11 @@ extension MediaDetailView {
             if let count {
                 chips.append(.init(icon: "film.stack", text: "\(count) \(count == 1 ? "Item" : "Items")"))
             }
+        } else if displayItem.type == .playlist {
+            let count = detailVM.playlistEntries.isEmpty ? displayItem.childCount : detailVM.playlistEntries.count
+            if let count {
+                chips.append(.init(icon: "music.note.list", text: "\(count) \(count == 1 ? "Item" : "Items")"))
+            }
         }
         if let year = displayItem.productionYear {
             chips.append(.init(icon: "calendar", text: "\(year)"))

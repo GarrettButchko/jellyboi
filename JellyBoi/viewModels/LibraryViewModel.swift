@@ -30,6 +30,7 @@ class LibraryViewModel {
     private(set) var tvShowIDs: [String] = []
     private(set) var episodeIDs: [String] = []
     private(set) var collectionIDs: [String] = []
+    private(set) var playlistIDs: [String] = []
     private(set) var recommendedIDs: [String] = []
     private(set) var recentlyAddedMovieIDs: [String] = []
     private(set) var recentlyAddedShowIDs: [String] = []
@@ -228,6 +229,30 @@ class LibraryViewModel {
         }
     }
 
+    func registerCollection(_ item: BaseItemDto) {
+        guard let id = item.id, !id.isEmpty else { return }
+        itemsByID[id] = item
+        if !collectionIDs.contains(id) {
+            collectionIDs.append(id)
+            collectionIDs.sort {
+                (itemsByID[$0]?.sortName ?? itemsByID[$0]?.name ?? "")
+                    .localizedStandardCompare(itemsByID[$1]?.sortName ?? itemsByID[$1]?.name ?? "") == .orderedAscending
+            }
+        }
+    }
+
+    func registerPlaylist(_ item: BaseItemDto) {
+        guard let id = item.id, !id.isEmpty else { return }
+        itemsByID[id] = item
+        if !playlistIDs.contains(id) {
+            playlistIDs.append(id)
+            playlistIDs.sort {
+                (itemsByID[$0]?.sortName ?? itemsByID[$0]?.name ?? "")
+                    .localizedStandardCompare(itemsByID[$1]?.sortName ?? itemsByID[$1]?.name ?? "") == .orderedAscending
+            }
+        }
+    }
+
     // MARK: - User Data & Playback Updates
 
     func applyUserData(_ dtos: [UserItemDataDto]) {
@@ -316,6 +341,7 @@ class LibraryViewModel {
         let tvShows: [BaseItemDto]
         let episodes: [BaseItemDto]
         let collections: [BaseItemDto]
+        let playlists: [BaseItemDto]
         let recommendedIDs: [String]
         let recentMovieIDs: [String]
         let recentShowIDs: [String]
@@ -330,6 +356,7 @@ class LibraryViewModel {
         let showsParams = Paths.GetItemsParameters.tvShows(userID: userID)
         let episodesParams = Paths.GetItemsParameters.episodes(userID: userID)
         let collectionsParams = Paths.GetItemsParameters.collections(userID: userID)
+        let playlistsParams = Paths.GetItemsParameters.playlists(userID: userID)
         let recommendedParams = Paths.GetItemsParameters.recommended(userID: userID)
         let recentMoviesParams = Paths.GetItemsParameters.recentMovies(userID: userID)
         let recentShowsParams = Paths.GetItemsParameters.recentShows(userID: userID)
@@ -339,6 +366,7 @@ class LibraryViewModel {
         async let showsResponse        = client.send(Paths.getItems(parameters: showsParams))
         async let episodesResponse     = try? client.send(Paths.getItems(parameters: episodesParams))
         async let collectionsResponse  = try? client.send(Paths.getItems(parameters: collectionsParams))
+        async let playlistsResponse    = try? client.send(Paths.getItems(parameters: playlistsParams))
         async let recommendedResponse  = try? client.send(Paths.getItems(parameters: recommendedParams))
         async let recentMoviesResponse = try? client.send(Paths.getItems(parameters: recentMoviesParams))
         async let recentShowsResponse  = try? client.send(Paths.getItems(parameters: recentShowsParams))
@@ -348,6 +376,7 @@ class LibraryViewModel {
         let fetchedShows         = (try await showsResponse).value.items ?? []
         let fetchedEpisodes      = (await episodesResponse)?.value.items ?? []
         let fetchedCollections   = (await collectionsResponse)?.value.items ?? []
+        let fetchedPlaylists     = (await playlistsResponse)?.value.items ?? []
         let fetchedRecommendedIDs = (await recommendedResponse)?.value.items?.compactMap(\.id) ?? []
         let fetchedRecentMovieIDs = (await recentMoviesResponse)?.value.items?.compactMap(\.id) ?? []
         let fetchedRecentShowIDs  = (await recentShowsResponse)?.value.items?.compactMap(\.id) ?? []
@@ -358,6 +387,7 @@ class LibraryViewModel {
             tvShows: fetchedShows,
             episodes: fetchedEpisodes,
             collections: fetchedCollections,
+            playlists: fetchedPlaylists,
             recommendedIDs: fetchedRecommendedIDs,
             recentMovieIDs: fetchedRecentMovieIDs,
             recentShowIDs: fetchedRecentShowIDs,
@@ -385,6 +415,7 @@ class LibraryViewModel {
         let recordedShowIDs       = record(snapshot.tvShows)
         let recordedEpisodeIDs    = record(snapshot.episodes)
         let recordedCollectionIDs = record(snapshot.collections)
+        let recordedPlaylistIDs   = record(snapshot.playlists)
 
         var groupedEpisodes: [String: [String]] = [:]
         for episode in snapshot.episodes {
@@ -415,6 +446,7 @@ class LibraryViewModel {
         tvShowIDs             = recordedShowIDs
         episodeIDs            = recordedEpisodeIDs
         collectionIDs         = recordedCollectionIDs
+        playlistIDs           = recordedPlaylistIDs
         recommendedIDs        = snapshot.recommendedIDs
         recentlyAddedMovieIDs = snapshot.recentMovieIDs
         recentlyAddedShowIDs  = snapshot.recentShowIDs
@@ -577,7 +609,7 @@ class LibraryViewModel {
         }
 
         var posterURLs: [URL] = []
-        let cardIDs = movieIDs.prefix(50) + tvShowIDs.prefix(50) + collectionIDs.prefix(20)
+        let cardIDs = movieIDs.prefix(50) + tvShowIDs.prefix(50) + collectionIDs.prefix(20) + playlistIDs.prefix(20)
         for id in cardIDs {
             if let url = self[id]?.posterURL(client: client) {
                 posterURLs.append(url)

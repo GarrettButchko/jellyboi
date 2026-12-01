@@ -128,6 +128,13 @@ struct ServerDetailsView: View {
                     Text("Collections Cached")
                 }
 
+                LabeledContent {
+                    Text("\(libraryViewModel.playlistIDs.count)")
+                        .foregroundStyle(Color.mainOpp.opacity(0.8))
+                } label: {
+                    Text("Playlists Cached")
+                }
+
                 Button {
                     syncLibrary()
                 } label: {

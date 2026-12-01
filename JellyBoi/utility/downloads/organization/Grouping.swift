@@ -66,9 +66,9 @@ public struct ShowDownloadGroup: Identifiable, Equatable, Sendable, Hashable {
         }
         guard let client else { return nil }
         let libraryViewModel = LibraryViewModel.shared
-        if groupInfo?.type == .collection {
-            if let collection = libraryViewModel[id] {
-                return collection.posterURL(client: client)
+        if groupInfo?.type == .collection || groupInfo?.type == .playlist {
+            if let container = libraryViewModel[id] {
+                return container.posterURL(client: client)
             }
         } else {
             if let show = libraryViewModel[id] {

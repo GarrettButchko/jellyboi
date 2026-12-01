@@ -40,11 +40,13 @@ class MediaDetailViewModel {
     /// Single source of truth for the primary metadata of this screen: `.loading` from the moment
     /// the screen is created until the details resolve (fetched, reused, or served offline).
     var collectionStatus: DetailSectionStatus = .idle
+    var playlistStatus: DetailSectionStatus = .idle
     var episodesStatus: DetailSectionStatus = .idle
     var primaryDetailsStatus: DetailSectionStatus = .idle
     var secondaryStatus: DetailSectionStatus = .idle
     
     var collectionItems: [String] = []
+    var playlistEntries: [BaseItemDto] = []
     var episodes: [String] = []
     var cast: [BaseItemPerson] = []
     var specialFeatures: [String] = []
@@ -61,6 +63,10 @@ class MediaDetailViewModel {
     var selectedMediaSourceID: String?
     var selectedAudioStreamIndex: Int?
     var selectedSubtitleStreamIndex: Int? = -1
+
+    var playlistItems: [String] {
+        playlistEntries.compactMap(\.id)
+    }
 
     /// True once the item details for this screen have been resolved (fetched, reused, or served
     /// offline). The base item handed to the screen only carries a partial copy of the metadata,
@@ -115,7 +121,7 @@ class MediaDetailViewModel {
             }
             
             let actors = (item.people ?? []).filter { $0.type == .actor }
-            self.cast = (item.type != .boxSet) ? actors : []
+            self.cast = (item.type != .boxSet && item.type != .playlist) ? actors : []
 
             // Primary Details Status
             self.primaryDetailsStatus = .loading
@@ -128,6 +134,14 @@ class MediaDetailViewModel {
                 self.collectionStatus = .empty
             }
 
+            if item.type == .playlist {
+                self.playlistEntries = []
+                self.playlistStatus = .loading
+            } else {
+                self.playlistEntries = []
+                self.playlistStatus = .empty
+            }
+
             if item.type == .series {
                 self.episodes = []
                 self.episodesStatus = .loading
@@ -136,7 +150,7 @@ class MediaDetailViewModel {
                 self.episodesStatus = .empty
             }
 
-            if item.type != .boxSet && item.type != .episode {
+            if item.type != .boxSet && item.type != .playlist && item.type != .episode {
                 self.similarItems = []
                 self.specialFeatures = []
                 self.secondaryStatus = .loading
@@ -191,6 +205,9 @@ class MediaDetailViewModel {
             if sourceItem?.id == itemID {
                 sourceItem?.userData = dto
             }
+            for idx in playlistEntries.indices where playlistEntries[idx].id == itemID {
+                playlistEntries[idx].userData = dto
+            }
         }
     }
 
@@ -203,13 +220,16 @@ class MediaDetailViewModel {
 
     var shouldShowOptionsButton: Bool {
         guard let currentItem = displayItem else { return true }
-        return currentItem.type != .boxSet && currentItem.type != .series
+        return currentItem.type != .boxSet && currentItem.type != .playlist && currentItem.type != .series
     }
 
     var isOptionsDisabled: Bool {
         guard let currentItem = displayItem else { return false }
         if currentItem.type == .boxSet {
             return collectionStatus.isLoading || collectionItems.isEmpty
+        }
+        if currentItem.type == .playlist {
+            return playlistStatus.isLoading || playlistItems.isEmpty
         }
         return false
     }
@@ -218,6 +238,9 @@ class MediaDetailViewModel {
         guard let currentItem = displayItem else { return false }
         if currentItem.type == .boxSet {
             return collectionStatus.isLoading || collectionItems.isEmpty
+        }
+        if currentItem.type == .playlist {
+            return playlistStatus.isLoading || playlistItems.isEmpty
         }
         return false
     }
@@ -333,6 +356,7 @@ class MediaDetailViewModel {
 
         let isSeries = currentItem.type == .series
         let isBoxSet = currentItem.type == .boxSet
+        let isPlaylist = currentItem.type == .playlist
         let isEpisode = currentItem.type == .episode
 
         if !NetworkMonitor.shared.isConnected {
@@ -368,6 +392,8 @@ class MediaDetailViewModel {
                 self.secondaryStatus = .empty
                 self.collectionItems = []
                 self.collectionStatus = .empty
+                self.playlistEntries = []
+                self.playlistStatus = .empty
             }
             return
         }
@@ -389,6 +415,8 @@ class MediaDetailViewModel {
                 self.episodesStatus = .empty
                 if isBoxSet {
                     await loadCollectionItems(client: client, userID: userID)
+                } else if isPlaylist {
+                    await loadPlaylistItems(client: client, userID: userID)
                 } else if isEpisode {
                     await loadParentSeries(client: client, userID: userID)
                 }
@@ -417,7 +445,7 @@ class MediaDetailViewModel {
                 }
             }
 
-            self.cast = isBoxSet ? [] : (activeItem.people ?? []).filter { $0.type == .actor }
+            self.cast = (isBoxSet || isPlaylist) ? [] : (activeItem.people ?? []).filter { $0.type == .actor }
             self.primaryDetailsStatus = .loaded
         }
 
@@ -425,7 +453,7 @@ class MediaDetailViewModel {
         guard !Task.isCancelled else { return }
 
         // STAGE 3: Secondary below-the-fold content (Similar items & Special features)
-        if !isBoxSet && !isEpisode {
+        if !isBoxSet && !isPlaylist && !isEpisode {
             let specialCount = displayItem?.specialFeatureCount ?? 0
             async let similarFetch = loadSimilarItems(itemID: itemID, client: client, userID: userID)
             async let featuresFetch: [String] = specialCount == 0

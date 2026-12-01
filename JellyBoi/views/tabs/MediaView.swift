@@ -88,6 +88,12 @@ struct MediaView: View {
                                     emptyIcon: "tv",
                                     emptyTitle: "No TV Shows"
                                 )
+                            case .playlists:
+                                libraryContent(
+                                    itemIDs: viewModel.regularPlaylistIDs,
+                                    emptyIcon: "music.note.list",
+                                    emptyTitle: "No Playlists"
+                                )
                             case .favorites:
                                 favoritesContent
                             case .downloads:

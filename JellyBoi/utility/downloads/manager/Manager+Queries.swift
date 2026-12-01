@@ -57,7 +57,7 @@ extension DownloadManager {
     public var downloadedMovies: [BaseItemDto] {
         completedDownloads
             .map(\.item)
-            .filter { $0.type == .movie || ($0.type != .series && $0.type != .episode && $0.type != .boxSet && $0.seriesName == nil) }
+            .filter { $0.type == .movie || ($0.type != .series && $0.type != .episode && $0.type != .boxSet && $0.type != .playlist && $0.seriesName == nil) }
     }
 
     public var downloadedShows: [BaseItemDto] {
@@ -96,6 +96,12 @@ extension DownloadManager {
         completedDownloads
             .map(\.item)
             .filter { $0.type == .boxSet }
+    }
+
+    public var downloadedPlaylists: [BaseItemDto] {
+        completedDownloads
+            .map(\.item)
+            .filter { $0.type == .playlist }
     }
 }
 

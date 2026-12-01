@@ -45,6 +45,17 @@ extension BaseItemDto {
         return (type == .episode || type == .video || type == .trailer) ? MediaAspectRatio.thumbnail : MediaAspectRatio.poster
     }
 
+    /// Whether this item can be added to a collection or playlist on the server.
+    var canOrganizeInLibrary: Bool {
+        guard let id, !id.isEmpty, let type else { return false }
+        switch type {
+        case .movie, .series, .season, .episode, .video, .musicVideo, .trailer:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Formatted runtime string (e.g. "2h 15m" or "45m") from `runTimeTicks`.
     var formattedRuntime: String? {
         guard let ticks = runTimeTicks, ticks > 0 else { return nil }

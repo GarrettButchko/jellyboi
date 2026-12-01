@@ -25,6 +25,7 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var bindablePlayback = playbackManager
+        @Bindable var bindableViewManager = viewManager
 
         ZStack {
             Color.bg
@@ -217,6 +218,14 @@ struct ContentView: View {
         .onChange(of: viewManager.isSignedIn) { _, isSignedIn in
             if !isSignedIn {
                 RealtimeService.shared.stop()
+            }
+        }
+        .sheet(item: $bindableViewManager.organizationSheet) { sheet in
+            switch sheet {
+            case .collection(let item):
+                AddToCollectionSheet(item: item)
+            case .playlist(let item):
+                AddToPlaylistSheet(item: item)
             }
         }
     }
