@@ -30,8 +30,6 @@ struct HomeView: View {
     @State private var safeAreaTop: CGFloat = 0
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
-    @State private var isShowingCollections: Bool = false
-    @State private var isShowingPlaylists: Bool = false
     @State private var selectedStat: HomeStatCategory?
     
     var body: some View {
@@ -126,7 +124,6 @@ struct HomeView: View {
                                         itemIDs: config.itemIDs,
                                         namespace: zoomTransition,
                                         rowKey: config.id,
-                                        onTitleTap: config.onTitleTap,
                                         onSelect: { itemID, zoomID in
                                             zoomSourceID = zoomID
                                             selectedItemID = itemID
@@ -165,25 +162,11 @@ struct HomeView: View {
                             .navigationTransition(.zoom(sourceID: zoomSourceID ?? item.zoomTransitionID(), in: zoomTransition))
                     }
                 }
-                .navigationDestination(isPresented: $isShowingCollections) {
-                    MediaResultsView(collections: viewModel.collectionIDs)
-                }
-                .navigationDestination(isPresented: $isShowingPlaylists) {
-                    MediaResultsView(
-                        title: "Playlists",
-                        itemIDs: viewModel.playlistIDs,
-                        emptyIcon: "music.note.list",
-                        emptyTitle: "No Playlists",
-                        emptyMessage: "No playlists found in your library."
-                    )
-                }
                 .navigationDestination(item: $selectedStat) { stat in
                     statResultsView(for: stat)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
                     selectedItemID = nil
-                    isShowingCollections = false
-                    isShowingPlaylists = false
                     selectedStat = nil
                 }
             }
@@ -295,13 +278,10 @@ struct HomeView: View {
         let title: String
         let itemIDs: [String]
         let posterStyle: PosterStyle
-        var onTitleTap: (() -> Void)? = nil
     }
 
     private var sectionRows: [HomeSectionConfig] {
         [
-            .init(id: "collections",         title: "Collections",           itemIDs: viewModel.collectionIDs,         posterStyle: .poster, onTitleTap: { isShowingCollections = true }),
-            .init(id: "playlists",           title: "Playlists",             itemIDs: viewModel.playlistIDs,           posterStyle: .poster, onTitleTap: { isShowingPlaylists = true }),
             .init(id: "continueWatching",    title: "Continue Watching",     itemIDs: viewModel.inProgressMovieIDs,    posterStyle: .poster),
             .init(id: "continueShows",       title: "Continue Shows",        itemIDs: viewModel.resumeShowIDs,          posterStyle: .seriesPoster),
             .init(id: "topRated",            title: "Top Rated",             itemIDs: viewModel.recommendedIDs,          posterStyle: .poster),

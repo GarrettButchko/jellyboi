@@ -8,210 +8,168 @@
 import Foundation
 import JellyfinAPI
 
-extension DownloadStatus {
-    public init(items: [DownloadItem]) {
-        self.init(items.map(\.status))
-    }
-}
-
-public nonisolated enum DownloadGroupType: String, Codable, Sendable {
-    case show
-    case collection
-    case playlist
-}
-
-public nonisolated struct DownloadGroupInfo: Codable, Sendable, Equatable, Hashable {
-    public let id: String
-    public let title: String
-    public let type: DownloadGroupType
-    public let primaryImageTag: String?
-
-    public init(
-        id: String,
-        title: String,
-        type: DownloadGroupType,
-        primaryImageTag: String? = nil
-    ) {
-        self.id = id
-        self.title = title
-        self.type = type
-        self.primaryImageTag = primaryImageTag
-    }
-
-    @MainActor
-    public func posterURL(client: JellyfinClient?) -> URL? {
-        guard let client else { return nil }
-        return client.itemImageURL(
-            itemID: id,
-            parameters: .poster(tag: primaryImageTag)
-        )
-    }
-}
-
-public nonisolated struct DownloadItem: Codable, Identifiable, Sendable, Equatable {
-    public let id: String
-    public var item: BaseItemDto
-    public let fileName: String
+public nonisolated struct DownloadInfo: Codable, Sendable, Equatable {
+    public var fileName: String
     public var status: DownloadStatus
-    public var progress: Double
-    public var bytesDownloaded: Int64
     public var totalBytes: Int64
-    public let dateAdded: Date
+    public var dateAdded: Date
     public var dateCompleted: Date?
     public var errorMessage: String?
-    public var estimatedTimeRemaining: TimeInterval?
     public var statusDetail: String?
-    public var group: DownloadGroupInfo?
 
     public init(
-        id: String,
-        item: BaseItemDto,
         fileName: String,
-        status: DownloadStatus,
-        progress: Double,
-        bytesDownloaded: Int64,
-        totalBytes: Int64,
-        dateAdded: Date,
+        status: DownloadStatus = .queued,
+        totalBytes: Int64 = 0,
+        dateAdded: Date = Date(),
         dateCompleted: Date? = nil,
         errorMessage: String? = nil,
-        estimatedTimeRemaining: TimeInterval? = nil,
-        statusDetail: String? = nil,
-        group: DownloadGroupInfo? = nil
+        statusDetail: String? = nil
     ) {
-        self.id = id
-        self.item = item
         self.fileName = fileName
         self.status = status
-        self.progress = progress
-        self.bytesDownloaded = bytesDownloaded
         self.totalBytes = totalBytes
         self.dateAdded = dateAdded
         self.dateCompleted = dateCompleted
         self.errorMessage = errorMessage
-        self.estimatedTimeRemaining = estimatedTimeRemaining
         self.statusDetail = statusDetail
-        self.group = group
+    }
+}
+
+public nonisolated struct DownloadEntry: Codable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public var info: DownloadInfo?
+    public var children: [DownloadEntry]?
+
+    public init(id: String, info: DownloadInfo? = nil, children: [DownloadEntry]? = nil) {
+        self.id = id
+        self.info = info
+        self.children = children
     }
 
-    public static func == (lhs: DownloadItem, rhs: DownloadItem) -> Bool {
-        lhs.id == rhs.id &&
-        lhs.status == rhs.status &&
-        lhs.progress == rhs.progress &&
-        lhs.bytesDownloaded == rhs.bytesDownloaded &&
-        lhs.totalBytes == rhs.totalBytes &&
-        lhs.errorMessage == rhs.errorMessage &&
-        lhs.estimatedTimeRemaining == rhs.estimatedTimeRemaining &&
-        lhs.statusDetail == rhs.statusDetail &&
-        lhs.group == rhs.group
+    public var isGroup: Bool { children != nil }
+    public var leaves: [DownloadEntry] { children ?? (info != nil ? [self] : []) }
+    public var activeLeaves: [DownloadEntry] { leaves.filter { $0.status != .completed } }
+    public var completedLeaves: [DownloadEntry] { leaves.filter { $0.status == .completed } }
+    public var hasActiveOrFailed: Bool { leaves.contains { $0.status != .completed } }
+
+    public var status: DownloadStatus {
+        info?.status ?? DownloadStatus(activeLeaves.map(\.status))
     }
 
-    public var title: String {
-        if item.type == .episode {
-            let designation = item.formattedEpisodeNumber
-            let name = item.name.flatMap { $0.isEmpty ? nil : $0 }
-            switch (designation, name) {
-            case let (.some(designation), .some(name)):
-                return "\(designation) • \(name)"
-            case let (.some(designation), .none):
-                return designation
-            case let (.none, .some(name)):
-                return name
-            case (.none, .none):
-                return "Episode"
-            }
-        }
-        return item.name ?? "Movie"
-    }
-
-    /// Compares two download items belonging to the same series by season and episode number.
-    /// Returns `nil` when either item lacks season/episode indices or they belong to different series.
-    public static func isOrderedSameSeriesEpisode(_ lhs: DownloadItem, _ rhs: DownloadItem) -> Bool? {
-        guard let sA = lhs.item.parentIndexNumber, let sB = rhs.item.parentIndexNumber,
-              let eA = lhs.item.indexNumber, let eB = rhs.item.indexNumber,
-              (lhs.item.seriesID == rhs.item.seriesID || lhs.item.seriesName == rhs.item.seriesName) else {
-            return nil
-        }
-        if sA != sB { return sA < sB }
-        return eA < eB
-    }
+    public var fileName: String { info?.fileName ?? "" }
+    public var totalBytes: Int64 { info?.totalBytes ?? 0 }
+    public var dateAdded: Date { info?.dateAdded ?? leaves.map(\.dateAdded).min() ?? .distantPast }
+    public var dateCompleted: Date? { info?.dateCompleted }
+    public var errorMessage: String? { info?.errorMessage }
+    public var statusDetail: String? { info?.statusDetail }
 
     public static func formattedRemainingTime(from seconds: TimeInterval?) -> String? {
-        guard let seconds, seconds.isFinite, seconds > 0 else {
-            return nil
-        }
-
-        let totalSeconds = Int(seconds)
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        let secs = totalSeconds % 60
+        guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+        let total = Int(seconds)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
 
         if hours > 0 {
             let hrUnit = hours == 1 ? "hr" : "hrs"
-            if minutes > 0 {
-                return "\(hours) \(hrUnit) \(minutes) min\(minutes == 1 ? "" : "s") left"
-            } else {
-                return "\(hours) \(hrUnit) left"
-            }
+            return minutes > 0
+                ? "\(hours) \(hrUnit) \(minutes) min\(minutes == 1 ? "" : "s") left"
+                : "\(hours) \(hrUnit) left"
         } else if minutes > 0 {
             return "\(minutes) min\(minutes == 1 ? "" : "s") left"
-        } else {
-            return "\(max(secs, 1)) sec left"
         }
+        return "\(max(secs, 1)) sec left"
     }
 
-    public var formattedTimeRemaining: String {
-        Self.formattedRemainingTime(from: estimatedTimeRemaining) ?? "Estimating..."
+    public func formattedFileSize(progress: TransferProgress? = nil) -> String {
+        let bytes = totalBytes > 0 ? totalBytes : (progress?.bytesWritten ?? 0)
+        return bytes > 0 ? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) : ""
     }
 
-    public var statusIcon: String {
-        status.icon
-    }
-
-    public var formattedFileSize: String {
-        let bytes = totalBytes > 0 ? totalBytes : bytesDownloaded
-        if bytes > 0 {
-            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        } else {
-            return ""
-        }
-    }
-
-    public var formattedPercentage: String {
-        let percent = Int(progress * 100)
-        return "\(percent)%"
-    }
-
-    // Don't change format
-    public var statusText: String {
+    public func statusText(progress: TransferProgress? = nil) -> String {
         switch status {
         case .downloading:
-            if let time = Self.formattedRemainingTime(from: estimatedTimeRemaining) {
-                return time
-            }
-            return "Downloading"
+            return Self.formattedRemainingTime(from: progress?.eta) ?? "Downloading"
         case .converting, .finalizing:
-            if let time = Self.formattedRemainingTime(from: estimatedTimeRemaining) {
-                return time
-            }
-            return "Converting"
+            return Self.formattedRemainingTime(from: progress?.eta) ?? "Converting"
         case .queued:
             return "Queued"
         case .completed:
-            if !formattedFileSize.isEmpty {
-                return "\(formattedFileSize)"
-            }
-            return "Downloaded"
+            let size = formattedFileSize(progress: progress)
+            return size.isEmpty ? "Downloaded" : size
         case .failed:
             return "Failed"
         }
     }
 
-    public var formatBadge: String {
-        let ext = (fileName as NSString).pathExtension.uppercased()
-        let raw = item.container?.uppercased() ?? ext
-        if !raw.isEmpty && raw != ext {
-            return "\(raw) ➔ \(ext)"
+    @MainActor
+    func displayTitle(using library: LibraryViewModel? = nil) -> String {
+        let library = library ?? .shared
+        let item = library[id]
+        if isGroup {
+            return item?.name ?? "Downloads"
         }
-        return ext.isEmpty ? "MP4" : ext
+        if item?.type == .episode {
+            let designation = item?.formattedEpisodeNumber
+            let name = item?.name.flatMap { $0.isEmpty ? nil : $0 }
+            switch (designation, name) {
+            case let (.some(designation), .some(name)): return "\(designation) • \(name)"
+            case let (.some(designation), .none): return designation
+            case let (.none, .some(name)): return name
+            case (.none, .none): return "Episode"
+            }
+        }
+        return item?.name ?? "Movie"
     }
+
+    @MainActor
+    func isEpisode(using library: LibraryViewModel? = nil) -> Bool {
+        !isGroup && (library ?? .shared)[id]?.type == .episode
+    }
+
+    @MainActor
+    func artworkURL(client: JellyfinClient?, library: LibraryViewModel? = nil) -> URL? {
+        let library = library ?? .shared
+        guard let client else { return nil }
+        if isGroup {
+            if let item = library[id] {
+                return item.posterURL(client: client, parameters: .poster(tag: item.imageTags?["Primary"]))
+            }
+            if let first = leaves.first, let url = library[first.id]?.seriesPosterURL(client: client) {
+                return url
+            }
+            return client.itemImageURL(itemID: id, parameters: .poster())
+        }
+
+        guard let item = library[id] else {
+            return client.itemImageURL(itemID: id, parameters: .poster())
+        }
+        if item.type == .episode {
+            if item.imageTags?.keys.contains("Primary") == true,
+               let url = item.posterURL(client: client, parameters: .poster(tag: item.imageTags?["Primary"])) {
+                return url
+            }
+            if let series = library.parentSeriesItem(for: item),
+               let url = series.posterURL(client: client, parameters: .poster(tag: series.imageTags?["Primary"])) {
+                return url
+            }
+            if let url = item.seriesPosterURL(client: client) {
+                return url
+            }
+            if item.imageTags?.keys.contains("Thumb") == true,
+               let url = item.thumbnailURL(client: client, parameters: .poster(tag: item.imageTags?["Thumb"])) {
+                return url
+            }
+            return client.itemImageURL(itemID: id, parameters: .poster())
+        }
+        return item.posterURL(client: client, parameters: .poster(tag: item.imageTags?["Primary"]))
+    }
+}
+
+public nonisolated struct TransferProgress: Equatable, Sendable {
+    public var fraction: Double = 0
+    public var bytesWritten: Int64 = 0
+    public var totalBytes: Int64 = 0
+    public var eta: TimeInterval?
 }

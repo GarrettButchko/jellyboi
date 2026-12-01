@@ -40,18 +40,6 @@ final class HomeTabViewModel {
         #endif
         return library.episodeIDs
     }
-    var collectionIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideCollections { return [] }
-        #endif
-        return library.collectionIDs
-    }
-    var playlistIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
-        #endif
-        return library.playlistIDs
-    }
     var recommendedIDs: [String] {
         #if DEBUG
         if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideTopRated { return [] }

@@ -104,13 +104,14 @@ class MediaDetailViewModel {
 
     init(
         item: String,
-        itemType: ItemType? = nil
+        itemType: ItemType? = nil,
+        fallbackItem: BaseItemDto? = nil
     ) {
         self.library = .shared
         self.downloadManager = .shared
         self.playbackManager = .shared
         self.sourceItemId = item
-        if let item = self.library[item] {
+        if let item = self.library[item] ?? fallbackItem {
             self.sourceItem = item
             if let itemType {
                 self.itemType = itemType
@@ -390,10 +391,24 @@ class MediaDetailViewModel {
                 self.specialFeatures = []
                 self.similarItems = []
                 self.secondaryStatus = .empty
-                self.collectionItems = []
-                self.collectionStatus = .empty
-                self.playlistEntries = []
-                self.playlistStatus = .empty
+
+                if isBoxSet {
+                    let downloadedIDs = offlineGroupChildIDs(for: itemID)
+                    self.collectionItems = downloadedIDs
+                    self.collectionStatus = downloadedIDs.isEmpty ? .empty : .loaded
+                } else {
+                    self.collectionItems = []
+                    self.collectionStatus = .empty
+                }
+
+                if isPlaylist {
+                    let downloadedEntries = offlineGroupChildIDs(for: itemID).compactMap { library[$0] }
+                    self.playlistEntries = downloadedEntries
+                    self.playlistStatus = downloadedEntries.isEmpty ? .empty : .loaded
+                } else {
+                    self.playlistEntries = []
+                    self.playlistStatus = .empty
+                }
             }
             return
         }
@@ -521,5 +536,14 @@ class MediaDetailViewModel {
             guard !Task.isCancelled else { return }
             library[seriesID] = fetched
         }
+    }
+
+    private func offlineGroupChildIDs(for groupID: String) -> [String] {
+        guard let entry = downloadManager.queue.first(where: { $0.id == groupID && $0.isGroup }) else {
+            return []
+        }
+        return entry.leaves
+            .map(\.id)
+            .filter { downloadManager.isDownloaded(id: $0) }
     }
 }

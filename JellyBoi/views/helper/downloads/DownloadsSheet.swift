@@ -8,263 +8,142 @@
 import SwiftUI
 import BaseColors
 import JellyfinAPI
-import SDWebImageSwiftUI
 
 // MARK: - Downloads Sheet Configuration
 
-enum DownloadsSheetMode: Equatable {
+enum DownloadsSheetMode: Identifiable, Equatable {
     case allActive
-    case series(id: String, name: String)
+    case group(id: String)
+
+    var id: String {
+        switch self {
+        case .allActive: return "allActive"
+        case .group(let id): return "group-\(id)"
+        }
+    }
+}
+
+private enum SheetAlert: Identifiable {
+    case cancelLeaf(DownloadEntry)
+    case deleteLeaf(DownloadEntry)
+    case cancelGroup(DownloadEntry)
+    case cancelAll
+
+    var id: String {
+        switch self {
+        case .cancelLeaf(let entry): return "cancel-\(entry.id)"
+        case .deleteLeaf(let entry): return "delete-\(entry.id)"
+        case .cancelGroup(let entry): return "cancelGroup-\(entry.id)"
+        case .cancelAll: return "cancelAll"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .cancelLeaf(let entry): return entry.status == .failed ? "Download Failed" : "Cancel Download?"
+        case .deleteLeaf: return "Delete Download?"
+        case .cancelGroup, .cancelAll: return "Cancel All Downloads?"
+        }
+    }
 }
 
 struct DownloadsSheet: View {
-    // MARK: - Customization Properties
-
     let initialMode: DownloadsSheetMode
-    var customTitle: String?
-    var allowsDrillDown: Bool
-    var showsCompletedInSeries: Bool
-    var showsTopBar: Bool?
-    var customDetents: Set<PresentationDetent>?
 
-    // MARK: - Initializers
-
-    /// Overview of all active downloads (replaces MinimalActiveDownloadsSheet).
-    init(
-        customTitle: String? = nil,
-        allowsDrillDown: Bool = true,
-        showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil
-    ) {
-        self.initialMode = .allActive
-        self.customTitle = customTitle
-        self.allowsDrillDown = allowsDrillDown
-        self.showsCompletedInSeries = true
-        self.showsTopBar = showsTopBar
-        self.customDetents = customDetents
-    }
-
-    /// Series-specific downloads sheet (replaces ShowDownloadsSheet).
-    init(
-        seriesID: String,
-        seriesName: String,
-        customTitle: String? = nil,
-        showsCompletedInSeries: Bool = true,
-        showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil
-    ) {
-        self.initialMode = .series(id: seriesID, name: seriesName)
-        self.customTitle = customTitle
-        self.allowsDrillDown = false
-        self.showsCompletedInSeries = showsCompletedInSeries
-        self.showsTopBar = showsTopBar
-        self.customDetents = customDetents
-    }
-
-    /// Mode-based initializer for flexible programmatic control.
-    init(
-        mode: DownloadsSheetMode,
-        customTitle: String? = nil,
-        allowsDrillDown: Bool = true,
-        showsCompletedInSeries: Bool = true,
-        showsTopBar: Bool? = nil,
-        customDetents: Set<PresentationDetent>? = nil
-    ) {
+    init(mode: DownloadsSheetMode = .allActive) {
         self.initialMode = mode
-        self.customTitle = customTitle
-        self.allowsDrillDown = allowsDrillDown
-        self.showsCompletedInSeries = showsCompletedInSeries
-        self.showsTopBar = showsTopBar
-        self.customDetents = customDetents
     }
 
-    // MARK: - Environment
+    private static let sheetAnimation = Animation.snappy(duration: 0.34, extraBounce: 0.04)
+    private static let progressAnimation = Animation.smooth(duration: 0.28)
 
     @Environment(DownloadManager.self) private var downloadManager
+    @Environment(LibraryViewModel.self) private var library
     @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(\.dismiss) private var dismiss
 
-    // MARK: - State
-
-    @State private var selectedGroup: ShowDownloadGroup?
-    @State private var itemToCancel: DownloadItem?
-    @State private var itemToDelete: DownloadItem?
-    @State private var groupToCancel: ShowDownloadGroup?
-    @State private var showCancelAllAlert = false
+    @State private var selectedGroupID: String?
+    @State private var activeAlert: SheetAlert?
     @State private var isScrolledUnder = false
     @State private var topBarHeight: CGFloat = 0
     @State private var listHeight: CGFloat = 0
 
-    // MARK: - Main Row Items (Overview Mode)
+    // MARK: - Navigation & Data
 
-    private enum MainViewRowItem: Identifiable {
-        case group(ShowDownloadGroup)
-        case item(DownloadItem)
-
-        var id: String {
-            switch self {
-            case .group(let group): return "group-\(group.id)"
-            case .item(let item): return "item-\(item.id)"
-            }
-        }
-
-        var startDate: Date {
-            switch self {
-            case .group(let group):
-                let dates = (group.activeDownloads + group.completedDownloads).map(\.dateAdded)
-                return dates.min() ?? .distantPast
-            case .item(let item):
-                return item.dateAdded
-            }
-        }
-    }
-
-    // MARK: - Mode & Navigation State
-
-    private var activeSeriesID: String? {
-        if let selectedGroup {
-            return selectedGroup.id
-        }
-        if case .series(let id, _) = initialMode {
-            return id
-        }
+    private var activeGroupID: String? {
+        if let selectedGroupID { return selectedGroupID }
+        if case .group(let id) = initialMode { return id }
         return nil
     }
 
-    private var activeSeriesName: String? {
-        if let selectedGroup {
-            return selectedGroup.seriesName
+    private var activeGroupName: String? {
+        activeGroupID.flatMap { library[$0]?.name }
+    }
+
+    private var isDisplayingGroup: Bool { activeGroupID != nil }
+    private var canNavigateBack: Bool { selectedGroupID != nil }
+
+    private var overviewEntries: [DownloadEntry] {
+        downloadManager.activeEntries
+    }
+
+    private var activeLeaves: [DownloadEntry] {
+        downloadManager.activeLeaves
+    }
+
+    private var groupLeaves: [DownloadEntry] {
+        guard let groupID = activeGroupID else { return [] }
+        let raw: [DownloadEntry]
+        if let groupEntry = downloadManager.queue.first(where: { $0.id == groupID && $0.isGroup }) {
+            raw = groupEntry.leaves
+        } else {
+            raw = downloadManager.allLeaves.filter {
+                library[$0.id]?.seriesID == groupID || library[$0.id]?.parentBackdropItemID == groupID
+            }
         }
-        if case .series(_, let name) = initialMode {
-            return name
-        }
-        return nil
-    }
-
-    private var isDisplayingSeries: Bool {
-        activeSeriesID != nil
-    }
-
-    private var canNavigateBack: Bool {
-        selectedGroup != nil
-    }
-
-    // MARK: - Overview Computations
-
-    private var activeDownloads: [DownloadItem] {
-        downloadManager.activeDownloads
-    }
-
-    private var groups: [ShowDownloadGroup] {
-        DownloadGrouping.groups(from: activeDownloads, completed: downloadManager.completedDownloads)
-    }
-
-    private var standaloneItems: [DownloadItem] {
-        DownloadGrouping.standaloneDownloads(from: activeDownloads, groupedIDs: Set(groups.map(\.id)))
-    }
-
-    private var orderedMainViewItems: [MainViewRowItem] {
-        let groupRows = groups.map { MainViewRowItem.group($0) }
-        let standaloneRows = standaloneItems.map { MainViewRowItem.item($0) }
-        return (groupRows + standaloneRows).sorted { $0.startDate < $1.startDate }
-    }
-
-    private var overviewProgress: Double {
-        guard !activeDownloads.isEmpty else { return 0 }
-        return activeDownloads.reduce(0.0) { $0 + $1.progress } / Double(activeDownloads.count)
-    }
-
-    private var overviewSubtitleText: String {
-        let count = activeDownloads.count
-        let allEpisodes = !activeDownloads.isEmpty && activeDownloads.allSatisfy { $0.item.type == .episode }
-        let word = allEpisodes ? (count == 1 ? "episode" : "episodes") : (count == 1 ? "item" : "items")
-        let percent = Int((overviewProgress * 100).rounded())
-        return "\(count) \(word) left • \(percent)%"
-    }
-
-    // MARK: - Series Computations
-
-    private var allSeriesDownloads: [DownloadItem] {
-        guard let seriesID = activeSeriesID, let seriesName = activeSeriesName else { return [] }
-        return Array(downloadManager.downloads.values).filter { download in
-            download.group?.id == seriesID ||
-            download.item.seriesID == seriesID ||
-            download.item.parentBackdropItemID == seriesID ||
-            download.item.seriesName == seriesName
-        }
-    }
-
-    private var displayedSeriesDownloads: [DownloadItem] {
-        let base = showsCompletedInSeries ? allSeriesDownloads : allSeriesDownloads.filter { $0.status != .completed }
-        return base.sorted { a, b in
-            let sA = a.item.parentIndexNumber ?? 1
-            let sB = b.item.parentIndexNumber ?? 1
+        return raw.sorted { a, b in
+            let itemA = library[a.id]
+            let itemB = library[b.id]
+            let sA = itemA?.parentIndexNumber ?? 1
+            let sB = itemB?.parentIndexNumber ?? 1
             if sA != sB { return sA < sB }
-            let eA = a.item.indexNumber ?? 1
-            let eB = b.item.indexNumber ?? 1
+            let eA = itemA?.indexNumber ?? 1
+            let eB = itemB?.indexNumber ?? 1
             if eA != eB { return eA < eB }
-            return a.title.localizedStandardCompare(b.title) == .orderedAscending
+            return a.displayTitle(using: library).localizedStandardCompare(b.displayTitle(using: library)) == .orderedAscending
         }
     }
 
-    private var seriesActiveDownloads: [DownloadItem] {
-        allSeriesDownloads.filter { $0.status != .completed }
+    private var groupActiveLeaves: [DownloadEntry] {
+        groupLeaves.filter { $0.status != .completed }
     }
 
-    private var seriesCompletedDownloads: [DownloadItem] {
-        allSeriesDownloads.filter { $0.status == .completed }
+    private var isCollectionGroup: Bool {
+        guard let groupID = activeGroupID else { return false }
+        let kind = library[groupID]?.type
+        return kind == .boxSet || kind == .playlist
     }
 
-    private var isSeriesCollection: Bool {
-        allSeriesDownloads.first?.group?.type == .collection || allSeriesDownloads.allSatisfy { $0.item.type != .episode }
+    private var overallProgress: Double {
+        let leaves = isDisplayingGroup ? groupLeaves : activeLeaves
+        guard !leaves.isEmpty else { return 0 }
+        let sum = leaves.reduce(0.0) { $0 + downloadManager.progress(for: $1.id).fraction }
+        return sum / Double(leaves.count)
     }
 
-    private var seriesProgress: Double {
-        guard !allSeriesDownloads.isEmpty else { return 0 }
-        let completed = Double(seriesCompletedDownloads.count)
-        let active = seriesActiveDownloads.reduce(0.0) { $0 + $1.progress }
-        return (completed + active) / Double(allSeriesDownloads.count)
-    }
-
-    private var seriesSubtitleText: String {
-        let count = seriesActiveDownloads.count
-        let word = isSeriesCollection ? (count == 1 ? "item" : "items") : (count == 1 ? "episode" : "episodes")
-        let percent = Int((seriesProgress * 100).rounded())
+    private var subtitleText: String {
+        let count = isDisplayingGroup ? groupActiveLeaves.count : activeLeaves.count
+        let allEpisodes = isDisplayingGroup ? !isCollectionGroup : (!activeLeaves.isEmpty && activeLeaves.allSatisfy { library[$0.id]?.type == .episode })
+        let word = allEpisodes ? (count == 1 ? "episode" : "episodes") : (count == 1 ? "item" : "items")
+        let percent = Int((overallProgress * 100).rounded())
         return "\(count) \(word) left • \(percent)%"
-    }
-
-    // MARK: - Title & Top Bar Display
-
-    private var resolvedTitle: String {
-        if let customTitle {
-            return customTitle
-        }
-        if isDisplayingSeries {
-            return activeSeriesName ?? "Downloads"
-        }
-        return "Downloads"
-    }
-
-    private var resolvedSubtitleText: String {
-        isDisplayingSeries ? seriesSubtitleText : overviewSubtitleText
-    }
-
-    private var resolvedProgress: Double {
-        isDisplayingSeries ? seriesProgress : overviewProgress
     }
 
     private var hasActiveItems: Bool {
-        isDisplayingSeries ? !seriesActiveDownloads.isEmpty : !activeDownloads.isEmpty
+        isDisplayingGroup ? !groupActiveLeaves.isEmpty : !activeLeaves.isEmpty
     }
 
     private var shouldShowTopBar: Bool {
-        if let showsTopBar {
-            return showsTopBar
-        }
-        if isDisplayingSeries {
-            return !displayedSeriesDownloads.isEmpty
-        }
-        return orderedMainViewItems.count > 1
+        isDisplayingGroup ? !groupLeaves.isEmpty : overviewEntries.count > 1
     }
 
     // MARK: - Presentation Detents
@@ -272,9 +151,7 @@ struct DownloadsSheet: View {
     @MainActor
     private var halfScreenHeight: CGFloat {
         #if canImport(UIKit)
-        if let windowScene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first,
+        if let windowScene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
            let window = windowScene.windows.first(where: { $0.isKeyWindow }) ?? windowScene.windows.first {
             return window.bounds.height * 0.5
         }
@@ -283,18 +160,13 @@ struct DownloadsSheet: View {
     }
 
     private var presentationDetents: Set<PresentationDetent> {
-        if let customDetents {
-            return customDetents
-        }
         let topH = shouldShowTopBar ? topBarHeight : 0
         let spacing: CGFloat = shouldShowTopBar ? 16 : 24
         let total = topH + listHeight + spacing
-        let minHeight: CGFloat = isDisplayingSeries ? 160 : 90
-        if listHeight > 0 && total < halfScreenHeight {
-            return [.height(max(minHeight, total))]
-        } else {
-            return [.fraction(0.5)]
-        }
+        let minHeight: CGFloat = isDisplayingGroup ? 160 : 90
+        return (listHeight > 0 && total < halfScreenHeight)
+            ? [.height(max(minHeight, total))]
+            : [.fraction(0.5)]
     }
 
     // MARK: - Body
@@ -302,14 +174,21 @@ struct DownloadsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if isDisplayingSeries {
-                    seriesContentView
-                } else {
-                    overviewContentView
+                ZStack(alignment: .top) {
+                    if isDisplayingGroup {
+                        contentList(items: groupLeaves)
+                            .id(activeGroupID ?? "group")
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else {
+                        contentList(items: overviewEntries)
+                            .id("overview")
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
                 }
+                .animation(Self.sheetAnimation, value: activeGroupID)
             }
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: isDisplayingSeries)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: shouldShowTopBar)
+            .clipped()
+            .animation(Self.sheetAnimation, value: shouldShowTopBar)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 (geometry.contentOffset.y + geometry.contentInsets.top) > 2
             } action: { _, isScrolled in
@@ -323,180 +202,61 @@ struct DownloadsSheet: View {
             }
             .toolbarVisibility(.hidden, for: .navigationBar)
             .alert(
-                itemToCancel?.status == .failed ? "Download Failed" : "Cancel Download?",
-                isPresented: Binding($itemToCancel),
-                presenting: itemToCancel
-            ) { item in
-                if item.status == .failed {
-                    Button("Remove", role: .destructive) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.cancelDownload(id: item.id)
-                        }
-                        itemToCancel = nil
-                    }
-                    Button("Retry") {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.resumeDownload(id: item.id, client: serverViewModel.client)
-                        }
-                        itemToCancel = nil
-                    }
-                    Button("Acknowledge", role: .cancel) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.cancelDownload(id: item.id)
-                        }
-                        itemToCancel = nil
-                    }
-                } else {
-                    Button("Cancel Download", role: .destructive) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.cancelDownload(id: item.id)
-                        }
-                        itemToCancel = nil
-                    }
-                    Button("Keep", role: .cancel) {
-                        itemToCancel = nil
-                    }
-                }
-            } message: { item in
-                if item.status == .failed {
-                    Text(item.errorMessage ?? "An error occurred during download or transcoding.")
-                } else {
-                    Text("Are you sure you want to cancel the download for '\(item.title)'?")
-                }
-            }
-            .alert(
-                "Delete Download?",
-                isPresented: Binding($itemToDelete),
-                presenting: itemToDelete
-            ) { item in
-                Button("Delete", role: .destructive) {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                        downloadManager.deleteDownload(id: item.id)
-                    }
-                    itemToDelete = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    itemToDelete = nil
-                }
-            } message: { item in
-                Text("Are you sure you want to delete '\(item.title)' from your device?")
-            }
-            .alert(
-                "Cancel All Downloads?",
-                isPresented: Binding($groupToCancel),
-                presenting: groupToCancel
-            ) { group in
-                Button("Cancel All", role: .destructive) {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                        downloadManager.cancelDownloads(ids: group.activeDownloads.map(\.id))
-                    }
-                    groupToCancel = nil
-                }
-                Button("Keep", role: .cancel) {
-                    groupToCancel = nil
-                }
-            } message: { group in
-                Text("Are you sure you want to cancel all in-progress downloads for '\(group.seriesName)'?")
-            }
-            .alert(
-                "Cancel All Downloads?",
-                isPresented: $showCancelAllAlert
-            ) {
-                Button("Cancel All", role: .destructive) {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                        if isDisplayingSeries {
-                            downloadManager.cancelDownloads(ids: seriesActiveDownloads.map(\.id))
-                        } else {
-                            downloadManager.cancelDownloads(ids: activeDownloads.map(\.id))
-                        }
-                    }
-                }
-                Button("Keep", role: .cancel) {}
-            } message: {
-                if isDisplayingSeries, let name = activeSeriesName {
-                    Text("Are you sure you want to cancel all in-progress downloads for '\(name)'?")
-                } else {
-                    Text("Are you sure you want to cancel all in-progress downloads?")
-                }
+                activeAlert?.title ?? "",
+                isPresented: Binding(get: { activeAlert != nil }, set: { if !$0 { activeAlert = nil } }),
+                presenting: activeAlert
+            ) { alert in
+                alertButtons(for: alert)
+            } message: { alert in
+                alertMessage(for: alert)
             }
         }
         .presentationDetents(presentationDetents)
         .presentationDragIndicator(.visible)
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: presentationDetents)
+        .animation(Self.sheetAnimation, value: presentationDetents)
     }
 
-    // MARK: - Overview Content View
+    // MARK: - Content
 
     @ViewBuilder
-    private var overviewContentView: some View {
-        if !orderedMainViewItems.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(orderedMainViewItems) { row in
-                    Group {
-                        switch row {
-                        case .group(let group):
-                            showDownloadRow(group)
-                        case .item(let downloadItem):
-                            overviewDownloadRow(for: downloadItem)
+    private func contentList(items: [DownloadEntry]) -> some View {
+        ZStack(alignment: .top) {
+            if !items.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(items) { entry in
+                        Group {
+                            if !isDisplayingGroup && entry.isGroup {
+                                groupRow(entry)
+                            } else {
+                                leafRow(entry)
+                            }
                         }
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.96)),
+                            removal: .opacity.combined(with: .scale(scale: 0.9))
+                        ))
                     }
-                    .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.95)),
-                        removal: .opacity.combined(with: .scale(scale: 0.85))
-                    ))
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, shouldShowTopBar ? 12 : 24)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: orderedMainViewItems.map(\.id))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                listHeight = h
-            }
-        } else {
-            EmptyStateView(
-                icon: "arrow.down.circle",
-                title: "No Active Downloads",
-                message: "Media you download will appear here while downloading."
-            )
-            .padding(.top, shouldShowTopBar ? 40 : 28)
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                listHeight = h
+                .padding(.horizontal, 16)
+                .padding(.top, isDisplayingGroup || shouldShowTopBar ? 12 : 24)
+            } else {
+                EmptyStateView(
+                    icon: isDisplayingGroup ? "tv" : "arrow.down.circle",
+                    title: isDisplayingGroup ? "No Downloads" : "No Active Downloads",
+                    message: isDisplayingGroup
+                        ? "No downloaded items found for \(activeGroupName ?? "group")."
+                        : "Media you download will appear here while downloading."
+                )
+                .padding(.top, shouldShowTopBar ? 40 : 28)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-    }
-
-    // MARK: - Series Content View
-
-    @ViewBuilder
-    private var seriesContentView: some View {
-        if !displayedSeriesDownloads.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(displayedSeriesDownloads) { episode in
-                    seriesEpisodeRow(episode, isCompleted: episode.status == .completed)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.95)),
-                            removal: .opacity.combined(with: .scale(scale: 0.85))
-                        ))
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: displayedSeriesDownloads.map(\.id))
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: displayedSeriesDownloads.map(\.status))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                listHeight = h
-            }
-        } else {
-            EmptyStateView(
-                icon: "tv",
-                title: "No Downloads",
-                message: "No downloaded episodes found for \(activeSeriesName ?? "series")."
-            )
-            .padding(.top, 40)
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                listHeight = h
+        .animation(Self.sheetAnimation, value: items.isEmpty)
+        .animation(Self.sheetAnimation, value: items.map(\.id))
+        .animation(Self.sheetAnimation, value: items.map(\.status))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { newHeight in
+            if abs(newHeight - listHeight) >= 1 {
+                listHeight = newHeight
             }
         }
     }
@@ -508,8 +268,8 @@ struct DownloadsSheet: View {
             HStack(alignment: .center, spacing: 12) {
                 if canNavigateBack {
                     Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                            selectedGroup = nil
+                        withAnimation(Self.sheetAnimation) {
+                            selectedGroupID = nil
                         }
                     } label: {
                         Image(systemName: "chevron.left")
@@ -523,24 +283,26 @@ struct DownloadsSheet: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(resolvedTitle)
-                        .font(isDisplayingSeries ? .system(.title3, design: .rounded, weight: .bold) : .system(.title2, design: .rounded, weight: .bold))
+                    Text(isDisplayingGroup ? (activeGroupName ?? "Downloads") : "Downloads")
+                        .font(isDisplayingGroup ? .system(.title3, design: .rounded, weight: .bold) : .system(.title2, design: .rounded, weight: .bold))
                         .foregroundStyle(Color.mainOpp)
                         .lineLimit(1)
+                        .contentTransition(.opacity)
 
-                    if (isDisplayingSeries ? !allSeriesDownloads.isEmpty : !activeDownloads.isEmpty) {
-                        Text(resolvedSubtitleText)
+                    if isDisplayingGroup ? !groupLeaves.isEmpty : !activeLeaves.isEmpty {
+                        Text(subtitleText)
                             .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(Color.mainOpp.opacity(0.6))
+                            .contentTransition(.numericText())
+                            .animation(Self.progressAnimation, value: subtitleText)
                     }
                 }
 
                 Spacer()
 
                 if hasActiveItems {
-                    Button {
-                        showCancelAllAlert = true
-                    } label: {
+                    Button { activeAlert = .cancelAll } label: {
                         Image(systemName: "square.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Color.mainOpp)
@@ -553,16 +315,19 @@ struct DownloadsSheet: View {
             }
 
             if hasActiveItems {
-                ProgressView(value: resolvedProgress)
+                ProgressView(value: overallProgress)
                     .tint(Color.appAccent)
-                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    .animation(Self.progressAnimation, value: overallProgress)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .padding(.horizontal, 24)
         .padding(.top, 24)
         .padding(.bottom, 12)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-            topBarHeight = h
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { newHeight in
+            if abs(newHeight - topBarHeight) >= 1 {
+                topBarHeight = newHeight
+            }
         }
         .background(
             Rectangle()
@@ -571,69 +336,75 @@ struct DownloadsSheet: View {
                 .ignoresSafeArea(edges: .top)
         )
         .overlay(alignment: .bottom) {
-            Divider()
-                .opacity(isScrolledUnder ? 0.35 : 0)
+            Divider().opacity(isScrolledUnder ? 0.35 : 0)
         }
         .animation(.easeInOut(duration: 0.2), value: isScrolledUnder)
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: hasActiveItems)
+        .animation(Self.sheetAnimation, value: hasActiveItems)
+        .animation(Self.sheetAnimation, value: activeGroupID)
     }
 
-    // MARK: - Overview Group Row
+    // MARK: - Rows
 
-    private func showDownloadRow(_ group: ShowDownloadGroup) -> some View {
-        HStack(spacing: 12) {
+    private func groupRow(_ entry: DownloadEntry) -> some View {
+        let active = entry.activeLeaves
+        let leftCount = active.count
+        let groupProgress = downloadManager.progress(for: entry)
+        let groupPercent = Int(groupProgress * 100)
+        let status = entry.status
+        let isCollection = library[entry.id]?.type == .boxSet || library[entry.id]?.type == .playlist
+        let itemWord = isCollection ? (leftCount == 1 ? "item" : "items") : (leftCount == 1 ? "episode" : "episodes")
+
+        let subtitle: String = {
+            if status == .failed {
+                return "\(leftCount) \(itemWord) left (Failed)"
+            }
+            if active.count == 1, let single = active.first,
+               single.status == .downloading || single.status.isConverting,
+               let time = DownloadEntry.formattedRemainingTime(from: downloadManager.progress(for: single.id).eta) {
+                return "\(leftCount) left • \(time)"
+            }
+            return "\(leftCount) \(itemWord) left"
+        }()
+
+        return HStack(spacing: 12) {
             Button {
-                if allowsDrillDown {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                        selectedGroup = group
-                    }
+                withAnimation(Self.sheetAnimation) {
+                    selectedGroupID = entry.id
                 }
             } label: {
                 HStack(spacing: 12) {
-                    DownloadThumbnailView(
-                        group: group,
-                        client: serverViewModel.client,
-                                size: .regular
-                    )
+                    DownloadThumbnailView(entry: entry, client: serverViewModel.client, size: .regular)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(group.seriesName)
+                        Text(entry.displayTitle(using: library))
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(Color.mainOpp)
                             .lineLimit(1)
 
-                        ProgressView(value: group.overallProgress)
+                        ProgressView(value: groupProgress)
                             .tint(Color.accentColor)
+                            .animation(Self.progressAnimation, value: groupProgress)
 
                         HStack {
-                            let itemWord = group.groupInfo?.type == .collection ? (group.episodesLeft == 1 ? "item" : "items") : (group.episodesLeft == 1 ? "episode" : "episodes")
-                            let subtitle: String = {
-                                if group.isAllFailed {
-                                    return "\(group.episodesLeft) \(itemWord) left (Failed)"
-                                } else if let timeRemaining = group.formattedTimeRemaining {
-                                    return "\(group.episodesLeft) left • \(timeRemaining)"
-                                } else {
-                                    return "\(group.episodesLeft) \(itemWord) left"
-                                }
-                            }()
-
-                            let activeIcon: String? = group.activeStatusIcon
-
                             HStack(spacing: 4) {
-                                if let icon = activeIcon {
-                                    Image(systemName: icon)
-                                        .font(.system(size: 11, weight: .medium))
-                                }
+                                Image(systemName: status.icon)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .contentTransition(.symbolEffect(.replace))
                                 Text(subtitle)
+                                    .contentTransition(.opacity)
                             }
                             .font(.system(size: 12, design: .rounded))
                             .foregroundStyle(Color.mainOpp.opacity(0.6))
+                            .animation(Self.progressAnimation, value: subtitle)
 
                             Spacer()
 
-                            Text("\(Int(group.overallProgress * 100))%")
+                            Text("\(groupPercent)%")
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(Color.mainOpp.opacity(0.8))
+                                .contentTransition(.numericText())
+                                .animation(Self.progressAnimation, value: groupPercent)
                         }
                     }
                 }
@@ -642,9 +413,7 @@ struct DownloadsSheet: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 6) {
-                Button {
-                    groupToCancel = group
-                } label: {
+                Button { activeAlert = .cancelGroup(entry) } label: {
                     Image(systemName: "square.fill")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Color.mainOpp)
@@ -653,185 +422,103 @@ struct DownloadsSheet: View {
                 }
                 .buttonStyle(DownloadsSquareActionButtonStyle())
 
-                if allowsDrillDown {
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                            selectedGroup = group
-                        }
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.mainOpp.opacity(0.35))
-                            .frame(width: 16, height: 28)
-                            .contentShape(Rectangle())
+                Button {
+                    withAnimation(Self.sheetAnimation) {
+                        selectedGroupID = entry.id
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.mainOpp.opacity(0.35))
+                        .frame(width: 16, height: 28)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .animation(Self.sheetAnimation, value: status)
     }
 
-    // MARK: - Overview Standalone Download Row
+    private func leafRow(_ leaf: DownloadEntry) -> some View {
+        let itemProgress = downloadManager.progress(for: leaf.id)
+        let itemPercent = Int(itemProgress.fraction * 100)
+        let statusText = leaf.statusText(progress: itemProgress)
+        let isCompleted = leaf.status == .completed
+        let isFailed = leaf.status == .failed
 
-    private func overviewDownloadRow(for downloadItem: DownloadItem) -> some View {
-        HStack(spacing: 12) {
-            DownloadThumbnailView(
-                item: downloadItem,
-                client: serverViewModel.client,
-                size: .regular
-            )
+        return HStack(spacing: 12) {
+            DownloadThumbnailView(entry: leaf, client: serverViewModel.client, size: .regular)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(downloadItem.title)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.mainOpp)
-                        .lineLimit(1)
-
-                    if downloadItem.status == .failed {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.white, Color.red)
-                    }
-                }
-
-                if downloadItem.status == .failed {
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.red)
-                        Text(downloadItem.errorMessage ?? "Download or conversion failed")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(Color.red)
-                            .lineLimit(1)
-                    }
-                } else {
-                    ProgressView(value: downloadItem.progress)
-                        .tint(Color.accentColor)
-
-                    HStack {
-                        HStack(spacing: 4) {
-                            Image(systemName: downloadItem.statusIcon)
-                                .font(.system(size: 10, weight: .medium))
-                            Text(downloadItem.statusText)
-                        }
-                        .font(.system(size: 11, design: .rounded))
-                        .foregroundStyle(Color.mainOpp.opacity(0.6))
-
-                        Spacer()
-
-                        if downloadItem.status != .queued {
-                            Text(downloadItem.formattedPercentage)
-                                .font(.system(size: 11, weight: .medium, design: .rounded))
-                                .foregroundStyle(Color.mainOpp.opacity(0.8))
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 4) {
-                if downloadItem.status == .failed {
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.resumeDownload(id: downloadItem.id, client: serverViewModel.client)
-                        }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
-                }
-
-                Button {
-                    itemToCancel = downloadItem
-                } label: {
-                    Image(systemName: "square.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.mainOpp)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(DownloadsSquareActionButtonStyle())
-            }
-        }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    // MARK: - Series Episode Row
-
-    private func seriesEpisodeRow(_ downloadItem: DownloadItem, isCompleted: Bool) -> some View {
-        HStack(spacing: 12) {
-            DownloadThumbnailView(
-                item: downloadItem,
-                client: serverViewModel.client,
-                size: .regular
-            )
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(downloadItem.title)
+                    Text(leaf.displayTitle(using: library))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(Color.mainOpp)
                         .lineLimit(1)
 
-                    if downloadItem.status == .failed {
+                    if isFailed {
                         Image(systemName: "exclamationmark.circle.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.white, Color.red)
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                 }
 
                 if isCompleted {
-                    Text(downloadItem.formattedFileSize)
+                    Text(leaf.formattedFileSize(progress: itemProgress))
                         .font(.system(size: 12, design: .rounded))
                         .foregroundStyle(Color.mainOpp.opacity(0.6))
-                } else if downloadItem.status == .failed {
+                        .transition(.opacity)
+                } else if isFailed {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.red)
-                        Text(downloadItem.errorMessage ?? "Download or conversion failed")
+                        Text(leaf.errorMessage ?? "Download or conversion failed")
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundStyle(Color.red)
                             .lineLimit(1)
                     }
+                    .transition(.opacity)
                 } else {
-                    ProgressView(value: downloadItem.progress)
+                    ProgressView(value: itemProgress.fraction)
                         .tint(Color.accentColor)
+                        .animation(Self.progressAnimation, value: itemProgress.fraction)
 
                     HStack {
                         HStack(spacing: 4) {
-                            Image(systemName: downloadItem.statusIcon)
+                            Image(systemName: leaf.status.icon)
                                 .font(.system(size: 11, weight: .medium))
-                            Text(downloadItem.statusText)
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(statusText)
+                                .contentTransition(.opacity)
                         }
                         .font(.system(size: 12, design: .rounded))
                         .foregroundStyle(Color.mainOpp.opacity(0.6))
+                        .animation(Self.progressAnimation, value: statusText)
 
                         Spacer()
 
-                        if downloadItem.status != .queued {
-                            Text(downloadItem.formattedPercentage)
+                        if leaf.status != .queued {
+                            Text("\(itemPercent)%")
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(Color.mainOpp.opacity(0.8))
+                                .contentTransition(.numericText())
+                                .animation(Self.progressAnimation, value: itemPercent)
+                                .transition(.opacity)
                         }
                     }
+                    .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 4) {
                 if isCompleted {
-                    Button {
-                        itemToDelete = downloadItem
-                    } label: {
+                    Button { activeAlert = .deleteLeaf(leaf) } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.red)
@@ -839,34 +526,25 @@ struct DownloadsSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(DownloadsSquareActionButtonStyle())
-                } else if downloadItem.status == .failed {
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            downloadManager.resumeDownload(id: downloadItem.id, client: serverViewModel.client)
-                        }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
-
-                    Button {
-                        itemToCancel = downloadItem
-                    } label: {
-                        Image(systemName: "square.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 } else {
-                    Button {
-                        itemToCancel = downloadItem
-                    } label: {
+                    if isFailed {
+                        Button {
+                            withAnimation(Self.sheetAnimation) {
+                                downloadManager.resumeDownload(id: leaf.id, client: serverViewModel.client)
+                            }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Color.mainOpp)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(DownloadsSquareActionButtonStyle())
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    }
+
+                    Button { activeAlert = .cancelLeaf(leaf) } label: {
                         Image(systemName: "square.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Color.mainOpp)
@@ -874,15 +552,92 @@ struct DownloadsSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(DownloadsSquareActionButtonStyle())
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 }
             }
         }
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .animation(Self.sheetAnimation, value: leaf.status)
+    }
+
+    // MARK: - Alerts
+
+    @ViewBuilder
+    private func alertButtons(for alert: SheetAlert) -> some View {
+        switch alert {
+        case .cancelLeaf(let entry):
+            if entry.status == .failed {
+                Button("Remove", role: .destructive) {
+                    withAnimation(Self.sheetAnimation) {
+                        downloadManager.cancelDownload(id: entry.id)
+                    }
+                }
+                Button("Retry") {
+                    withAnimation(Self.sheetAnimation) {
+                        downloadManager.resumeDownload(id: entry.id, client: serverViewModel.client)
+                    }
+                }
+                Button("Acknowledge", role: .cancel) {
+                    withAnimation(Self.sheetAnimation) {
+                        downloadManager.cancelDownload(id: entry.id)
+                    }
+                }
+            } else {
+                Button("Cancel Download", role: .destructive) {
+                    withAnimation(Self.sheetAnimation) {
+                        downloadManager.cancelDownload(id: entry.id)
+                    }
+                }
+                Button("Keep", role: .cancel) {}
+            }
+        case .deleteLeaf(let entry):
+            Button("Delete", role: .destructive) {
+                withAnimation(Self.sheetAnimation) {
+                    downloadManager.deleteDownload(id: entry.id)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        case .cancelGroup(let entry):
+            Button("Cancel All", role: .destructive) {
+                withAnimation(Self.sheetAnimation) {
+                    downloadManager.cancelDownloads(ids: entry.activeLeaves.map(\.id))
+                }
+            }
+            Button("Keep", role: .cancel) {}
+        case .cancelAll:
+            Button("Cancel All", role: .destructive) {
+                withAnimation(Self.sheetAnimation) {
+                    let ids = (isDisplayingGroup ? groupActiveLeaves : activeLeaves).map(\.id)
+                    downloadManager.cancelDownloads(ids: ids)
+                }
+            }
+            Button("Keep", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private func alertMessage(for alert: SheetAlert) -> some View {
+        switch alert {
+        case .cancelLeaf(let entry):
+            if entry.status == .failed {
+                Text(entry.errorMessage ?? "An error occurred during download or transcoding.")
+            } else {
+                Text("Are you sure you want to cancel the download for '\(entry.displayTitle(using: library))'?")
+            }
+        case .deleteLeaf(let entry):
+            Text("Are you sure you want to delete '\(entry.displayTitle(using: library))' from your device?")
+        case .cancelGroup(let entry):
+            Text("Are you sure you want to cancel all in-progress downloads for '\(entry.displayTitle(using: library))'?")
+        case .cancelAll:
+            if isDisplayingGroup, let name = activeGroupName {
+                Text("Are you sure you want to cancel all in-progress downloads for '\(name)'?")
+            } else {
+                Text("Are you sure you want to cancel all in-progress downloads?")
+            }
+        }
     }
 }
-
-// MARK: - Square Action Button Style
 
 private struct DownloadsSquareActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -892,8 +647,3 @@ private struct DownloadsSquareActionButtonStyle: ButtonStyle {
             .animation(.spring(response: 0.2, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
-
-// MARK: - Compatibility Typealiases
-
-typealias MinimalActiveDownloadsSheet = DownloadsSheet
-typealias ShowDownloadsSheet = DownloadsSheet

@@ -8,100 +8,213 @@
 import Foundation
 import JellyfinAPI
 
-// MARK: - Query State
+// MARK: - Queue & Progress Queries
 
 extension DownloadManager {
-    public var downloadList: [DownloadItem] {
-        Array(downloads.values).sorted { $0.dateAdded > $1.dateAdded }
+    public var allLeaves: [DownloadEntry] {
+        queue.flatMap(\.leaves)
     }
 
-    public var activeDownloads: [DownloadItem] {
-        Array(downloads.values)
-            .filter { $0.status == .downloading || $0.status == .converting || $0.status == .finalizing || $0.status == .queued || $0.status == .failed }
-            .sorted { a, b in
-                let aActive = a.status == .downloading || a.status == .converting || a.status == .finalizing
-                let bActive = b.status == .downloading || b.status == .converting || b.status == .finalizing
-                if aActive && !bActive { return true }
-                if bActive && !aActive { return false }
-                // Preserve episode order for the same series
-                if let sameSeriesOrder = DownloadItem.isOrderedSameSeriesEpisode(a, b) {
-                    return sameSeriesOrder
-                }
-                return a.dateAdded < b.dateAdded
-            }
+    public var activeEntries: [DownloadEntry] {
+        queue.filter(\.hasActiveOrFailed)
     }
 
-    public var completedDownloads: [DownloadItem] {
-        // Backed by a snapshot that is only rebuilt when the index changes shape, so view bodies
-        // can read it freely without touching the file system or being invalidated by progress
-        // updates for an in-flight download.
-        completedSnapshot
+    public var activeLeaves: [DownloadEntry] {
+        queue.flatMap(\.activeLeaves)
+    }
+
+    public var completedLeaves: [DownloadEntry] {
+        allLeaves
+            .filter { $0.status == .completed && storage.fileExists(for: $0.fileName) }
+            .sorted { ($0.dateCompleted ?? $0.dateAdded) > ($1.dateCompleted ?? $1.dateAdded) }
     }
 
     public var hasActiveDownloads: Bool {
-        !activeDownloads.isEmpty
+        !activeLeaves.isEmpty
     }
 
     public var hasCompletedDownloads: Bool {
-        !completedDownloads.isEmpty
+        !completedItemIDs.isEmpty
     }
 
-    public var currentPresentation: DownloadSummaryPresentation {
-        DownloadGrouping.currentPresentation(active: activeDownloads, completed: completedDownloads, client: client)
+    public func progress(for id: String) -> TransferProgress {
+        if let active = progress[id] { return active }
+        if let leaf = leafEntry(for: id)?.entry, leaf.status == .completed {
+            return TransferProgress(fraction: 1.0, bytesWritten: leaf.totalBytes, totalBytes: leaf.totalBytes)
+        }
+        return TransferProgress()
+    }
+
+    public func progress(for entry: DownloadEntry) -> Double {
+        let leaves = entry.leaves
+        guard !leaves.isEmpty else { return 0 }
+        return leaves.reduce(0.0) { $0 + progress(for: $1.id).fraction } / Double(leaves.count)
+    }
+
+    public var currentPresentation: (state: DownloadActivityAttributes.ContentState, posterURL: URL?) {
+        let active = activeLeaves
+        guard !active.isEmpty else {
+            return (
+                DownloadActivityAttributes.ContentState(
+                    stateKind: .multiple,
+                    title: "Downloads Complete",
+                    subtitleLeftText: "100%",
+                    subtitle: "All items ready offline",
+                    detailText: "100%",
+                    progress: 1.0,
+                    itemsRemaining: 0,
+                    totalItems: completedItemIDs.count,
+                    status: .completed,
+                    isSingleElement: false
+                ),
+                nil
+            )
+        }
+
+        let entries = activeEntries
+        let library = LibraryViewModel.shared
+
+        if entries.count == 1, let single = entries.first {
+            if single.isGroup {
+                let frac = progress(for: single)
+                let percent = Int(frac * 100)
+                let left = single.activeLeaves.count
+                let leftText = left == 1 ? "1 item left" : "\(left) items left"
+                let rightText = "\(percent)%"
+                let status = single.status
+                return (
+                    DownloadActivityAttributes.ContentState(
+                        stateKind: .group,
+                        title: single.displayTitle(using: library),
+                        subtitleLeftText: leftText,
+                        subtitleLeftIcon: status.icon,
+                        subtitleRightText: rightText,
+                        subtitle: leftText,
+                        detailText: "\(leftText) • \(rightText)",
+                        progress: frac,
+                        itemsRemaining: left,
+                        totalItems: single.leaves.count,
+                        status: status,
+                        isSingleElement: true,
+                        isEpisode: false
+                    ),
+                    single.artworkURL(client: client, library: library)
+                )
+            } else {
+                let isEp = single.isEpisode(using: library)
+                let itemProgress = progress(for: single.id)
+                let leftText = single.statusText(progress: itemProgress)
+                let rightText = "\(Int(itemProgress.fraction * 100))%"
+                return (
+                    DownloadActivityAttributes.ContentState(
+                        stateKind: isEp ? .episode : .movie,
+                        title: single.displayTitle(using: library),
+                        subtitleLeftText: leftText,
+                        subtitleLeftIcon: single.status.icon,
+                        subtitleRightText: rightText,
+                        subtitle: leftText,
+                        detailText: "\(leftText) • \(rightText)",
+                        progress: itemProgress.fraction,
+                        itemsRemaining: 1,
+                        totalItems: 1,
+                        status: single.status,
+                        isSingleElement: true,
+                        isEpisode: isEp
+                    ),
+                    single.artworkURL(client: client, library: library)
+                )
+            }
+        }
+
+        let avg = active.reduce(0.0) { $0 + progress(for: $1.id).fraction } / Double(active.count)
+        let percentText = "\(Int(avg * 100))%"
+        let title = "\(active.count) items"
+        return (
+            DownloadActivityAttributes.ContentState(
+                stateKind: .multiple,
+                title: title,
+                subtitleLeftText: percentText,
+                subtitle: title,
+                detailText: percentText,
+                progress: avg,
+                itemsRemaining: active.count,
+                totalItems: allLeaves.count,
+                status: DownloadStatus(active.map(\.status)),
+                isSingleElement: false,
+                isEpisode: false
+            ),
+            nil
+        )
     }
 }
 
-// MARK: - Categorized Completed Media
+// MARK: - Categorized Completed Media (via LibraryViewModel)
 
 extension DownloadManager {
+    private var completedLibraryItems: [BaseItemDto] {
+        completedLeaves.compactMap { LibraryViewModel.shared[$0.id] }
+    }
+
     public var downloadedMovies: [BaseItemDto] {
-        completedDownloads
-            .map(\.item)
-            .filter { $0.type == .movie || ($0.type != .series && $0.type != .episode && $0.type != .boxSet && $0.type != .playlist && $0.seriesName == nil) }
+        completedLibraryItems.filter {
+            $0.type == .movie || ($0.type != .series && $0.type != .episode && $0.type != .boxSet && $0.type != .playlist && $0.seriesName == nil)
+        }
     }
 
     public var downloadedShows: [BaseItemDto] {
         var shows: [BaseItemDto] = []
         var seenIDs = Set<String>()
 
-        for download in completedDownloads where download.item.type == .series {
-            if let id = download.item.id, seenIDs.insert(id).inserted {
-                shows.append(download.item)
+        for item in completedLibraryItems where item.type == .series {
+            if let id = item.id, seenIDs.insert(id).inserted {
+                shows.append(item)
             }
         }
-
-        for download in completedDownloads where download.item.type == .episode || download.item.seriesName != nil {
-            let episode = download.item
-            let seriesID = episode.seriesID ?? episode.parentBackdropItemID
-            let seriesName = episode.seriesName
-            if let seriesID, seenIDs.insert(seriesID).inserted {
-                shows.append(BaseItemDto(
-                    id: seriesID,
-                    name: seriesName,
-                    type: .series
-                ))
-            }
+        for episode in completedLibraryItems where episode.type == .episode || episode.seriesName != nil {
+            guard let seriesID = episode.seriesID ?? episode.parentBackdropItemID,
+                  seenIDs.insert(seriesID).inserted else { continue }
+            let series = LibraryViewModel.shared[seriesID] ?? BaseItemDto(
+                id: seriesID,
+                name: episode.seriesName,
+                type: .series
+            )
+            shows.append(series)
         }
-
         return shows
     }
 
     public var downloadedEpisodes: [BaseItemDto] {
-        completedDownloads
-            .map(\.item)
-            .filter { $0.type == .episode || $0.seriesName != nil }
+        completedLibraryItems.filter { $0.type == .episode || $0.seriesName != nil }
     }
 
     public var downloadedCollections: [BaseItemDto] {
-        completedDownloads
-            .map(\.item)
-            .filter { $0.type == .boxSet }
+        downloadedGroupItems(ofKind: .boxSet)
     }
 
     public var downloadedPlaylists: [BaseItemDto] {
-        completedDownloads
-            .map(\.item)
-            .filter { $0.type == .playlist }
+        downloadedGroupItems(ofKind: .playlist)
+    }
+
+    private func downloadedGroupItems(ofKind kind: BaseItemKind) -> [BaseItemDto] {
+        var items: [BaseItemDto] = []
+        var seenIDs = Set<String>()
+
+        for entry in queue where entry.isGroup {
+            let hasCompletedChild = entry.leaves.contains { completedItemIDs.contains($0.id) }
+            guard hasCompletedChild,
+                  let item = LibraryViewModel.shared[entry.id],
+                  item.type == kind,
+                  seenIDs.insert(entry.id).inserted else { continue }
+            items.append(item)
+        }
+
+        for item in completedLibraryItems where item.type == kind {
+            if let id = item.id, seenIDs.insert(id).inserted {
+                items.append(item)
+            }
+        }
+
+        return items
     }
 }
 
@@ -116,35 +229,24 @@ extension DownloadManager {
         downloadingItemIDs.contains(id)
     }
 
-    public func downloadItem(for id: String) -> DownloadItem? {
-        downloads[id]
-    }
-
-    public func progress(for id: String) -> Double? {
-        guard let item = downloads[id] else { return nil }
-        return item.progress
+    public func isGroupDownloading(groupID: String) -> Bool {
+        activeGroupIDs.contains(groupID)
     }
 
     public func localFileURL(for id: String) -> URL? {
-        guard let record = downloads[id] else { return nil }
-        return storage.localFileURL(for: record.fileName)
+        guard let leaf = leafEntry(for: id)?.entry else { return nil }
+        return storage.localFileURL(for: leaf.fileName)
     }
 
     public func playableLocalFileURL(for id: String) -> URL? {
         #if DEBUG
         if DebugSettings.shared.forceStreamFallback { return nil }
         #endif
-        // Only a finished download in a container AVPlayer opens natively is worth attempting
-        // offline; anything else would just fail and fall back to streaming.
-        guard let record = downloads[id],
-              record.status == .completed,
+        guard let leaf = leafEntry(for: id)?.entry,
+              leaf.status == .completed,
               let url = localFileURL(for: id),
               ApplePlayableContainer.canPlay(url: url) else { return nil }
         return url
-    }
-
-    public func isGroupDownloading(groupID: String) -> Bool {
-        activeGroupIDs.contains(groupID)
     }
 
     public func isContainerDownloaded(item: BaseItemDto, childIDs: [String]? = nil) -> Bool {
@@ -152,14 +254,16 @@ extension DownloadManager {
 
         if let childIDs {
             guard !childIDs.isEmpty else { return false }
-            return Set(childIDs).allSatisfy { isDownloaded(id: $0) }
+            return childIDs.allSatisfy(isDownloaded(id:))
         }
 
+        let library = LibraryViewModel.shared
         if item.type == .series {
-            let total = item.recursiveItemCount ?? LibraryViewModel.shared[itemID]?.recursiveItemCount
+            let total = item.recursiveItemCount ?? library[itemID]?.recursiveItemCount
             if let total, total > 0 {
-                let count = completedDownloads.filter {
-                    $0.item.seriesID == itemID || $0.item.parentBackdropItemID == itemID || $0.group?.id == itemID
+                let count = completedLeaves.filter { leaf in
+                    let ep = library[leaf.id]
+                    return ep?.seriesID == itemID || ep?.parentBackdropItemID == itemID
                 }.count
                 return count >= total
             }
@@ -167,11 +271,11 @@ extension DownloadManager {
         }
 
         if item.type == .boxSet || item.type == .playlist {
-            let groupCompleted = completedDownloads.filter { $0.group?.id == itemID }
-            if let total = item.childCount ?? LibraryViewModel.shared[itemID]?.childCount, total > 0 {
-                return groupCompleted.count >= total
+            let groupCompletedCount = queue.first(where: { $0.id == itemID })?.completedLeaves.count ?? 0
+            if let total = item.childCount ?? library[itemID]?.childCount, total > 0 {
+                return groupCompletedCount >= total
             }
-            return !groupCompleted.isEmpty
+            return groupCompletedCount > 0
         }
 
         return false
@@ -185,52 +289,13 @@ extension DownloadManager {
         guard item.canDownloadInLibrary, let itemID = item.id else { return nil }
 
         if item.type == .series || item.type == .boxSet || item.type == .playlist {
-            if isContainerDownloaded(item: item, childIDs: childIDs) {
-                return .remove
-            }
-            if isGroupDownloading(groupID: itemID) {
-                return .cancel
-            }
+            if isContainerDownloaded(item: item, childIDs: childIDs) { return .remove }
+            if isGroupDownloading(groupID: itemID) { return .cancel }
             return isOnline ? .download : nil
         }
 
-        if isDownloaded(id: itemID) {
-            return .remove
-        }
-        if isDownloading(id: itemID) {
-            return .cancel
-        }
+        if isDownloaded(id: itemID) { return .remove }
+        if isDownloading(id: itemID) { return .cancel }
         return isOnline ? .download : nil
-    }
-}
-
-// MARK: - Playback Progress & Metadata Sync
-
-extension DownloadManager {
-    public func updateProgress(for itemID: String, positionTicks: Int, totalTicks: Int?) {
-        guard var downloadItem = downloads[itemID] else { return }
-        downloadItem.item.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
-        downloads[itemID] = downloadItem
-        markCompletedSnapshotMetadataDirty()
-        saveIndex()
-    }
-
-    /// Applies server-reported user data to downloaded items so their progress and favorite state
-    /// always match the server.
-    public func applyUserData(_ dtos: [UserItemDataDto]) {
-        var changed = false
-
-        for dto in dtos {
-            let itemID = dto.itemID ?? dto.key
-            guard var downloadItem = downloads[itemID] else { continue }
-            downloadItem.item.userData = dto
-            downloads[itemID] = downloadItem
-            changed = true
-        }
-
-        if changed {
-            markCompletedSnapshotMetadataDirty()
-            saveIndex()
-        }
     }
 }

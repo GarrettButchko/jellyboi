@@ -21,7 +21,6 @@ public final class DebugSettings {
     public var hideCarousel = false
     public var hideCarouselIndicator = false
     public var disableCarouselTimerAnimation = false
-    public var hideCollections = false
     public var hideContinueWatching = false
     public var hideContinueShows = false
     public var hideTopRated = false
@@ -73,7 +72,6 @@ public final class DebugSettings {
         if hideCarousel { count += 1 }
         if hideCarouselIndicator { count += 1 }
         if disableCarouselTimerAnimation { count += 1 }
-        if hideCollections { count += 1 }
         if hideContinueWatching { count += 1 }
         if hideContinueShows { count += 1 }
         if hideTopRated { count += 1 }
@@ -123,7 +121,6 @@ public final class DebugSettings {
         hideCarousel = false
         hideCarouselIndicator = false
         disableCarouselTimerAnimation = false
-        hideCollections = false
         hideContinueWatching = false
         hideContinueShows = false
         hideTopRated = false
@@ -200,8 +197,6 @@ public struct DebugSettingsView: View {
                     .disabled(debugSettings.hideAllHomeRows || debugSettings.hideCarousel)
                 Toggle("Disable Carousel Timer Animation", isOn: $debugSettings.disableCarouselTimerAnimation)
                     .disabled(debugSettings.hideAllHomeRows || debugSettings.hideCarousel || debugSettings.hideCarouselIndicator)
-                Toggle("Hide Collections", isOn: $debugSettings.hideCollections)
-                    .disabled(debugSettings.hideAllHomeRows)
                 Toggle("Hide Continue Watching", isOn: $debugSettings.hideContinueWatching)
                     .disabled(debugSettings.hideAllHomeRows)
                 Toggle("Hide Continue Watching Shows", isOn: $debugSettings.hideContinueShows)

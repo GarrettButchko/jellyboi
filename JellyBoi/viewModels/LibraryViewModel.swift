@@ -50,6 +50,10 @@ class LibraryViewModel {
         }
         set {
             itemsByID[itemID] = newValue
+            if offlineCache[itemID] != nil, let newValue {
+                offlineCache[itemID] = newValue
+                saveOfflineCache()
+            }
         }
     }
 
@@ -168,8 +172,24 @@ class LibraryViewModel {
     private var userDataTask: Task<Void, Never>?
     @ObservationIgnored
     private var progressUpdateTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var offlineCache: [String: BaseItemDto] = [:]
+    @ObservationIgnored
+    private var isSavingOfflineCache = false
+    @ObservationIgnored
+    private var offlineCacheSavePending = false
+
+    private static var offlineCacheURL: URL {
+        DownloadStorage.downloadsDirectoryURL.appendingPathComponent(".offline_library.json")
+    }
 
     init() {
+        if let data = try? Data(contentsOf: Self.offlineCacheURL),
+           let cached = try? JSONDecoder().decode([String: BaseItemDto].self, from: data) {
+            self.offlineCache = cached
+            self.itemsByID = cached
+        }
+
         userDataTask = Task { @MainActor [weak self] in
             for await notification in NotificationCenter.default.notifications(named: .mediaUserDataChanged) {
                 guard let self else { break }
@@ -274,7 +294,12 @@ class LibraryViewModel {
             return (!item.hasProgress && !item.isWatched) || item.isWatched
         }
 
+        var offlineCacheChanged = false
         for id in changedIDs {
+            if offlineCache[id] != nil, let updated = self[id] {
+                offlineCache[id] = updated
+                offlineCacheChanged = true
+            }
             guard let item = self[id],
                   item.type == .episode,
                   item.isInProgress,
@@ -285,12 +310,19 @@ class LibraryViewModel {
             }
             resumeShowIDs.insert(id, at: 0)
         }
+        if offlineCacheChanged {
+            saveOfflineCache()
+        }
     }
 
     func updateProgress(for itemID: String, positionTicks: Int, totalTicks: Int?) {
         guard var item = self[itemID] else { return }
         item.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
         self[itemID] = item
+        if offlineCache[itemID] != nil {
+            offlineCache[itemID] = item
+            saveOfflineCache()
+        }
 
         guard item.type == .episode else { return }
         let seriesID = item.seriesID
@@ -439,6 +471,19 @@ class LibraryViewModel {
         let filteredResumeIDs = snapshot.nextUpIDs.filter { id in
             guard let item = newItemsByID[id] else { return true }
             return !item.isUnplayedFirstEpisode
+        }
+
+        var offlineCacheUpdated = false
+        for (id, cached) in offlineCache {
+            if let fresh = newItemsByID[id] {
+                offlineCache[id] = fresh
+                offlineCacheUpdated = true
+            } else {
+                newItemsByID[id] = cached
+            }
+        }
+        if offlineCacheUpdated {
+            saveOfflineCache()
         }
 
         itemsByID             = newItemsByID
@@ -617,6 +662,63 @@ class LibraryViewModel {
         }
         if !posterURLs.isEmpty {
             SDWebImagePrefetcher.shared.prefetchURLs(posterURLs)
+        }
+    }
+
+    // MARK: - Offline Download Metadata Cache
+
+    func cacheOfflineItems(_ items: [BaseItemDto]) {
+        var changed = false
+        for item in items {
+            guard let id = item.id, !id.isEmpty else { continue }
+            if itemsByID[id] == nil || (item.mediaSources != nil && itemsByID[id]?.mediaSources == nil) {
+                itemsByID[id] = item
+            }
+            offlineCache[id] = itemsByID[id] ?? item
+            changed = true
+
+            if let seriesID = item.seriesID, let series = itemsByID[seriesID], offlineCache[seriesID] == nil {
+                offlineCache[seriesID] = series
+            }
+        }
+        if changed {
+            saveOfflineCache()
+        }
+    }
+
+    func pruneOfflineCache(keepingIDs: Set<String>) {
+        var keep = keepingIDs
+        for id in keepingIDs {
+            if let item = offlineCache[id] ?? itemsByID[id] {
+                if let seriesID = item.seriesID { keep.insert(seriesID) }
+                if let parentID = item.parentBackdropItemID { keep.insert(parentID) }
+            }
+        }
+        let filtered = offlineCache.filter { keep.contains($0.key) }
+        guard filtered.count != offlineCache.count else { return }
+        offlineCache = filtered
+        saveOfflineCache()
+    }
+
+    private func saveOfflineCache() {
+        guard !isSavingOfflineCache else {
+            offlineCacheSavePending = true
+            return
+        }
+        isSavingOfflineCache = true
+        let snapshot = offlineCache
+        let url = Self.offlineCacheURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
+            await MainActor.run {
+                self.isSavingOfflineCache = false
+                if self.offlineCacheSavePending {
+                    self.offlineCacheSavePending = false
+                    self.saveOfflineCache()
+                }
+            }
         }
     }
 }

@@ -7,62 +7,14 @@
 
 import SwiftUI
 import BaseColors
-import JellyfinAPI
 import MarqueeText
-import SDWebImageSwiftUI
 
 struct ActiveDownloadFloatingBar: View {
-    let presentation: DownloadSummaryPresentation
-    let activeDownloads: [DownloadItem]
+    let state: DownloadActivityAttributes.ContentState
+    let posterURL: URL?
     let onTap: () -> Void
 
-    @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(AppPreferences.self) private var preferences: AppPreferences?
-
-    private var singleDownloadItem: DownloadItem? {
-        activeDownloads.count == 1 ? activeDownloads.first : nil
-    }
-
-    private var commonGroupInfo: ShowDownloadGroup? {
-        guard !activeDownloads.isEmpty else { return nil }
-        var commonGroup: DownloadGroupInfo? = nil
-
-        for item in activeDownloads {
-            guard let group = item.group else { return nil }
-            if let existing = commonGroup {
-                if existing.id != group.id {
-                    return nil
-                }
-            } else {
-                commonGroup = group
-            }
-        }
-
-        guard let commonGroup else { return nil }
-        return ShowDownloadGroup(
-            id: commonGroup.id,
-            seriesName: commonGroup.title,
-            groupInfo: commonGroup,
-            activeDownloads: activeDownloads,
-            completedDownloads: []
-        )
-    }
-
-    private var barTitle: String {
-        presentation.title
-    }
-
-    private var overallProgress: Double {
-        presentation.progress
-    }
-
-    private var ringIcon: String {
-        presentation.status.icon
-    }
-
-    private var percent: Int {
-        Int(overallProgress * 100)
-    }
 
     var body: some View {
         Button(action: onTap) {
@@ -71,7 +23,7 @@ struct ActiveDownloadFloatingBar: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     MarqueeText(
-                        text: barTitle,
+                        text: state.title,
                         font: UIFont.systemFont(ofSize: 12.5, weight: .semibold),
                         leftFade: 6,
                         rightFade: 10,
@@ -80,7 +32,7 @@ struct ActiveDownloadFloatingBar: View {
                     )
                     .makeCompact()
                     .foregroundStyle(Color.mainOpp)
-                    .id(barTitle)
+                    .id(state.title)
                     .transition(.opacity)
 
                     subtitleContentView
@@ -96,80 +48,24 @@ struct ActiveDownloadFloatingBar: View {
             .frame(height: 42)
             .glassEffect(.regular.interactive(), in: Capsule())
             .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 3)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: activeDownloads.count > 1)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: activeDownloads.count)
-            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: singleDownloadItem?.id)
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: state.itemsRemaining > 1)
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: state.itemsRemaining)
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: state.title)
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private var leadingIndicatorView: some View {
-        switch presentation.stateKind {
-        case .group:
-            if let group = commonGroupInfo {
-                DownloadThumbnailView(
-                    group: group,
-                    client: serverViewModel.client,
-                    size: .compact
-                )
-                .id("thumb-group-\(group.id)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else if let posterURL = presentation.posterURL {
-                DownloadThumbnailView(
-                    imageURL: posterURL,
-                    isEpisode: false,
-                    size: .compact
-                )
-                .id("thumb-poster-\(posterURL.absoluteString)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else {
-                progressRingView
-            }
-
-        case .episode:
-            if let singleItem = singleDownloadItem {
-                DownloadThumbnailView(
-                    item: singleItem,
-                    client: serverViewModel.client,
-                    size: .compact
-                )
-                .id("thumb-single-\(singleItem.id)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else if let posterURL = presentation.posterURL {
-                DownloadThumbnailView(
-                    imageURL: posterURL,
-                    isEpisode: true,
-                    size: .compact
-                )
-                .id("thumb-poster-\(posterURL.absoluteString)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else {
-                progressRingView
-            }
-
-        case .movie:
-            if let singleItem = singleDownloadItem {
-                DownloadThumbnailView(
-                    item: singleItem,
-                    client: serverViewModel.client,
-                    size: .compact
-                )
-                .id("thumb-single-\(singleItem.id)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else if let posterURL = presentation.posterURL {
-                DownloadThumbnailView(
-                    imageURL: posterURL,
-                    isEpisode: false,
-                    size: .compact
-                )
-                .id("thumb-poster-\(posterURL.absoluteString)")
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-            } else {
-                progressRingView
-            }
-
-        case .multiple:
+        if state.stateKind != .multiple, let posterURL {
+            DownloadThumbnailView(
+                imageURL: posterURL,
+                isEpisode: state.isEpisode,
+                size: .compact
+            )
+            .id("thumb-\(posterURL.absoluteString)")
+            .transition(.opacity.combined(with: .scale(scale: 0.85)))
+        } else {
             progressRingView
         }
     }
@@ -180,12 +76,12 @@ struct ActiveDownloadFloatingBar: View {
             Circle()
                 .stroke(Color.mainOpp.opacity(0.12), lineWidth: 2.2)
             Circle()
-                .trim(from: 0, to: max(0.06, CGFloat(overallProgress)))
+                .trim(from: 0, to: max(0.06, CGFloat(state.progress)))
                 .stroke(accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.smooth(duration: 0.3), value: overallProgress)
+                .animation(.smooth(duration: 0.3), value: state.progress)
 
-            Image(systemName: ringIcon)
+            Image(systemName: state.status.icon)
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(accent)
                 .contentTransition(.symbolEffect(.replace))
@@ -197,27 +93,28 @@ struct ActiveDownloadFloatingBar: View {
 
     @ViewBuilder
     private var subtitleContentView: some View {
+        let leftText = state.subtitleLeftText ?? ""
         HStack(spacing: 4) {
             HStack(spacing: 4) {
-                if let icon = presentation.subtitleLeftIcon {
+                if let icon = state.subtitleLeftIcon {
                     Image(systemName: icon)
                         .font(.system(size: 9.5, weight: .medium))
                 }
-                Text(presentation.subtitleLeftText)
+                Text(leftText)
             }
             .font(.system(size: 10.5, design: .rounded))
-            .foregroundStyle(presentation.status == .failed ? Color.red : Color.mainOpp.opacity(0.6))
+            .foregroundStyle(state.status == .failed ? Color.red : Color.mainOpp.opacity(0.6))
             .lineLimit(1)
 
             Spacer(minLength: 4)
 
-            if let right = presentation.subtitleRightText {
+            if let right = state.subtitleRightText {
                 Text(right)
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Color.mainOpp.opacity(0.8))
             }
         }
-        .id("sub-\(presentation.stateKind.rawValue)-\(presentation.subtitleLeftText)-\(presentation.subtitleRightText ?? "")")
+        .id("sub-\(state.stateKind.rawValue)-\(leftText)-\(state.subtitleRightText ?? "")")
         .transition(.opacity)
     }
 }

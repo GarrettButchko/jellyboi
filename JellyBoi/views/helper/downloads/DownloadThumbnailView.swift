@@ -11,14 +11,11 @@ import JellyfinAPI
 import SDWebImageSwiftUI
 
 enum DownloadThumbnailSize: Equatable {
-    case compact // Floating bar: 44x28 (episode) or 20x28 (poster)
-    case regular // Sheet / list: 86x54 (episode) or 38x54 (poster)
+    case compact
+    case regular
 
     var height: CGFloat {
-        switch self {
-        case .compact: return 28
-        case .regular: return 54
-        }
+        self == .compact ? 28 : 54
     }
 
     func width(isEpisode: Bool) -> CGFloat {
@@ -29,17 +26,11 @@ enum DownloadThumbnailSize: Equatable {
     }
 
     var cornerRadius: CGFloat {
-        switch self {
-        case .compact: return 6
-        case .regular: return 14
-        }
+        self == .compact ? 6 : 14
     }
 
     var logoSize: CGFloat {
-        switch self {
-        case .compact: return 14
-        case .regular: return 26
-        }
+        self == .compact ? 14 : 26
     }
 }
 
@@ -59,28 +50,13 @@ struct DownloadThumbnailView: View, Equatable {
     }
 
     init(
-        item: DownloadItem,
+        entry: DownloadEntry,
         client: JellyfinClient?,
         size: DownloadThumbnailSize = .regular
     ) {
-        let isEp = item.item.type == .episode
-        let url = item.artworkURL(client: client)
         self.init(
-            imageURL: url,
-            isEpisode: isEp,
-            size: size
-        )
-    }
-
-    init(
-        group: ShowDownloadGroup,
-        client: JellyfinClient?,
-        size: DownloadThumbnailSize = .regular
-    ) {
-        let url = group.posterURL(client: client)
-        self.init(
-            imageURL: url,
-            isEpisode: false,
+            imageURL: entry.artworkURL(client: client),
+            isEpisode: entry.isEpisode(),
             size: size
         )
     }

@@ -13,17 +13,20 @@ struct MediaGrid: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     let itemIDs: [String]
+    var fallbackItemsByID: [String: BaseItemDto] = [:]
     var title: String? = nil
     var namespace: Namespace.ID? = nil
     var onSelect: ((String) -> Void)? = nil
 
     init(
         itemIDs: [String],
+        fallbackItemsByID: [String: BaseItemDto] = [:],
         title: String? = nil,
         namespace: Namespace.ID? = nil,
         onSelect: ((String) -> Void)? = nil
     ) {
         self.itemIDs = itemIDs
+        self.fallbackItemsByID = fallbackItemsByID
         self.title = title
         self.namespace = namespace
         self.onSelect = onSelect
@@ -44,16 +47,30 @@ struct MediaGrid: View {
 
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
-                    MediaCard(
-                        itemID: itemID,
-                        namespace: namespace,
-                        onSelect: {
-                            onSelect?(itemID)
-                        },
-                        imageAspectRatio: MediaAspectRatio.poster,
-                        preferSeriesPosterForEpisodes: true
-                    )
-                    .equatable()
+                    if let fallbackItem = fallbackItemsByID[itemID],
+                       LibraryViewModel.shared.item(for: itemID) == nil {
+                        MediaCard(
+                            item: fallbackItem,
+                            namespace: namespace,
+                            onSelect: {
+                                onSelect?(itemID)
+                            },
+                            imageAspectRatio: MediaAspectRatio.poster,
+                            preferSeriesPosterForEpisodes: true
+                        )
+                        .equatable()
+                    } else {
+                        MediaCard(
+                            itemID: itemID,
+                            namespace: namespace,
+                            onSelect: {
+                                onSelect?(itemID)
+                            },
+                            imageAspectRatio: MediaAspectRatio.poster,
+                            preferSeriesPosterForEpisodes: true
+                        )
+                        .equatable()
+                    }
                 }
             }
             .padding(.horizontal, 16)

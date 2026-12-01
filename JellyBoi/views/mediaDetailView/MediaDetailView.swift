@@ -49,7 +49,7 @@ struct MediaDetailView: View {
     @State var playlistZoomID: AnyHashable?
 
     init(item: BaseItemDto, itemType: ItemType? = nil) {
-        _detailVM = State(initialValue: MediaDetailViewModel(item: item.id ?? "", itemType: itemType))
+        _detailVM = State(initialValue: MediaDetailViewModel(item: item.id ?? "", itemType: itemType, fallbackItem: item))
     }
 
     init(itemID: String, itemType: ItemType? = nil) {

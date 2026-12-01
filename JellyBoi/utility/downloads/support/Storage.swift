@@ -14,21 +14,8 @@ import LoggingKit
 public nonisolated final class DownloadStorage: @unchecked Sendable {
     private let fileManager = FileManager.default
     private let indexFileName = "downloads_index.json"
-
-    /// Resolved once at init. Recomputing it performed a directory-existence check on every
-    /// lookup, which added up because download-backed views ask about many files per update.
     private let directory: URL
 
-    /// In-memory record of which recorded files exist on disk.
-    ///
-    /// File existence used to be answered with a synchronous `stat` every single time, from the
-    /// main actor, for every completed download on every view update. While a download is running
-    /// those updates happen several times per second, so the file-system round trips behind those
-    /// checks showed up as scroll hitches. The app is the only writer of this directory, so the
-    /// cache is kept in sync by the mutating helpers below.
-    ///
-    /// Positive results only: a miss still queries the file system, so a file that was written or
-    /// replaced can never be reported as missing because of a stale negative entry.
     private let existenceLock = NSLock()
     private var knownExistingFiles: Set<String> = []
 
@@ -49,13 +36,8 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
         return dir
     }
 
-    public var downloadsDirectory: URL {
-        directory
-    }
-
-    private var indexFileURL: URL {
-        downloadsDirectory.appendingPathComponent(indexFileName)
-    }
+    public var downloadsDirectory: URL { directory }
+    private var indexFileURL: URL { downloadsDirectory.appendingPathComponent(indexFileName) }
 
     // MARK: - Existence Cache
 
@@ -77,14 +59,12 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
         existenceLock.unlock()
     }
 
-    /// Replaces the cache with the file names verified on disk while reading the index.
     public func primeExistenceCache(knownExistingFileNames: Set<String>) {
         existenceLock.lock()
         knownExistingFiles = knownExistingFileNames
         existenceLock.unlock()
     }
 
-    /// Records that a file was just written into the downloads directory.
     public func markFileCreated(fileName: String) {
         markExisting(fileName)
     }
@@ -95,147 +75,199 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
     }
 
     public func fileExists(for fileName: String) -> Bool {
-        if isKnownExisting(fileName) {
-            return true
-        }
+        if isKnownExisting(fileName) { return true }
         let exists = fileManager.fileExists(atPath: downloadsDirectory.appendingPathComponent(fileName).path)
-        if exists {
-            markExisting(fileName)
-        }
+        if exists { markExisting(fileName) }
         return exists
     }
 
-    public func saveIndex(items: [DownloadItem]) {
+    // MARK: - Index Persistence & Migration
+
+    public func saveIndex(entries: [DownloadEntry]) {
         do {
-            let data = try JSONEncoder().encode(items)
+            let data = try JSONEncoder().encode(entries)
             try data.write(to: indexFileURL, options: .atomic)
         } catch {
             AppLogger.error("Failed to save downloads index: \(error.localizedDescription)", error)
         }
     }
 
-    public func loadIndex() -> (items: [String: DownloadItem], queue: [String], didHeal: Bool) {
+    public func loadIndex() -> (entries: [DownloadEntry], migratedItems: [BaseItemDto], didHeal: Bool) {
         guard fileManager.fileExists(atPath: indexFileURL.path) else {
-            return ([:], [], false)
+            return ([], [], false)
         }
         do {
             let data = try Data(contentsOf: indexFileURL)
-            let items = try JSONDecoder().decode([DownloadItem].self, from: data)
-
-            var loaded: [String: DownloadItem] = [:]
             var didHeal = false
-            var existingFileNames: Set<String> = []
-            for var item in items {
-                var fileURL = downloadsDirectory.appendingPathComponent(item.fileName)
-                var fileExists = fileManager.fileExists(atPath: fileURL.path)
+            var migratedItems: [BaseItemDto] = []
+            let rawEntries: [DownloadEntry]
 
-                // If previous version saved an .mkv file name, check if .mp4 exists or self-heal
-                if !fileExists && item.fileName.hasSuffix(".mkv") {
-                    let mp4Name = item.fileName.replacingOccurrences(of: ".mkv", with: ".mp4")
-                    let mp4URL = downloadsDirectory.appendingPathComponent(mp4Name)
-                    if fileManager.fileExists(atPath: mp4URL.path) {
-                        item = DownloadItem(
-                            id: item.id,
-                            item: item.item,
-                            fileName: mp4Name,
-                            status: item.status,
-                            progress: item.progress,
-                            bytesDownloaded: item.bytesDownloaded,
-                            totalBytes: item.totalBytes,
-                            dateAdded: item.dateAdded,
-                            dateCompleted: item.dateCompleted,
-                            errorMessage: item.errorMessage,
-                            estimatedTimeRemaining: item.estimatedTimeRemaining
-                        )
-                        fileURL = mp4URL
-                        fileExists = true
-                        didHeal = true
-                    }
-                }
-
-                if item.status == .failed {
-                    // A failed download must never be marked as completed or queued.
-                    // Clean up any stray or corrupt file that may have been left behind.
-                    if fileExists {
-                        try? fileManager.removeItem(at: fileURL)
-                    }
-                    loaded[item.id] = item
-                    continue
-                }
-
-                if item.status == .completed {
-                    if fileExists {
-                        loaded[item.id] = item
-                        existingFileNames.insert(item.fileName)
-                    } else {
-                        // Completed download whose file was removed from storage -> drop from index
-                        didHeal = true
-                    }
-                    continue
-                }
-
-                // If it was downloading, converting, finalizing, or queued when app was closed:
-                // Clean up any incomplete file on disk from the interrupted operation
-                if fileExists {
-                    try? fileManager.removeItem(at: fileURL)
-                }
-                item.status = .queued
-                item.errorMessage = nil
-                item.estimatedTimeRemaining = nil
-                item.statusDetail = nil
-                loaded[item.id] = item
+            if let decoded = try? JSONDecoder().decode([DownloadEntry].self, from: data) {
+                rawEntries = decoded
+            } else {
+                let legacy = try JSONDecoder().decode([LegacyDownloadItem].self, from: data)
+                (rawEntries, migratedItems) = Self.migrateLegacy(legacy)
                 didHeal = true
             }
 
-            let uncompletedItems = loaded.values
-                .filter { $0.status == .queued }
-                .sorted { DownloadItem.isOrderedSameSeriesEpisode($0, $1) ?? ($0.dateAdded < $1.dateAdded) }
-            let queue = uncompletedItems.map(\.id)
+            var existingFileNames: Set<String> = []
+            func healLeaf(_ leaf: DownloadEntry) -> DownloadEntry? {
+                guard var info = leaf.info else { return nil }
+                var fileURL = downloadsDirectory.appendingPathComponent(info.fileName)
+                var exists = fileManager.fileExists(atPath: fileURL.path)
+
+                if !exists && info.fileName.hasSuffix(".mkv") {
+                    let mp4Name = info.fileName.replacingOccurrences(of: ".mkv", with: ".mp4")
+                    let mp4URL = downloadsDirectory.appendingPathComponent(mp4Name)
+                    if fileManager.fileExists(atPath: mp4URL.path) {
+                        info.fileName = mp4Name
+                        fileURL = mp4URL
+                        exists = true
+                        didHeal = true
+                    }
+                }
+
+                switch info.status {
+                case .failed:
+                    if exists { try? fileManager.removeItem(at: fileURL) }
+                    return DownloadEntry(id: leaf.id, info: info)
+                case .completed:
+                    if exists {
+                        existingFileNames.insert(info.fileName)
+                        return DownloadEntry(id: leaf.id, info: info)
+                    }
+                    didHeal = true
+                    return nil
+                case .queued, .downloading, .converting, .finalizing:
+                    if exists { try? fileManager.removeItem(at: fileURL) }
+                    info.status = .queued
+                    info.errorMessage = nil
+                    info.statusDetail = nil
+                    didHeal = true
+                    return DownloadEntry(id: leaf.id, info: info)
+                }
+            }
+
+            var healed: [DownloadEntry] = []
+            for entry in rawEntries {
+                if let children = entry.children {
+                    let healedChildren = children.compactMap(healLeaf)
+                    if !healedChildren.isEmpty {
+                        healed.append(DownloadEntry(id: entry.id, children: healedChildren))
+                    } else {
+                        didHeal = true
+                    }
+                } else if let healedLeaf = healLeaf(entry) {
+                    healed.append(healedLeaf)
+                }
+            }
+
             primeExistenceCache(knownExistingFileNames: existingFileNames)
-            AppLogger.info("Loaded \(loaded.count) downloads from index (\(queue.count) queued)")
-            return (loaded, queue, didHeal)
+            let leafCount = healed.reduce(0) { $0 + $1.leaves.count }
+            AppLogger.info("Loaded \(healed.count) queue entries (\(leafCount) items)")
+            return (healed, migratedItems, didHeal)
         } catch {
             AppLogger.error("Failed to load downloads index: \(error.localizedDescription)", error)
-            return ([:], [], false)
+            return ([], [], false)
         }
     }
 
+    // MARK: - File Cleanup
+
     public func deleteFile(fileName: String) {
-        let fileURL = downloadsDirectory.appendingPathComponent(fileName)
-        try? fileManager.removeItem(at: fileURL)
+        try? fileManager.removeItem(at: downloadsDirectory.appendingPathComponent(fileName))
         markMissing(fileName)
     }
 
     public func deleteFiles(fileNames: [String]) {
-        for fileName in fileNames {
-            deleteFile(fileName: fileName)
-        }
+        fileNames.forEach(deleteFile)
     }
 
-    /// Deletes all files in the downloads directory that match the given item ID prefix
     public func deleteAllFiles(for itemID: String) {
-        let dir = downloadsDirectory
-        guard let files = try? fileManager.contentsOfDirectory(atPath: dir.path) else { return }
+        guard let files = try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path) else { return }
         for file in files where file.hasPrefix(itemID) {
-            let fileURL = dir.appendingPathComponent(file)
-            try? fileManager.removeItem(at: fileURL)
+            try? fileManager.removeItem(at: downloadsDirectory.appendingPathComponent(file))
             markMissing(file)
             AppLogger.info("Deleted download file: \(file)")
         }
     }
 
-    /// Removes orphaned files from the downloads directory that are not tracked in the index
     public func cleanupOrphanedFiles(validFileNames: Set<String>) {
-        let dir = downloadsDirectory
-        guard let files = try? fileManager.contentsOfDirectory(atPath: dir.path) else { return }
-        for file in files {
-            if file == indexFileName || file.hasPrefix(".") { continue }
-            if !validFileNames.contains(file) {
-                let fileURL = dir.appendingPathComponent(file)
-                try? fileManager.removeItem(at: fileURL)
-                markMissing(file)
-                AppLogger.info("Cleaned up orphaned file: \(file)")
+        guard let files = try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path) else { return }
+        for file in files where file != indexFileName && !file.hasPrefix(".") && !validFileNames.contains(file) {
+            try? fileManager.removeItem(at: downloadsDirectory.appendingPathComponent(file))
+            markMissing(file)
+            AppLogger.info("Cleaned up orphaned file: \(file)")
+        }
+    }
+
+    // MARK: - Legacy Migration
+
+    private struct LegacyGroup: Decodable {
+        let id: String
+        let title: String
+        let type: String
+        let primaryImageTag: String?
+
+        var baseItemKind: BaseItemKind {
+            switch type {
+            case "collection": return .boxSet
+            case "playlist": return .playlist
+            default: return .series
             }
         }
+    }
+
+    private struct LegacyDownloadItem: Decodable {
+        let id: String
+        let item: BaseItemDto
+        let fileName: String
+        let status: DownloadStatus
+        let totalBytes: Int64
+        let dateAdded: Date
+        let dateCompleted: Date?
+        let errorMessage: String?
+        let group: LegacyGroup?
+    }
+
+    private static func migrateLegacy(_ items: [LegacyDownloadItem]) -> ([DownloadEntry], [BaseItemDto]) {
+        var entries: [DownloadEntry] = []
+        var groupIndexByID: [String: Int] = [:]
+        var cachedItems: [BaseItemDto] = []
+        var seenGroupMetadata = Set<String>()
+
+        for legacy in items {
+            cachedItems.append(legacy.item)
+            let leaf = DownloadEntry(
+                id: legacy.id,
+                info: DownloadInfo(
+                    fileName: legacy.fileName,
+                    status: legacy.status,
+                    totalBytes: legacy.totalBytes,
+                    dateAdded: legacy.dateAdded,
+                    dateCompleted: legacy.dateCompleted,
+                    errorMessage: legacy.errorMessage
+                )
+            )
+            if let group = legacy.group {
+                if seenGroupMetadata.insert(group.id).inserted {
+                    cachedItems.append(BaseItemDto(
+                        id: group.id,
+                        imageTags: group.primaryImageTag.map { ["Primary": $0] },
+                        name: group.title,
+                        type: group.baseItemKind
+                    ))
+                }
+                if let idx = groupIndexByID[group.id] {
+                    entries[idx].children?.append(leaf)
+                } else {
+                    groupIndexByID[group.id] = entries.count
+                    entries.append(DownloadEntry(id: group.id, children: [leaf]))
+                }
+            } else {
+                entries.append(leaf)
+            }
+        }
+        return (entries, cachedItems)
     }
 }

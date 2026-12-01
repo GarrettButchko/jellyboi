@@ -42,7 +42,7 @@ public final class DownloadActivityCoordinator {
         return timeSinceLast < 1.5 && progressDiff < 0.05 && status == lastStatus
     }
 
-    public func update(presentation: DownloadSummaryPresentation, force: Bool = false) {
+    public func update(state incomingState: DownloadActivityAttributes.ContentState, force: Bool = false) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
         // Cancel any pending dismissal so that a subsequent download continues seamlessly
@@ -51,12 +51,12 @@ public final class DownloadActivityCoordinator {
 
         let now = Date()
         let timeSinceLast = now.timeIntervalSince(lastUpdateTime)
-        let progressDiff = abs(presentation.progress - lastProgress)
+        let progressDiff = abs(incomingState.progress - lastProgress)
 
         let isMajorStateChange = (lastProgress < 0) ||
-            (presentation.status == .completed) ||
-            (presentation.title != lastTitle) ||
-            (presentation.itemsRemaining == 0)
+            (incomingState.status == .completed) ||
+            (incomingState.title != lastTitle) ||
+            (incomingState.itemsRemaining == 0)
 
         // Throttle updates: minimum 1.5s between updates unless progress changed significantly (>= 5%)
         // or a major state transition occurred
@@ -67,19 +67,21 @@ public final class DownloadActivityCoordinator {
         }
 
         lastUpdateTime = now
-        lastProgress = presentation.progress
-        lastTitle = presentation.title
-        lastStatus = presentation.status
+        lastProgress = incomingState.progress
+        lastTitle = incomingState.title
+        lastStatus = incomingState.status
 
-        if presentation.isSingleElement {
-            if let posterData = presentation.posterImageData {
+        if incomingState.isSingleElement {
+            if let posterData = incomingState.posterImageData {
                 lastPosterData = posterData
             }
         } else {
             lastPosterData = nil
         }
 
-        var state = presentation.contentState(fallbackPosterData: lastPosterData)
+        var state = incomingState
+        state.progress = min(max(state.progress, 0.0), 1.0)
+        state.posterImageData = (state.stateKind != .multiple) ? (incomingState.posterImageData ?? lastPosterData) : nil
 
         // Hard payload size guard: verify encoded ContentState is well below the 4096-byte ActivityKit limit
         if let encoded = try? JSONEncoder().encode(state), encoded.count > 3800 {
@@ -105,7 +107,7 @@ public final class DownloadActivityCoordinator {
             Task {
                 await activity.update(content)
             }
-        } else if presentation.status != .completed && presentation.itemsRemaining > 0 {
+        } else if incomingState.status != .completed && incomingState.itemsRemaining > 0 {
             // End any stale or inactive activities before starting a new one
             for stale in Activity<DownloadActivityAttributes>.activities where stale.activityState != .active {
                 Task {

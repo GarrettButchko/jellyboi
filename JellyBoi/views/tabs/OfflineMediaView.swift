@@ -7,192 +7,36 @@
 
 import SwiftUI
 import BaseColors
-import SDWebImageSwiftUI
-import JellyfinAPI
 
 struct OfflineMediaView: View {
     var onRetry: (() async -> Bool)? = nil
 
-    @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(DownloadManager.self) private var downloadManager
     @Environment(NetworkMonitor.self) private var networkMonitor
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var filter: MediaFilter = .movies
-    @State private var headerHeight: CGFloat = 132
-    @State private var selectedItem: BaseItemDto?
+    @State private var viewModel = MediaTabViewModel.shared
     @State private var isCheckingConnection: Bool = false
     @State private var checkStatus: CheckStatus = .idle
-    @Namespace private var zoomTransition
 
     private enum CheckStatus {
         case idle
         case stillOffline
     }
 
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: sizeClass == .regular ? 160 : 110), spacing: 16)]
-    }
-
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .top) {
-                Color.bg.ignoresSafeArea()
-
-                ScrollToTopScrollView(
-                    topInset: headerHeight,
-                    header: {
-                        topHeaderOverlay()
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        switch filter {
-                        case .movies:
-                            moviesContent
-                        case .tvShows:
-                            tvShowsContent
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .animation(.easeInOut(duration: 0.2), value: filter)
-            }
-            .overlay(alignment: .bottom) {
-                bottomRetryButton
-            }
-            .navigationDestination(item: $selectedItem) { item in
-                MediaDetailView(item: item)
-                    .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
-                selectedItem = nil
-            }
-            .navigationTitle("Downloads")
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProfileAvatarButton()
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
-            .background(Color.bg.ignoresSafeArea())
-            .onReceive(NotificationCenter.default.publisher(for: .networkStatusDidChange)) { notification in
-                let connected = notification.userInfo?["isConnected"] as? Bool ?? networkMonitor.isConnected
-                if connected && !isCheckingConnection {
-                    Task {
-                        await performRetry()
-                    }
-                }
-            }
+        MediaScopeBrowserView(
+            viewModel: viewModel,
+            scope: $viewModel.offlineScope,
+            isOffline: true,
+            bottomInset: 100
+        ) {
+            bottomRetryButton
         }
-        .background(Color.bg.ignoresSafeArea())
-    }
-
-    // MARK: - Header
-
-    private func topHeaderOverlay() -> some View {
-        TabPageHeader(headerHeight: $headerHeight) {
-            Picker("Filter", selection: $filter) {
-                ForEach(MediaFilter.allCases, id: \.self) { f in
-                    Text(f.title).tag(f)
+        .onReceive(NotificationCenter.default.publisher(for: .networkStatusDidChange)) { notification in
+            let connected = notification.userInfo?["isConnected"] as? Bool ?? networkMonitor.isConnected
+            if connected && !isCheckingConnection {
+                Task {
+                    await performRetry()
                 }
-            }
-            .pickerStyle(.segmented)
-            .padding(6)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
-            .padding(.horizontal, 16)
-        }
-    }
-
-    // MARK: - Movies Content
-
-    @ViewBuilder
-    private var moviesContent: some View {
-        let movies = downloadManager.downloadedMovies
-        if movies.isEmpty {
-            EmptyStateView(
-                icon: "film",
-                title: "No Downloaded Movies",
-                message: "You haven't downloaded any movies yet. Connect to the internet to download movies for offline viewing."
-            )
-        } else {
-            mediaGrid(for: movies)
-                .transition(.opacity)
-        }
-    }
-
-    // MARK: - TV Shows Content
-
-    @ViewBuilder
-    private var tvShowsContent: some View {
-        let shows = downloadManager.downloadedShows
-        let episodes = downloadManager.downloadedEpisodes
-        if shows.isEmpty && episodes.isEmpty {
-            EmptyStateView(
-                icon: "tv",
-                title: "No Downloaded TV Shows",
-                message: "You haven't downloaded any TV shows or episodes yet. Connect to the internet to download episodes for offline viewing."
-            )
-        } else {
-            VStack(alignment: .leading, spacing: 24) {
-                if !shows.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Shows")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .padding(.horizontal, 16)
-
-                        mediaGrid(for: shows)
-                    }
-                }
-
-                if !episodes.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Episodes")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .padding(.horizontal, 16)
-
-                        LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(episodes, id: \.id) { episode in
-                                MediaCard(
-                                    item: episode,
-                                    posterURL: episode.posterURL(
-                                        client: serverViewModel.client,
-                                        preferSeriesPosterForEpisodes: true
-                                    ),
-                                    namespace: zoomTransition,
-                                    onSelect: {
-                                        selectedItem = episode
-                                    },
-                                    imageAspectRatio: MediaAspectRatio.poster
-                                )
-                                .equatable()
-                            }
-                        }
-                    }
-                }
-            }
-            .transition(.opacity)
-        }
-    }
-
-    private func mediaGrid(for items: [BaseItemDto]) -> some View {
-        LazyVGrid(columns: columns, spacing: 16) {
-            ForEach(items, id: \.id) { item in
-                MediaCard(
-                    item: item,
-                    posterURL: item.posterURL(
-                        client: serverViewModel.client,
-                        preferSeriesPosterForEpisodes: true
-                    ),
-                    namespace: zoomTransition,
-                    onSelect: {
-                        selectedItem = item
-                    },
-                    imageAspectRatio: item.type == .episode ? MediaAspectRatio.poster : nil
-                )
-                .equatable()
             }
         }
     }

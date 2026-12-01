@@ -85,7 +85,7 @@ struct StorageSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Offline Media")
-                        Text("\(downloadManager.downloads.count) item(s) saved for offline playback.")
+                        Text("\(downloadManager.allLeaves.count) item(s) saved for offline playback.")
                             .font(.subheadline)
                             .foregroundStyle(Color.mainOpp.opacity(0.6))
                     }
@@ -103,7 +103,7 @@ struct StorageSettingsView: View {
                         Text("Delete All Downloads")
                     }
                 }
-                .disabled(downloadManager.downloads.isEmpty && downloadsBytes == 0)
+                .disabled(downloadManager.queue.isEmpty && downloadsBytes == 0)
             } header: {
                 Text("Offline Downloads")
             } footer: {
@@ -117,7 +117,7 @@ struct StorageSettingsView: View {
         .onAppear {
             refreshSizes()
         }
-        .onChange(of: downloadManager.downloads) {
+        .onChange(of: downloadManager.queue) {
             refreshSizes()
         }
         .confirmationDialog(
