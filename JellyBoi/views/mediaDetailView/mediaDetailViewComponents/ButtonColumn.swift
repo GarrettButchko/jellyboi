@@ -18,7 +18,7 @@ extension MediaDetailView {
                 Button {
                     showOptionsSheet = true
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(systemName: "gearshape.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color.mainOpp.opacity(isOptionsDisabled ? 0.35 : 1.0))
                         .frame(width: 50, height: 50)
@@ -27,6 +27,7 @@ extension MediaDetailView {
                 .buttonStyle(.plain)
                 .disabled(isOptionsDisabled)
                 .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Playback Settings")
                 .animation(.skeleton, value: isOptionsDisabled)
             }
 
@@ -107,8 +108,6 @@ extension MediaDetailView {
     @ViewBuilder
     private var playbackMenuContent: some View {
         let isSeriesContainer = detailVM.displayItem?.type == .series
-        let currentItem = detailVM.displayItem
-        let canOrganize = currentItem?.canOrganizeInLibrary == true && serverViewModel.client != nil && NetworkMonitor.shared.isConnected
         PlaybackMenuContent(
             title: !isSeriesContainer ? detailVM.targetPlayableTitle() : nil,
             isInProgress: detailVM.isInProgress,
@@ -134,17 +133,7 @@ extension MediaDetailView {
                         detailVM.resetProgress()
                     }
                 }
-            },
-            onAddToCollection: canOrganize ? {
-                if let currentItem {
-                    ViewManager.shared.presentAddToCollection(for: currentItem)
-                }
-            } : nil,
-            onAddToPlaylist: canOrganize ? {
-                if let currentItem {
-                    ViewManager.shared.presentAddToPlaylist(for: currentItem)
-                }
-            } : nil
+            }
         )
     }
 }

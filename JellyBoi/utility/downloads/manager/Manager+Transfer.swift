@@ -29,6 +29,7 @@ extension DownloadManager {
         ) else { return }
 
         guard var item = downloads[itemID] else { return }
+        let wasDownloading = item.status == .downloading || item.status == .queued
         item.status = .downloading
         item.bytesDownloaded = totalBytesWritten
         if totalBytesExpected > 0 {
@@ -50,6 +51,9 @@ extension DownloadManager {
         }
 
         downloads[itemID] = item
+        if !wasDownloading {
+            refreshCompletedSnapshot()
+        }
         updateLiveActivity()
     }
 

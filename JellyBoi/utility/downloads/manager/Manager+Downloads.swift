@@ -33,6 +33,123 @@ extension DownloadManager {
         updateLiveActivity(force: true)
     }
 
+    /// Starts downloading either a single playable item or all uncompleted items inside a container (series, collection, playlist).
+    public func startDownload(
+        for item: BaseItemDto,
+        preloadedChildren: [BaseItemDto]? = nil,
+        client: JellyfinClient,
+        userID: String?
+    ) {
+        guard item.canDownloadInLibrary, let itemID = item.id else { return }
+
+        let groupType: DownloadGroupType?
+        switch item.type {
+        case .series:
+            groupType = .show
+        case .boxSet:
+            groupType = .collection
+        case .playlist:
+            groupType = .playlist
+        default:
+            groupType = nil
+        }
+
+        guard let groupType else {
+            startDownload(item: item, client: client, group: nil)
+            return
+        }
+
+        let groupInfo = DownloadGroupInfo(
+            id: itemID,
+            title: item.name ?? groupType.rawValue.capitalized,
+            type: groupType,
+            primaryImageTag: item.imageTags?["Primary"]
+        )
+
+        let enqueueChildren: ([BaseItemDto]) -> Void = { [weak self] children in
+            guard let self else { return }
+            var seen = Set<String>()
+            let uncompleted = children.filter { child in
+                guard let childID = child.id, seen.insert(childID).inserted else { return false }
+                return !self.isDownloaded(id: childID) && !self.isDownloading(id: childID)
+            }
+            guard !uncompleted.isEmpty else { return }
+            self.startDownloads(items: uncompleted, client: client, group: groupInfo)
+        }
+
+        if let preloadedChildren, !preloadedChildren.isEmpty {
+            enqueueChildren(preloadedChildren)
+            return
+        }
+
+        if item.type == .series {
+            let cachedEpisodes = LibraryViewModel.shared.episodes(forSeriesID: itemID)
+            if !cachedEpisodes.isEmpty {
+                enqueueChildren(cachedEpisodes)
+                return
+            }
+        }
+
+        Task { @MainActor in
+            let fetched: [BaseItemDto]
+            switch item.type {
+            case .series:
+                fetched = await client.fetchEpisodesOrEmpty(seriesID: itemID, userID: userID)
+            case .boxSet:
+                fetched = await client.fetchCollectionItemsOrEmpty(collectionID: itemID, userID: userID)
+            case .playlist:
+                fetched = await client.fetchPlaylistItemsOrEmpty(playlistID: itemID, userID: userID)
+            default:
+                fetched = []
+            }
+            for child in fetched {
+                if let childID = child.id {
+                    LibraryViewModel.shared[childID] = child
+                }
+            }
+            enqueueChildren(fetched)
+        }
+    }
+
+    public func cancelDownloads(for item: BaseItemDto) {
+        guard let itemID = item.id else { return }
+        if item.type == .series || item.type == .boxSet || item.type == .playlist {
+            let idsToCancel = activeDownloads
+                .filter { $0.group?.id == itemID }
+                .map(\.id)
+            cancelDownloads(ids: idsToCancel)
+        } else {
+            cancelDownload(id: itemID)
+        }
+    }
+
+    public func deleteDownloads(for item: BaseItemDto, childIDs: [String] = []) {
+        guard let itemID = item.id else { return }
+        if item.type == .series {
+            let childSet = Set(childIDs)
+            let idsToDelete = completedDownloads
+                .filter {
+                    $0.group?.id == itemID ||
+                    $0.item.seriesID == itemID ||
+                    $0.item.parentBackdropItemID == itemID ||
+                    childSet.contains($0.id)
+                }
+                .map(\.id)
+            deleteDownloads(ids: idsToDelete)
+        } else if item.type == .boxSet || item.type == .playlist {
+            let childSet = Set(childIDs)
+            let idsToDelete = completedDownloads
+                .filter {
+                    $0.group?.id == itemID ||
+                    childSet.contains($0.id)
+                }
+                .map(\.id)
+            deleteDownloads(ids: idsToDelete)
+        } else {
+            deleteDownload(id: itemID)
+        }
+    }
+
     private func enqueue(item: BaseItemDto, client: JellyfinClient, group: DownloadGroupInfo? = nil) {
         guard let itemID = item.id else {
             AppLogger.warning("Cannot download item without ID")

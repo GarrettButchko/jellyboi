@@ -109,13 +109,11 @@ extension DownloadManager {
 
 extension DownloadManager {
     public func isDownloaded(id: String) -> Bool {
-        guard let item = downloads[id], item.status == .completed else { return false }
-        return storage.fileExists(for: item.fileName)
+        completedItemIDs.contains(id)
     }
 
     public func isDownloading(id: String) -> Bool {
-        guard let item = downloads[id] else { return false }
-        return item.status == .downloading || item.status == .converting || item.status == .finalizing || item.status == .queued
+        downloadingItemIDs.contains(id)
     }
 
     public func downloadItem(for id: String) -> DownloadItem? {
@@ -143,6 +141,66 @@ extension DownloadManager {
               let url = localFileURL(for: id),
               ApplePlayableContainer.canPlay(url: url) else { return nil }
         return url
+    }
+
+    public func isGroupDownloading(groupID: String) -> Bool {
+        activeGroupIDs.contains(groupID)
+    }
+
+    public func isContainerDownloaded(item: BaseItemDto, childIDs: [String]? = nil) -> Bool {
+        guard let itemID = item.id, !itemID.isEmpty else { return false }
+
+        if let childIDs {
+            guard !childIDs.isEmpty else { return false }
+            return Set(childIDs).allSatisfy { isDownloaded(id: $0) }
+        }
+
+        if item.type == .series {
+            let total = item.recursiveItemCount ?? LibraryViewModel.shared[itemID]?.recursiveItemCount
+            if let total, total > 0 {
+                let count = completedDownloads.filter {
+                    $0.item.seriesID == itemID || $0.item.parentBackdropItemID == itemID || $0.group?.id == itemID
+                }.count
+                return count >= total
+            }
+            return false
+        }
+
+        if item.type == .boxSet || item.type == .playlist {
+            let groupCompleted = completedDownloads.filter { $0.group?.id == itemID }
+            if let total = item.childCount ?? LibraryViewModel.shared[itemID]?.childCount, total > 0 {
+                return groupCompleted.count >= total
+            }
+            return !groupCompleted.isEmpty
+        }
+
+        return false
+    }
+
+    func downloadMenuAction(
+        for item: BaseItemDto,
+        childIDs: [String]? = nil,
+        isOnline: Bool
+    ) -> MediaDownloadMenuAction? {
+        guard item.canDownloadInLibrary, let itemID = item.id else { return nil }
+
+        if item.type == .series || item.type == .boxSet || item.type == .playlist {
+            if isContainerDownloaded(item: item, childIDs: childIDs) {
+                return .remove
+            }
+            if isGroupDownloading(groupID: itemID) {
+                return .cancel
+            }
+            return isOnline ? .download : nil
+        }
+
+        if isDownloaded(id: itemID) {
+            return .remove
+        }
+        if isDownloading(id: itemID) {
+            return .cancel
+        }
+        return isOnline ? .download : nil
     }
 }
 

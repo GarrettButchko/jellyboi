@@ -416,11 +416,12 @@ private struct CarouselCard: View {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
-            PlaybackMenuContent(
-                title: item.contextMenuTitle(),
+            MediaCardActions.cardContextMenu(
+                for: item,
                 isInProgress: state.isWatching,
                 isWatched: state.isWatched,
                 isFavorite: isFavorite,
+                serverViewModel: serverViewModel,
                 onContinueWatching: { play(fromBeginning: false) },
                 onStartFromBeginning: { play(fromBeginning: true) },
                 onStart: { play(fromBeginning: false) },
@@ -484,23 +485,13 @@ private struct CarouselCard: View {
     }
 
     private func play(fromBeginning: Bool) {
-        if item.type == .boxSet || item.type == .playlist {
-            playbackManager?.playContainer(
-                item: item,
-                fromBeginning: fromBeginning,
-                client: serverViewModel?.client,
-                userID: serverViewModel?.currentUser?.id
-            )
-        } else if let type = item.type, [.movie, .episode, .series, .video, .trailer].contains(type) {
-            playbackManager?.play(
-                item: item,
-                fromBeginning: fromBeginning,
-                client: serverViewModel?.client,
-                userID: serverViewModel?.currentUser?.id
-            )
-        } else {
-            onFallbackSelect()
-        }
+        MediaCardActions.play(
+            item: item,
+            fromBeginning: fromBeginning,
+            playbackManager: playbackManager,
+            serverViewModel: serverViewModel,
+            fallback: onFallbackSelect
+        )
     }
 
     private func toggleFavorite() {

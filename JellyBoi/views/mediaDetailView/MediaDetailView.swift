@@ -17,7 +17,6 @@ struct MediaDetailView: View {
 
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(ServerViewModel.self) var serverViewModel
-    @Environment(DownloadManager.self) var downloadManager
     @Environment(PlaybackManager.self) var playbackManager
 
     @State var detailVM: MediaDetailViewModel

@@ -56,6 +56,17 @@ extension BaseItemDto {
         }
     }
 
+    /// Whether this item (or its child items, for containers) can be downloaded for offline playback.
+    var canDownloadInLibrary: Bool {
+        guard let id, !id.isEmpty, let type else { return false }
+        switch type {
+        case .movie, .series, .episode, .video, .musicVideo, .trailer, .boxSet, .playlist:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Formatted runtime string (e.g. "2h 15m" or "45m") from `runTimeTicks`.
     var formattedRuntime: String? {
         guard let ticks = runTimeTicks, ticks > 0 else { return nil }

@@ -153,27 +153,13 @@ struct MediaCard: View, Equatable {
     }
 
     private func playAction(fromBeginning: Bool) {
-        guard let item = resolvedItem else {
-            onSelect()
-            return
-        }
-        if item.type == .boxSet || item.type == .playlist {
-            playbackManager?.playContainer(
-                item: item,
-                fromBeginning: fromBeginning,
-                client: serverViewModel?.client,
-                userID: serverViewModel?.currentUser?.id
-            )
-        } else if item.type == .movie || item.type == .episode || item.type == .series || item.type == .video || item.type == .trailer {
-            playbackManager?.play(
-                item: item,
-                fromBeginning: fromBeginning,
-                client: serverViewModel?.client,
-                userID: serverViewModel?.currentUser?.id
-            )
-        } else {
-            onSelect()
-        }
+        MediaCardActions.play(
+            item: resolvedItem ?? BaseItemDto(),
+            fromBeginning: fromBeginning,
+            playbackManager: playbackManager,
+            serverViewModel: serverViewModel,
+            fallback: onSelect
+        )
     }
 
     private func handleToggleFavorite() {
@@ -247,12 +233,12 @@ struct MediaCard: View, Equatable {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contextMenu {
-            let canOrganize = serverViewModel?.client != nil && NetworkMonitor.shared.isConnected && item.canOrganizeInLibrary
-            PlaybackMenuContent(
-                title: item.contextMenuTitle(),
+            MediaCardActions.cardContextMenu(
+                for: item,
                 isInProgress: isWatching,
                 isWatched: isWatched,
                 isFavorite: isFavorite,
+                serverViewModel: serverViewModel,
                 onContinueWatching: {
                     if let onContinueWatching {
                         onContinueWatching()
@@ -274,18 +260,8 @@ struct MediaCard: View, Equatable {
                         playAction(fromBeginning: false)
                     }
                 },
-                onResetProgress: {
-                    handleResetProgress()
-                },
-                onToggleFavorite: {
-                    handleToggleFavorite()
-                },
-                onAddToCollection: canOrganize ? {
-                    ViewManager.shared.presentAddToCollection(for: item)
-                } : nil,
-                onAddToPlaylist: canOrganize ? {
-                    ViewManager.shared.presentAddToPlaylist(for: item)
-                } : nil,
+                onResetProgress: handleResetProgress,
+                onToggleFavorite: handleToggleFavorite,
                 removeFromParentTitle: removeFromParentTitle,
                 onRemoveFromParent: onRemoveFromParent
             )

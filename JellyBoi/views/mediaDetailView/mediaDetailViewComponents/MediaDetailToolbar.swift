@@ -31,82 +31,56 @@ extension MediaDetailView {
                 .accessibilityLabel("Go to Show")
             }
         }
-        
-        ToolbarItem(id: "detail-favorite") {
-            MediaDetailFavoriteButton(detailVM: detailVM)
-            MediaDetailDownloadButton(detailVM: detailVM)
-        }
-        
-        ToolbarItem(id: "detail-download") {
-            MediaDetailDownloadButton(detailVM: detailVM)
+
+        ToolbarItem(id: "detail-actions") {
+            MediaDetailActionsMenu(detailVM: detailVM)
         }
     }
 }
 
-// MARK: - MediaDetailFavoriteButton
+// MARK: - MediaDetailActionsMenu
 
-struct MediaDetailFavoriteButton: View {
-    let detailVM: MediaDetailViewModel
-
-    var body: some View {
-        let isFavorited = detailVM.isFavorite
-
-        Button {
-            detailVM.toggleFavorite()
-        } label: {
-            Image(systemName: isFavorited ? "star.fill" : "star")
-                .foregroundStyle(isFavorited ? Color.yellow : Color.primary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 22, height: 22)
-        }
-        .accessibilityLabel(isFavorited ? "Remove from Favorites" : "Add to Favorites")
-    }
-}
-
-// MARK: - MediaDetailDownloadButton
-
-/// Isolated download button subview that observes `DownloadManager` independently,
+/// Isolated actions menu subview that observes `DownloadManager` independently,
 /// preventing download progress updates from invalidating the entire `MediaDetailView` hierarchy.
-struct MediaDetailDownloadButton: View {
+struct MediaDetailActionsMenu: View {
     let detailVM: MediaDetailViewModel
 
+    @Environment(ServerViewModel.self) private var serverViewModel
+
     var body: some View {
-        let isDownloading = detailVM.isDetailDownloading
-        let isDownloaded = detailVM.isDetailDownloaded
-        let downloadProgress = detailVM.detailDownloadProgress
-        let accent = Color.appAccent
+        let currentItem = detailVM.displayItem
+        let isOnline = serverViewModel.client != nil && NetworkMonitor.shared.isConnected
+        let canOrganize = isOnline && currentItem?.canOrganizeInLibrary == true
+        let downloadAction = detailVM.detailDownloadMenuAction(isOnline: isOnline)
 
-        Button {
-            detailVM.handleDownloadTap()
-        } label: {
-            if isDownloading {
-                ZStack {
-                    Circle()
-                        .stroke(Color.primary.opacity(0.15), lineWidth: 2.5)
-
-                    Circle()
-                        .trim(from: 0, to: max(0.04, CGFloat(downloadProgress)))
-                        .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.smooth(duration: 0.2), value: downloadProgress)
-
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(Color.primary)
-                        .frame(width: 6, height: 6)
+        let actions = MediaActionsMenuSection(
+            isFavorite: isOnline ? detailVM.isFavorite : nil,
+            downloadAction: downloadAction,
+            onAddToCollection: canOrganize ? {
+                if let currentItem {
+                    ViewManager.shared.presentAddToCollection(for: currentItem)
                 }
-                .frame(width: 20, height: 20)
+            } : nil,
+            onAddToPlaylist: canOrganize ? {
+                if let currentItem {
+                    ViewManager.shared.presentAddToPlaylist(for: currentItem)
+                }
+            } : nil,
+            onToggleFavorite: isOnline ? {
+                detailVM.toggleFavorite()
+            } : nil,
+            onDownloadAction: downloadAction != nil ? {
+                detailVM.handleDownloadTap()
+            } : nil
+        )
+
+        Menu {
+            actions
+        } label: {
+            Image(systemName: "ellipsis")
                 .frame(width: 22, height: 22)
-            } else if isDownloaded {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(accent)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 22, height: 22)
-            } else {
-                Image(systemName: "arrow.down")
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 22, height: 22)
-            }
         }
-        .accessibilityLabel(isDownloading ? "Stop Download" : (isDownloaded ? "Delete Download" : "Download"))
+        .disabled(!actions.hasAnyAction)
+        .accessibilityLabel("More Actions")
     }
 }

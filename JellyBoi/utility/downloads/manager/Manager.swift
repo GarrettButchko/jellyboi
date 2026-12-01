@@ -32,6 +32,15 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     /// invalidate every screen that lists downloaded media.
     public internal(set) var completedSnapshot: [DownloadItem] = []
 
+    /// Item IDs whose downloads are completed and present on disk, refreshed only on status/index changes.
+    public internal(set) var completedItemIDs: Set<String> = []
+
+    /// Item IDs currently queued, downloading, converting, or finalizing, refreshed only on status/index changes.
+    public internal(set) var downloadingItemIDs: Set<String> = []
+
+    /// Group IDs that currently have active or failed downloads, refreshed only on status/index changes.
+    public internal(set) var activeGroupIDs: Set<String> = []
+
     public var client: JellyfinClient? {
         didSet {
             if client != nil {
@@ -288,12 +297,44 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         saveIndex()
     }
 
-    /// Rebuilds `completedSnapshot`. Only reassigns when the result actually changed so observers
-    /// of download state are not invalidated by progress-only updates.
+    /// Rebuilds `completedSnapshot` and structural membership sets. Only reassigns when results
+    /// actually changed so observers of download state are not invalidated by progress-only updates.
     func refreshCompletedSnapshot() {
-        let completed = downloads.values
-            .filter { $0.status == .completed && storage.fileExists(for: $0.fileName) }
-            .sorted { ($0.dateCompleted ?? $0.dateAdded) > ($1.dateCompleted ?? $1.dateAdded) }
+        var completed: [DownloadItem] = []
+        var newCompletedIDs = Set<String>()
+        var newDownloadingIDs = Set<String>()
+        var newActiveGroupIDs = Set<String>()
+
+        for item in downloads.values {
+            switch item.status {
+            case .completed:
+                if storage.fileExists(for: item.fileName) {
+                    completed.append(item)
+                    newCompletedIDs.insert(item.id)
+                }
+            case .downloading, .converting, .finalizing, .queued:
+                newDownloadingIDs.insert(item.id)
+                if let groupID = item.group?.id {
+                    newActiveGroupIDs.insert(groupID)
+                }
+            case .failed:
+                if let groupID = item.group?.id {
+                    newActiveGroupIDs.insert(groupID)
+                }
+            }
+        }
+
+        completed.sort { ($0.dateCompleted ?? $0.dateAdded) > ($1.dateCompleted ?? $1.dateAdded) }
+
+        if newCompletedIDs != completedItemIDs {
+            completedItemIDs = newCompletedIDs
+        }
+        if newDownloadingIDs != downloadingItemIDs {
+            downloadingItemIDs = newDownloadingIDs
+        }
+        if newActiveGroupIDs != activeGroupIDs {
+            activeGroupIDs = newActiveGroupIDs
+        }
 
         // `DownloadItem`'s equality ignores its metadata, so item updates (playback position,
         // favorites) have to flag themselves to get through the guard below.

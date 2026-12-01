@@ -29,7 +29,6 @@ struct AddToCollectionSheet: View {
     @State private var isLoadingList: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
-    @State private var sheetHeight: CGFloat = 0
 
     private var isCreatingNew: Bool {
         selectedCollectionID == nil
@@ -49,12 +48,7 @@ struct AddToCollectionSheet: View {
     }
 
     var body: some View {
-        OrganizationSheetContainer(
-            title: "Add to Collection",
-            subtitle: item.contextMenuTitle(),
-            sheetHeight: $sheetHeight,
-            onDismiss: { dismiss() }
-        ) {
+        OrganizationSheetContainer(title: "Add to Collection") {
             Text("Collections allow you to create personalized groupings of movies and other library content.")
                 .font(.system(.subheadline, design: .rounded))
                 .foregroundStyle(Color.mainOpp.opacity(0.7))
@@ -104,9 +98,9 @@ struct AddToCollectionSheet: View {
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
 
-                OrganizationCheckboxRow(
+                OrganizationToggleRow(
                     title: "Search the internet for artwork and metadata",
-                    isChecked: $searchInternetMetadata
+                    isOn: $searchInternetMetadata
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -205,7 +199,6 @@ struct AddToPlaylistSheet: View {
     @State private var isLoadingList: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
-    @State private var sheetHeight: CGFloat = 0
 
     private var isCreatingNew: Bool {
         selectedPlaylistID == nil
@@ -225,12 +218,7 @@ struct AddToPlaylistSheet: View {
     }
 
     var body: some View {
-        OrganizationSheetContainer(
-            title: "Add to Playlist",
-            subtitle: item.contextMenuTitle(),
-            sheetHeight: $sheetHeight,
-            onDismiss: { dismiss() }
-        ) {
+        OrganizationSheetContainer(title: "Add to Playlist") {
             OrganizationDropdownField(
                 label: "Playlist",
                 icon: "music.note.list",
@@ -275,10 +263,10 @@ struct AddToPlaylistSheet: View {
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
 
-                OrganizationCheckboxRow(
+                OrganizationToggleRow(
                     title: "Allow public access",
-                    subtitle: "Allow this playlist to be viewed by any logged in user.",
-                    isChecked: $allowPublicAccess
+                    caption: "Allow this playlist to be viewed by any logged in user.",
+                    isOn: $allowPublicAccess
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -371,56 +359,25 @@ struct AddToPlaylistSheet: View {
 
 private struct OrganizationSheetContainer<Content: View>: View {
     let title: String
-    let subtitle: String
-    @Binding var sheetHeight: CGFloat
-    let onDismiss: () -> Void
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                        .foregroundStyle(Color.mainOpp)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(title)
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .foregroundStyle(Color.mainOpp)
 
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(.footnote, design: .rounded, weight: .medium))
-                            .foregroundStyle(Color.mainOpp.opacity(0.6))
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer()
-
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.mainOpp.opacity(0.8))
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Close")
+                content
             }
-
-            content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 24)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 24)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { newHeight in
-            withAnimation(.easeInOut(duration: 0.25)) {
-                sheetHeight = newHeight
-            }
-        }
-        .presentationDetents(sheetHeight > 0 ? [.height(sheetHeight)] : [.medium])
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .presentationDragIndicator(.visible)
-        .presentationSizing(.fitted)
     }
 }
 
@@ -492,43 +449,31 @@ private struct OrganizationTextField: View {
     }
 }
 
-private struct OrganizationCheckboxRow: View {
+private struct OrganizationToggleRow: View {
     let title: String
-    var subtitle: String? = nil
-    @Binding var isChecked: Bool
+    var caption: String? = nil
+    @Binding var isOn: Bool
 
     var body: some View {
-        Button {
-            isChecked.toggle()
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: isChecked ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(isChecked ? Color.appAccent : Color.mainOpp.opacity(0.45))
-                    .contentTransition(.symbolEffect(.replace))
-                    .padding(.top, 1)
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.mainOpp)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.mainOpp)
+                if let caption {
+                    Text(caption)
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(Color.mainOpp.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
-
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(.footnote, design: .rounded))
-                            .foregroundStyle(Color.mainOpp.opacity(0.6))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
-
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .toggleStyle(.switch)
+        .tint(.green)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 }
 
