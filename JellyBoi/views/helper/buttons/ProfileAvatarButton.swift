@@ -11,7 +11,6 @@ import LoggingKit
 import SDWebImageSwiftUI
 
 struct ProfileAvatarButton: View {
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
     @State private var showProfile = false
 
@@ -39,7 +38,6 @@ struct ProfileAvatarButton: View {
         .sheet(isPresented: $showProfile) {
             SettingsView(onSignOut: {
                 showProfile = false
-                viewManager.signOut()
             })
         }
     }

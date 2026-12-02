@@ -46,6 +46,7 @@ struct MediaDetailActionsMenu: View {
     let detailVM: MediaDetailViewModel
 
     @Environment(ServerViewModel.self) private var serverViewModel
+    @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     var body: some View {
         let currentItem = detailVM.displayItem
@@ -58,12 +59,12 @@ struct MediaDetailActionsMenu: View {
             downloadAction: downloadAction,
             onAddToCollection: canOrganize ? {
                 if let currentItem {
-                    ViewManager.shared.presentAddToCollection(for: currentItem)
+                    presentOrganizationSheet(.collection(currentItem))
                 }
             } : nil,
             onAddToPlaylist: canOrganize ? {
                 if let currentItem {
-                    ViewManager.shared.presentAddToPlaylist(for: currentItem)
+                    presentOrganizationSheet(.playlist(currentItem))
                 }
             } : nil,
             onToggleFavorite: isOnline ? {

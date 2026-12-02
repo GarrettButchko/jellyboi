@@ -249,6 +249,40 @@ enum MediaCardActions {
         removeFromParentTitle: String? = nil,
         onRemoveFromParent: (() -> Void)? = nil
     ) -> some View {
+        CardContextMenuView(
+            item: item,
+            isInProgress: isInProgress,
+            isWatched: isWatched,
+            isFavorite: isFavorite,
+            serverViewModel: serverViewModel,
+            onContinueWatching: onContinueWatching,
+            onStartFromBeginning: onStartFromBeginning,
+            onStart: onStart,
+            onResetProgress: onResetProgress,
+            onToggleFavorite: onToggleFavorite,
+            removeFromParentTitle: removeFromParentTitle,
+            onRemoveFromParent: onRemoveFromParent
+        )
+    }
+}
+
+private struct CardContextMenuView: View {
+    let item: BaseItemDto
+    let isInProgress: Bool
+    let isWatched: Bool
+    let isFavorite: Bool
+    let serverViewModel: ServerViewModel?
+    let onContinueWatching: () -> Void
+    let onStartFromBeginning: () -> Void
+    let onStart: () -> Void
+    let onResetProgress: () -> Void
+    let onToggleFavorite: () -> Void
+    let removeFromParentTitle: String?
+    let onRemoveFromParent: (() -> Void)?
+
+    @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
+
+    var body: some View {
         let isOnline = serverViewModel?.client != nil && NetworkMonitor.shared.isConnected
         let canOrganize = isOnline && item.canOrganizeInLibrary
         let downloadAction = DownloadManager.shared.downloadMenuAction(for: item, isOnline: isOnline)
@@ -265,13 +299,13 @@ enum MediaCardActions {
             onResetProgress: onResetProgress,
             onToggleFavorite: isOnline ? onToggleFavorite : nil,
             onAddToCollection: canOrganize ? {
-                ViewManager.shared.presentAddToCollection(for: item)
+                presentOrganizationSheet(.collection(item))
             } : nil,
             onAddToPlaylist: canOrganize ? {
-                ViewManager.shared.presentAddToPlaylist(for: item)
+                presentOrganizationSheet(.playlist(item))
             } : nil,
             onDownloadAction: downloadAction != nil ? {
-                handleDownloadAction(
+                MediaCardActions.handleDownloadAction(
                     for: item,
                     client: serverViewModel?.client,
                     userID: serverViewModel?.currentUser?.id,

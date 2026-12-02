@@ -13,7 +13,6 @@ import LoggingKit
 
 struct ContentView: View {
 
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(PlaybackManager.self) private var playbackManager
@@ -22,17 +21,17 @@ struct ContentView: View {
 
     @State private var isOffline: Bool = false
     @State private var isRestoringSession: Bool = false
+    @State private var organizationSheet: MediaOrganizationSheet? = nil
 
     var body: some View {
         @Bindable var bindablePlayback = playbackManager
-        @Bindable var bindableViewManager = viewManager
 
         ZStack {
             Color.bg
                 .ignoresSafeArea()
 
             Group {
-                if !viewManager.isSignedIn {
+                if !serverViewModel.isSignedIn {
                     NavigationStack {
                         GetStartedView()
                     }
@@ -53,7 +52,7 @@ struct ContentView: View {
                 }
             }
             .animation(.smooth(duration: 0.35), value: isOffline)
-            .animation(.smooth, value: viewManager.isSignedIn)
+            .animation(.smooth, value: serverViewModel.isSignedIn)
 
             #if DEBUG
             if DebugSettings.shared.showFPSCounter {
@@ -176,7 +175,7 @@ struct ContentView: View {
         }
         .toggleStyle(SwitchToggleStyle(tint: .green))
         .task {
-            guard viewManager.isSignedIn else { return }
+            guard serverViewModel.isSignedIn else { return }
             await handleSessionRestore()
         }
         .onReceive(NotificationCenter.default.publisher(for: .networkStatusDidChange)) { notification in
@@ -186,7 +185,7 @@ struct ContentView: View {
                 withAnimation(.smooth(duration: 0.35)) {
                     isOffline = true
                 }
-            } else if viewManager.isSignedIn {
+            } else if serverViewModel.isSignedIn {
                 Task {
                     await handleSessionRestore()
                 }
@@ -209,18 +208,21 @@ struct ContentView: View {
                 withAnimation(.smooth(duration: 0.35)) {
                     isOffline = true
                 }
-            } else if viewManager.isSignedIn {
+            } else if serverViewModel.isSignedIn {
                 Task {
                     await handleSessionRestore()
                 }
             }
         }
-        .onChange(of: viewManager.isSignedIn) { _, isSignedIn in
+        .onChange(of: serverViewModel.isSignedIn) { _, isSignedIn in
             if !isSignedIn {
                 RealtimeService.shared.stop()
             }
         }
-        .sheet(item: $bindableViewManager.organizationSheet) { sheet in
+        .environment(\.presentMediaOrganizationSheet) { sheet in
+            organizationSheet = sheet
+        }
+        .sheet(item: $organizationSheet) { sheet in
             switch sheet {
             case .collection(let item):
                 AddToCollectionSheet(item: item)
@@ -280,7 +282,7 @@ struct ContentView: View {
             return false
         case .unauthenticated:
             RealtimeService.shared.stop()
-            viewManager.signOut()
+            serverViewModel.signOut()
             return false
         }
     }

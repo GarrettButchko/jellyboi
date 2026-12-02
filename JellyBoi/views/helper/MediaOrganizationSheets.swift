@@ -13,6 +13,24 @@ extension Notification.Name {
     static let mediaContainerContentsChanged = Notification.Name("mediaContainerContentsChanged")
 }
 
+enum MediaOrganizationSheet: Identifiable {
+    case collection(BaseItemDto)
+    case playlist(BaseItemDto)
+
+    var id: String {
+        switch self {
+        case .collection(let item):
+            return "collection-\(item.id ?? "")"
+        case .playlist(let item):
+            return "playlist-\(item.id ?? "")"
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var presentMediaOrganizationSheet: (MediaOrganizationSheet) -> Void = { _ in }
+}
+
 // MARK: - Add to Collection Sheet
 
 struct AddToCollectionSheet: View {

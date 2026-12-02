@@ -34,7 +34,7 @@ struct Carousel: View {
     var onSnap: ((Int, String) -> Void)? = nil
 
     @Environment(HomeTabViewModel.self) private var viewModel
-    @Environment(ViewManager.self) private var viewManager: ViewManager?
+    @Environment(\.selectedTab) private var selectedTab
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var scrollPosition: ScrollPosition
@@ -46,7 +46,7 @@ struct Carousel: View {
     @State private var activeContextMenuSlots: Set<Int> = []
 
     private var isEffectivelyActive: Bool {
-        isScrollVisible && isViewVisible && (viewManager?.selectedTab ?? .home == .home) && scenePhase == .active
+        isScrollVisible && isViewVisible && (selectedTab == .home) && scenePhase == .active
     }
 
     init(
@@ -414,6 +414,7 @@ private struct CarouselCard: View {
             cardContent(watchState: state).clipShape(shape)
         }
         .buttonStyle(.plain)
+        .contentShape(shape)
         .contentShape(.contextMenuPreview, shape)
         .contextMenu {
             MediaCardActions.cardContextMenu(

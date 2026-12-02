@@ -70,5 +70,4 @@ struct GetStartedView: View {
     NavigationStack {
         GetStartedView()
     }
-    .environment(ViewManager())
 }

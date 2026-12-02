@@ -165,10 +165,6 @@ struct HomeView: View {
                 .navigationDestination(item: $selectedStat) { stat in
                     statResultsView(for: stat)
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
-                    selectedItemID = nil
-                    selectedStat = nil
-                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

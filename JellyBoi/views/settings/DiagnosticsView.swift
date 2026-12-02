@@ -6,22 +6,27 @@
 //
 
 import SwiftUI
+import SwiftData
 import BaseColors
 import LoggingKit
 import StatusOverlayKit
 
 struct DiagnosticsView: View {
-    @Bindable private var logRecorder = AppLogRecorder.shared
+    // The store is the single source of truth, so SwiftUI refreshes the list
+    // automatically as `AppLogRecorder` inserts new entries.
+    @Query(sort: \LogEntry.timestamp) private var entries: [LogEntry]
     @State private var searchText: String = ""
     @State private var showClearConfirmation: Bool = false
+    @Namespace private var glassNamespace
 
-    private var filteredRecords: [LogRecord] {
-        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return logRecorder.records
-        }
-        return logRecorder.records.filter { record in
-            record.message.localizedCaseInsensitiveContains(searchText) ||
-            record.level.rawValue.localizedCaseInsensitiveContains(searchText)
+    private var logRecorder: AppLogRecorder { .shared }
+
+    private var filteredRecords: [LogEntry] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return entries }
+        return entries.filter { record in
+            record.message.localizedCaseInsensitiveContains(query) ||
+            record.level.rawValue.localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -35,35 +40,41 @@ struct DiagnosticsView: View {
                 HStack(spacing: 10) {
                     searchField
 
-                    // Copy Button
-                    Button {
-                        copyLogsToClipboard()
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 44, height: 44)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(logRecorder.records.isEmpty)
-                    .opacity(logRecorder.records.isEmpty ? 0.45 : 1.0)
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 4) {
+                            // Copy Button
+                            Button {
+                                copyLogsToClipboard()
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Color.mainOpp.opacity(entries.isEmpty ? 0.45 : 1.0))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(entries.isEmpty)
+                            .glassEffect(.regular.interactive())
+                            .glassEffectUnion(id: "diagnosticActions", namespace: glassNamespace)
+                            .accessibilityLabel("Copy Logs")
 
-                    // Delete Button
-                    Button {
-                        showClearConfirmation = true
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.red)
-                            .frame(width: 44, height: 44)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                            .contentShape(Circle())
+                            // Delete Button
+                            Button {
+                                showClearConfirmation = true
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Color.red.opacity(entries.isEmpty ? 0.45 : 1.0))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(entries.isEmpty)
+                            .glassEffect(.regular.interactive())
+                            .glassEffectUnion(id: "diagnosticActions", namespace: glassNamespace)
+                            .accessibilityLabel("Clear Logs")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(logRecorder.records.isEmpty)
-                    .opacity(logRecorder.records.isEmpty ? 0.45 : 1.0)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -82,14 +93,14 @@ struct DiagnosticsView: View {
                                 LazyVStack(alignment: .leading, spacing: 4) {
                                     ForEach(filteredRecords) { record in
                                         logRow(record)
-                                            .id(record.id)
+                                            .id(record.persistentModelID)
                                     }
                                 }
                                 .padding(12)
                             }
-                            .onChange(of: logRecorder.records.count) { _, _ in
+                            .onChange(of: entries.count) { _, _ in
                                 if let last = filteredRecords.last {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
+                                    proxy.scrollTo(last.persistentModelID, anchor: .bottom)
                                 }
                             }
                         }
@@ -122,7 +133,7 @@ struct DiagnosticsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will permanently remove all logs from memory.")
+            Text("This will permanently remove all logs from memory and storage.")
         }
     }
 
@@ -160,7 +171,7 @@ struct DiagnosticsView: View {
 
     // MARK: - Log Entry Row
 
-    private func logRow(_ record: LogRecord) -> some View {
+    private func logRow(_ record: LogEntry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(record.level.rawValue.uppercased())
@@ -192,7 +203,7 @@ struct DiagnosticsView: View {
         UIPasteboard.general.string = text
         TransientStatusSignal.shared.pending = StatusMessage(
             title: "Logs Copied",
-            subtitle: "\(logRecorder.records.count) entries copied to clipboard",
+            subtitle: "\(entries.count) entries copied to clipboard",
             icon: "doc.on.doc",
             tint: .blue
         )

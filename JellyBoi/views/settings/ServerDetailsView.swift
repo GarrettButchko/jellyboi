@@ -12,7 +12,6 @@ import StatusOverlayKit
 
 struct ServerDetailsView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
 
@@ -170,7 +169,7 @@ struct ServerDetailsView: View {
                         icon: "rectangle.portrait.and.arrow.right",
                         tint: .blue
                     )
-                    viewManager.signOut()
+                    serverViewModel.signOut()
                     dismiss()
                 } label: {
                     HStack {

@@ -17,7 +17,6 @@ struct ServerSignInView: View {
         case password
     }
 
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
     @State private var viewModel = ServerSignInViewModel()
     @State private var showQuickConnectOverlay = false
@@ -90,7 +89,7 @@ struct ServerSignInView: View {
                     } completion: {
                         isOverlayActive = false
                     }
-                    viewManager.completeSignIn()
+                    serverViewModel.completeSignIn()
                 }
             }
         }
@@ -345,6 +344,5 @@ struct ServerSignInView: View {
     NavigationStack {
         ServerSignInView()
     }
-    .environment(ViewManager())
     .environment(ServerViewModel())
 }

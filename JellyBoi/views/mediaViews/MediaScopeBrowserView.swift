@@ -131,9 +131,6 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                         .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
-                selectedItemID = nil
-            }
             .navigationTitle(scope.title)
             .toolbarTitleDisplayMode(.inline)
             .toolbar {

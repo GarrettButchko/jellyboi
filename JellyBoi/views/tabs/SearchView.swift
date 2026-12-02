@@ -53,9 +53,6 @@ struct SearchView: View {
             .navigationDestination(item: $selectedGenre) { genre in
                 MediaResultsView(genre: genre, itemIDs: viewModel.itemIDs(inGenre: genre))
             }
-            .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
-                selectedItemID = nil
-            }
             .searchable(text: $viewModel.searchText)
             .background(Color.bg.ignoresSafeArea())
         }

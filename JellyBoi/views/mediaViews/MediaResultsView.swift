@@ -113,9 +113,6 @@ struct MediaResultsView: View {
                     .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .dismissMediaDetailToRoot)) { _ in
-            selectedItemID = nil
-        }
         .navigationTitle(title)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {

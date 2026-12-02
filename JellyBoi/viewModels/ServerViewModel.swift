@@ -22,12 +22,17 @@ class ServerViewModel {
         shared.currentUser?.id
     }
 
+    var isSignedIn: Bool
     var serverURL: URL?
     var serverName: String?
     var serverVersion: String?
     var isConnected: Bool { client != nil }
     private(set) var client: JellyfinClient?
     var currentUser: UserDto?
+
+    init() {
+        isSignedIn = KeychainStore.read(StoredSession.self, for: storedSessionKeychainKey) != nil
+    }
 
     enum SessionRestoreResult {
         case success
@@ -41,10 +46,6 @@ class ServerViewModel {
               currentUser?.primaryImageTag != nil
         else { return nil }
         return client.userImageURL(userID: userID)
-    }
-
-    var hasStoredSession: Bool {
-        KeychainStore.read(StoredSession.self, for: storedSessionKeychainKey) != nil
     }
 
     func setServer(url: URL, name: String) {
@@ -64,16 +65,17 @@ class ServerViewModel {
         KeychainStore.save(StoredSession(token: token, serverURL: url, serverName: name), for: storedSessionKeychainKey)
     }
 
+    func completeSignIn() {
+        isSignedIn = true
+    }
+
     func signOut() {
         KeychainStore.delete(for: storedSessionKeychainKey)
-        KeychainStore.delete(for: "jellyfinSession")
+        isSignedIn = false
         client = nil
         currentUser = nil
         serverURL = nil
         serverName = nil
-        if ViewManager.shared.isSignedIn {
-            ViewManager.shared.signOut()
-        }
     }
 
     /// Restores a previous session from the keychain.

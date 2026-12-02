@@ -207,6 +207,8 @@ struct MediaCard: View, Equatable {
             return item.posterURL(client: client)
         }
 
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
         let baseButton = Button(action: onSelect) {
             posterImageView(url: resolvedPosterURL)
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
@@ -228,10 +230,11 @@ struct MediaCard: View, Equatable {
                             .padding(8)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(cardShape)
         }
         .buttonStyle(.plain)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(cardShape)
+        .contentShape(.contextMenuPreview, cardShape)
         .contextMenu {
             MediaCardActions.cardContextMenu(
                 for: item,

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 import BaseColors
 import LoggingKit
 import SDWebImageSwiftUI
@@ -16,7 +17,6 @@ struct SettingsView: View {
     var onSignOut: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
 
     var body: some View {
@@ -89,6 +89,7 @@ struct SettingsView: View {
                     // Diagnostics & Logs
                     NavigationLink {
                         DiagnosticsView()
+                            .modelContainer(AppLogRecorder.shared.modelContainer)
                     } label: {
                         settingsRow(
                             icon: "stethoscope",
@@ -135,7 +136,7 @@ struct SettingsView: View {
                             icon: "rectangle.portrait.and.arrow.right",
                             tint: .blue
                         )
-                        viewManager.signOut()
+                        serverViewModel.signOut()
                         onSignOut()
                         dismiss()
                     } label: {

@@ -13,14 +13,24 @@ import BaseColors
 import UIKit
 #endif
 
+enum AppTab: Int, Hashable, Sendable {
+    case home = 0
+    case media = 1
+    case search = 2
+}
+
+extension EnvironmentValues {
+    @Entry var selectedTab: AppTab = .home
+}
+
 struct TabsView: View {
 
-    @Environment(ViewManager.self) private var viewManager
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(PlaybackManager.self) private var playbackManager
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.colorScheme) private var colorScheme
+    @State private var selectedTab: AppTab = .home
     @State private var homeTabViewModel = HomeTabViewModel.shared
     @State private var mediaTabViewModel = MediaTabViewModel.shared
     @State private var searchTabViewModel = SearchTabViewModel.shared
@@ -29,8 +39,7 @@ struct TabsView: View {
     @State private var scrollOverlayCoordinator = ScrollOverlayCoordinator()
 
     var body: some View {
-        @Bindable var bindableViewManager = viewManager
-        TabView(selection: $bindableViewManager.selectedTab) {
+        TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 tabContent { HomeView() }
             }
@@ -50,7 +59,7 @@ struct TabsView: View {
         // Selecting the search tab activates the tab bar's search field directly.
         .tabViewSearchActivation(.searchTabSelection)
         .background(Color.bg.ignoresSafeArea())
-        
+        .environment(\.selectedTab, selectedTab)
         .environment(scrollOverlayCoordinator)
         .environment(homeTabViewModel)
         .environment(mediaTabViewModel)
@@ -83,7 +92,7 @@ struct TabsView: View {
     private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .overlay(alignment: .bottomTrailing) {
-                if viewManager.selectedTab != .search {
+                if selectedTab != .search {
                     ScrollTabBarOverlay(
                         isVisible: scrollOverlayCoordinator.isScrollToTopVisible,
                         action: scrollOverlayCoordinator.scrollToTop
