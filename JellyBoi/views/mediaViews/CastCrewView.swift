@@ -10,27 +10,7 @@ import BaseColors
 import SDWebImageSwiftUI
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultCastCrewMediaItem = BaseItemDto(
-    id: "default-cast-crew-media-item",
-    name: "Media Title",
-    type: .movie
-)
-
-private let defaultCastCrewMediaItems: [BaseItemDto] = (0..<12).map { index in
-    BaseItemDto(
-        id: "default-cast-crew-media-\(index)",
-        name: defaultCastCrewMediaItem.name,
-        type: defaultCastCrewMediaItem.type
-    )
-}
-
-private let defaultCastCrewBiography = "This is a placeholder biography describing the life and career of the person for the skeleton loading state across multiple lines."
-
-private let defaultCastCrewBirthday = "January 1, 1970 (55 years old)"
-
-private let defaultCastCrewBirthplace = "Los Angeles, California, USA"
+// MARK: - Cast & Crew View
 
 struct CastCrewView: View {
     @State private var viewModel: CastCrewViewModel
@@ -53,111 +33,99 @@ struct CastCrewView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                // Top area: Back button, full-size person image on left, name, birthday & birthplace on right
-                VStack{
-                    topArea
+        ScreenLoadingReveal(isReady: !viewModel.isLoading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    // Top area: Back button, full-size person image on left, name, birthday & birthplace on right
+                    VStack{
+                        topArea
 
-                    // Overview / biography with 3-line truncation and more/less button
-                    biographyText
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                        .skeleton(when: isBiographyPlaceholderVisible, value: viewModel.overview)
-
-                    infoCapsules
-                        .padding(.top, 6)
-                        .skeleton(when: isInfoPlaceholderVisible, value: viewModel.birthDateFormatted)
-                }
-
-                // Content: Movies & Shows, and Episodes
-                if viewModel.isLoading {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Movies & Shows")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
+                        // Overview / biography with 3-line truncation and more/less button
+                        biographyText
                             .padding(.horizontal, 16)
+                            .padding(.top, 6)
 
-                        MediaGrid(itemIDs: defaultCastCrewMediaItems.compactMap(\.id), namespace: mediaZoomTransition)
-                            .skeleton()
+                        infoCapsules
+                            .padding(.top, 6)
                     }
-                    .transition(.opacity)
-                } else if viewModel.mediaItems.isEmpty && viewModel.episodeItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Movies & Shows")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .padding(.horizontal, 16)
 
-                        EmptyStateView(
-                            icon: "film.stack",
-                            title: "No Media Found",
-                            message: "No movies or TV shows found for \(viewModel.personName)."
-                        )
-                        .padding(.top, 20)
-                    }
-                } else {
-                    Group {
-                        if !viewModel.mediaItems.isEmpty {
+                    // Content: Movies & Shows, and Episodes
+                    if viewModel.mediaItems.isEmpty && viewModel.episodeItems.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Movies & Shows")
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Color.mainOpp)
                                 .padding(.horizontal, 16)
 
-                            LazyVGrid(columns: columns, spacing: 16) {
-                                ForEach(viewModel.mediaItems, id: \.id) { item in
-                                    MediaCard(
-                                        item: item,
-                                        posterURL: item.posterURL(client: serverViewModel.client),
-                                        namespace: mediaZoomTransition,
-                                        onSelect: {
-                                            selectedMediaItem = item
-                                        }
-                                    )
-                                    .equatable()
-                                }
-                            }
-                            .padding(.horizontal, 16)
+                            EmptyStateView(
+                                icon: "film.stack",
+                                title: "No Media Found",
+                                message: "No movies or TV shows found for \(viewModel.personName)."
+                            )
+                            .padding(.top, 20)
                         }
-                    }
+                    } else {
+                        if !viewModel.mediaItems.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Movies & Shows")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(Color.mainOpp)
+                                    .padding(.horizontal, 16)
 
-                    if !viewModel.episodeItems.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Episodes")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(Color.mainOpp)
+                                LazyVGrid(columns: columns, spacing: 16) {
+                                    ForEach(viewModel.mediaItems, id: \.id) { item in
+                                        MediaCard(
+                                            item: item,
+                                            posterURL: item.posterURL(client: serverViewModel.client),
+                                            namespace: mediaZoomTransition,
+                                            onSelect: {
+                                                selectedMediaItem = item
+                                            }
+                                        )
+                                        .equatable()
+                                    }
+                                }
                                 .padding(.horizontal, 16)
-
-                            LazyVGrid(columns: columns, spacing: 16) {
-                                ForEach(viewModel.episodeItems, id: \.id) { episode in
-                                    MediaCard(
-                                        item: episode,
-                                        posterURL: episode.seriesPosterURL(client: serverViewModel.client),
-                                        namespace: mediaZoomTransition,
-                                        onSelect: {
-                                            selectedMediaItem = episode
-                                        },
-                                        imageAspectRatio: MediaAspectRatio.poster
-                                    )
-                                    .equatable()
-                                }
                             }
-                            .padding(.horizontal, 16)
+                        }
+
+                        if !viewModel.episodeItems.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Episodes")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(Color.mainOpp)
+                                    .padding(.horizontal, 16)
+
+                                LazyVGrid(columns: columns, spacing: 16) {
+                                    ForEach(viewModel.episodeItems, id: \.id) { episode in
+                                        MediaCard(
+                                            item: episode,
+                                            posterURL: episode.seriesPosterURL(client: serverViewModel.client),
+                                            namespace: mediaZoomTransition,
+                                            onSelect: {
+                                                selectedMediaItem = episode
+                                            },
+                                            imageAspectRatio: MediaAspectRatio.poster
+                                        )
+                                        .equatable()
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                            }
                         }
                     }
-                    }
-                    .transition(.opacity)
                 }
+                .padding(.bottom, 24)
             }
-            .animation(.skeleton, value: viewModel.isLoading)
-            .padding(.bottom, 24)
-        }
-        .scrollEdgeEffectHidden(scrollOffset <= 0, for: .top)
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, newValue in
-            scrollOffset = newValue
+            .scrollEdgeEffectHidden(scrollOffset <= 0, for: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, newValue in
+                scrollOffset = newValue
+            }
+            .refreshable {
+                await viewModel.loadData()
+            }
         }
         .background(Color.bg.ignoresSafeArea())
         .navigationDestination(item: $selectedMediaItem) { item in
@@ -168,9 +136,6 @@ struct CastCrewView: View {
                 ))
         }
         .task {
-            await viewModel.loadData()
-        }
-        .refreshable {
             await viewModel.loadData()
         }
     }
@@ -210,37 +175,20 @@ struct CastCrewView: View {
 
     // MARK: - Biography
 
-    /// The biography is only masked while there is nothing to show yet: once the details
-    /// resolve the real text fades in place of the placeholder.
-    private var isBiographyPlaceholderVisible: Bool {
-        (viewModel.overview ?? "").isEmpty && viewModel.isLoading
-    }
-
     @ViewBuilder
     private var biographyText: some View {
         if let overview = viewModel.overview, !overview.isEmpty {
             ExpandableText(overview)
-        } else if viewModel.isLoading {
-            ExpandableText(defaultCastCrewBiography)
         }
     }
 
     // MARK: - Info Capsules
-
-    /// Only show the capsule skeletons when neither birthday nor birthplace has resolved yet.
-    private var isInfoPlaceholderVisible: Bool {
-        viewModel.birthDateFormatted == nil
-            && viewModel.birthPlaceFormatted == nil
-            && viewModel.isLoading
-    }
 
     private var infoCapsules: some View {
         ScrollView(.horizontal) {
             HStack {
                 if let birthday = viewModel.birthDateFormatted {
                     InfoCapsule(icon: "calendar", text: birthday)
-                } else if viewModel.isLoading {
-                    InfoCapsule(icon: "calendar", text: defaultCastCrewBirthday)
                 }
 
                 if let birthplace = viewModel.birthPlaceFormatted {
@@ -250,8 +198,6 @@ struct CastCrewView: View {
                         InfoCapsule(icon: "mappin.and.ellipse", text: birthplace)
                     }
                     .buttonStyle(.plain)
-                } else if viewModel.isLoading {
-                    InfoCapsule(icon: "mappin.and.ellipse", text: defaultCastCrewBirthplace)
                 }
             }
         }
@@ -273,14 +219,10 @@ struct CastCrewView: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.fade(duration: 0.3))
-                } else if viewModel.isLoading {
-                    SkeletonBlock(cornerRadius: 16)
                 } else {
                     personPlaceholder
                 }
             }
-        } else if viewModel.isLoading {
-            SkeletonBlock(cornerRadius: 16)
         } else {
             personPlaceholder
         }

@@ -35,9 +35,6 @@ struct TabsView: View {
     @State private var mediaTabViewModel = MediaTabViewModel.shared
     @State private var searchTabViewModel = SearchTabViewModel.shared
 
-    /// Owns the single tab bar overlay shared by every tab's scroll view.
-    @State private var scrollOverlayCoordinator = ScrollOverlayCoordinator()
-
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
@@ -60,7 +57,6 @@ struct TabsView: View {
         .tabViewSearchActivation(.searchTabSelection)
         .background(Color.bg.ignoresSafeArea())
         .environment(\.selectedTab, selectedTab)
-        .environment(scrollOverlayCoordinator)
         .environment(homeTabViewModel)
         .environment(mediaTabViewModel)
         .environment(searchTabViewModel)
@@ -88,17 +84,14 @@ struct TabsView: View {
         }
     }
 
-    /// Keeps the floating download / scroll-to-top bar above the tab bar on every tab.
+    /// Keeps the floating download bar above the tab bar on every tab.
     private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .overlay(alignment: .bottomTrailing) {
                 if selectedTab != .search {
-                    ScrollTabBarOverlay(
-                        isVisible: scrollOverlayCoordinator.isScrollToTopVisible,
-                        action: scrollOverlayCoordinator.scrollToTop
-                    )
-                    .safeAreaPadding(.bottom, 8)
-                    .padding(.trailing, 16)
+                    ScrollTabBarOverlay()
+                        .safeAreaPadding(.bottom, 8)
+                        .padding(.trailing, 16)
                 }
             }
     }

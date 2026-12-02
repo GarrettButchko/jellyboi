@@ -13,14 +13,16 @@ import StatusOverlayKit
 struct JellyBoiLoadingIndicator: View {
     @Environment(\.colorScheme) private var colorScheme
 
-    var size: CGFloat = 56
+    var size: CGFloat = 110
+    /// Very small by default so the mark reads as a quiet loading hint instead of a spinner.
+    var opacity: Double = 0.05
 
     var body: some View {
         AnimatedImage(name: colorScheme == .light ? "jellyFishAniBlack.gif" : "jellyFishAniWhite.gif", bundle: .main)
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .opacity(0.6)
+            .opacity(opacity)
             .rotationEffect(Angle(degrees: 45))
     }
 }

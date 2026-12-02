@@ -9,21 +9,7 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultPlaylistItem = BaseItemDto(
-    id: "default-playlist-item",
-    name: "Playlist Item",
-    type: .movie
-)
-
-private let defaultPlaylistItems: [BaseItemDto] = (0..<6).map { index in
-    BaseItemDto(
-        id: "default-playlist-\(index)",
-        name: defaultPlaylistItem.name,
-        type: defaultPlaylistItem.type
-    )
-}
+// MARK: - Playlist Section
 
 extension MediaDetailView {
 
@@ -35,22 +21,17 @@ extension MediaDetailView {
         displayItem.type == .playlist
     }
 
-    @ViewBuilder
-    var playlistSection: some View {
-        if shouldIncludePlaylist {
-            SectionRow(title: "Playlist Items") {
-                if detailVM.playlistStatus.isLoading {
-                    playlistSkeleton
-                } else {
-                    playlistContent
-                }
-            }
-            .skeleton(when: detailVM.playlistStatus.isLoading, value: detailVM.playlistEntries.count)
-        }
+    private var hasResolvedPlaylist: Bool {
+        detailVM.playlistStatus.isLoaded || detailVM.playlistStatus.isEmpty
     }
 
-    private var playlistSkeleton: some View {
-        MediaGrid(itemIDs: defaultPlaylistItems.compactMap(\.id), namespace: playlistTransition)
+    @ViewBuilder
+    var playlistSection: some View {
+        if shouldIncludePlaylist, hasResolvedPlaylist {
+            SectionRow(title: "Playlist Items") {
+                playlistContent
+            }
+        }
     }
 
     @ViewBuilder

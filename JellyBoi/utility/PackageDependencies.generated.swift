@@ -77,12 +77,6 @@ public enum PackageDependencies {
             url: URL(string: "https://github.com/SDWebImage/SDWebImageSwiftUI")
         ),
         DependencyItem(
-            id: "skeletonui",
-            name: "Skeletonui",
-            version: "2.0.2",
-            url: URL(string: "https://github.com/CSolanaM/SkeletonUI")
-        ),
-        DependencyItem(
             id: "swift-atomics",
             name: "Swift Atomics",
             version: "1.3.1",
@@ -93,18 +87,6 @@ public enum PackageDependencies {
             name: "Swift Collections",
             version: "1.7.4",
             url: URL(string: "https://github.com/apple/swift-collections")
-        ),
-        DependencyItem(
-            id: "swift-custom-dump",
-            name: "Swift Custom Dump",
-            version: "1.7.0",
-            url: URL(string: "https://github.com/pointfreeco/swift-custom-dump")
-        ),
-        DependencyItem(
-            id: "swift-issue-reporting",
-            name: "Swift Issue Reporting",
-            version: "2.1.0",
-            url: URL(string: "https://github.com/pointfreeco/swift-issue-reporting")
         ),
         DependencyItem(
             id: "swift-nio",
@@ -119,28 +101,10 @@ public enum PackageDependencies {
             url: URL(string: "https://github.com/apple/swift-nio-transport-services")
         ),
         DependencyItem(
-            id: "swift-snapshot-testing",
-            name: "Swift Snapshot Testing",
-            version: "1.19.4",
-            url: URL(string: "https://github.com/pointfreeco/swift-snapshot-testing")
-        ),
-        DependencyItem(
-            id: "swift-syntax",
-            name: "Swift Syntax",
-            version: "603.0.2",
-            url: URL(string: "https://github.com/swiftlang/swift-syntax")
-        ),
-        DependencyItem(
             id: "swift-system",
             name: "Swift System",
             version: "1.8.1",
             url: URL(string: "https://github.com/apple/swift-system")
-        ),
-        DependencyItem(
-            id: "xctest-dynamic-overlay",
-            name: "Xctest Dynamic Overlay",
-            version: "1.13.1",
-            url: URL(string: "https://github.com/pointfreeco/xctest-dynamic-overlay")
         ),
     ]
 }

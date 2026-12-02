@@ -28,7 +28,7 @@ extension MediaDetailView {
                 .disabled(isOptionsDisabled)
                 .glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel("Playback Settings")
-                .animation(.skeleton, value: isOptionsDisabled)
+                .animation(.contentReveal, value: isOptionsDisabled)
             }
 
             GlassEffectContainer(spacing: 8) {
@@ -57,11 +57,11 @@ extension MediaDetailView {
                     .contextMenu {
                         playbackMenuContent
                     }
-                    .animation(.skeleton, value: isPlayDisabled)
+                    .animation(.contentReveal, value: isPlayDisabled)
                 }
             }
         }
-        .animation(.skeleton, value: detailVM.progressVisible)
+        .animation(.contentReveal, value: detailVM.progressVisible)
     }
 
     // MARK: - Progress Ring Button
@@ -126,7 +126,7 @@ extension MediaDetailView {
                 detailVM.playMedia(fromBeginning: false)
             },
             onResetProgress: {
-                withAnimation(.skeleton) {
+                withAnimation(.contentReveal) {
                     if isSeriesContainer {
                         detailVM.seriesAlertAction = .resetProgress
                     } else {

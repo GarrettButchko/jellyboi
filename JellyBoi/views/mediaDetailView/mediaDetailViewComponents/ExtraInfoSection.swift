@@ -9,34 +9,15 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private struct DefaultExtraInfoRow {
-    let label: String
-    let value: String
-}
-
-private let defaultExtraInfoRows: [DefaultExtraInfoRow] = [
-    DefaultExtraInfoRow(label: "Genres", value: "Action, Adventure, Science Fiction"),
-    DefaultExtraInfoRow(label: "Director", value: "Director Name"),
-    DefaultExtraInfoRow(label: "Writers", value: "Writer Name"),
-    DefaultExtraInfoRow(label: "Studios", value: "Studio Name")
-]
+// MARK: - Extra Info Section
 
 extension MediaDetailView {
 
     @ViewBuilder
     var extraInfoSection: some View {
-        if !detailVM.hasResolvedItemDetails || detailVM.hasExtraInfo {
-            Group {
-                if detailVM.hasResolvedItemDetails {
-                    extraInfoContent
-                } else {
-                    extraInfoSkeleton
-                }
-            }
-            .padding(.horizontal, 20)
-            .skeleton(when: !detailVM.hasResolvedItemDetails, value: detailVM.hasExtraInfo)
+        if detailVM.hasExtraInfo {
+            extraInfoContent
+                .padding(.horizontal, 20)
         }
     }
 
@@ -44,16 +25,6 @@ extension MediaDetailView {
         Text("Extra Info")
             .font(.system(size: 20, weight: .bold))
             .foregroundStyle(Color.mainOpp)
-    }
-
-    private var extraInfoSkeleton: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            extraInfoTitle
-
-            ForEach(defaultExtraInfoRows, id: \.label) { row in
-                ExtraInfoRow(label: row.label, value: row.value)
-            }
-        }
     }
 
     private var extraInfoContent: some View {

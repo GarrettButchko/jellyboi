@@ -126,8 +126,8 @@ struct MediaCard: View, Equatable {
         imageAspectRatio ?? resolvedItem?.imageAspectRatio ?? MediaAspectRatio.poster
     }
 
-    /// Single-pass calculation of watched, watching, and progress to avoid redundant calculations during scrolling.
-    private func computeWatchState(for item: BaseItemDto) -> (isWatched: Bool, isWatching: Bool, watchProgress: Double?) {
+    /// Single-pass calculation of watched and watching state to avoid redundant calculations during scrolling.
+    private func computeWatchState(for item: BaseItemDto) -> (isWatched: Bool, isWatching: Bool) {
         let watched: Bool
         if item.type == .series {
             watched = item.isSeriesWatched()
@@ -136,20 +136,17 @@ struct MediaCard: View, Equatable {
         }
 
         if watched {
-            return (true, false, 1.0)
+            return (true, false)
         }
 
         let watching: Bool
-        let progress: Double?
         if item.type == .series {
             watching = item.isSeriesInProgress()
-            progress = watching ? item.seriesWatchProgress() : nil
         } else {
             watching = item.isInProgress
-            progress = watching ? item.watchProgress : nil
         }
 
-        return (false, watching, progress)
+        return (false, watching)
     }
 
     private func playAction(fromBeginning: Bool) {
@@ -190,7 +187,7 @@ struct MediaCard: View, Equatable {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         } else if let item = resolvedItem {
             let state = computeWatchState(for: item)
-            cardButton(item: item, isWatched: state.isWatched, isWatching: state.isWatching, watchProgress: state.watchProgress)
+            cardButton(item: item, isWatched: state.isWatched, isWatching: state.isWatching)
         } else {
             posterImageView(url: posterURL)
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
@@ -199,7 +196,7 @@ struct MediaCard: View, Equatable {
     }
 
     @ViewBuilder
-    private func cardButton(item: BaseItemDto, isWatched: Bool, isWatching: Bool, watchProgress: Double?) -> some View {
+    private func cardButton(item: BaseItemDto, isWatched: Bool, isWatching: Bool) -> some View {
         let resolvedPosterURL = posterURL ?? serverViewModel?.client.flatMap { client in
             if preferSeriesPosterForEpisodes && item.type == .episode {
                 return item.seriesPosterURL(client: client) ?? item.posterURL(client: client)
@@ -214,10 +211,6 @@ struct MediaCard: View, Equatable {
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 6) {
-                        if AppPreferences.shared.showProgressBar, let progress = watchProgress, !isWatched && isWatching && Int(progress * 100) > 0 {
-                            ProgressBar(progress: progress, barWidth: 40)
-                                .transition(.scale(scale: 0.8).combined(with: .opacity))
-                        }
                         if let episodeTitle = item.formattedEpisodeNumber {
                             EpisodeBadge(text: episodeTitle)
                         }

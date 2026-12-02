@@ -9,27 +9,7 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultEpisode = BaseItemDto(
-    id: "default-episode",
-    indexNumber: 1,
-    name: "Episode Title",
-    overview: "Episode overview text description.",
-    parentIndexNumber: 1,
-    type: .episode
-)
-
-private let defaultEpisodes: [BaseItemDto] = (0..<5).map { index in
-    BaseItemDto(
-        id: "default-episode-\(index)",
-        indexNumber: index + 1,
-        name: defaultEpisode.name,
-        overview: defaultEpisode.overview,
-        parentIndexNumber: defaultEpisode.parentIndexNumber,
-        type: defaultEpisode.type
-    )
-}
+// MARK: - Episodes Section
 
 extension MediaDetailView {
 
@@ -60,7 +40,7 @@ extension MediaDetailView {
     private var shouldIncludeEpisodes: Bool {
         !detailVM.isEpisodesHidden
             && displayItem.type == .series
-            && (!detailVM.episodes.isEmpty || detailVM.episodesStatus.isLoading)
+            && !detailVM.episodes.isEmpty
     }
 
     @ViewBuilder
@@ -75,14 +55,8 @@ extension MediaDetailView {
                         }
                     }
                 ) {
-                    if detailVM.episodesStatus.isLoading {
-                        episodesSkeleton
-                    } else {
-                        episodesContent(detailVM.episodes)
-                    }
+                    episodesContent(detailVM.episodes)
                 }
-                .skeleton(when: detailVM.episodesStatus.isLoading, value: detailVM.episodes.count)
-                .animation(.skeleton, value: detailVM.seasons.count)
                 .task(id: detailVM.episodes.count) {
                     guard !detailVM.hasInitialEpisodeScrolled, !detailVM.episodes.isEmpty else { return }
                     if let targetID = detailVM.nextPlayableItem {
@@ -100,33 +74,13 @@ extension MediaDetailView {
                           let newEpisodeID,
                           let sIdx = detailVM.seasonIndex(for: newEpisodeID) else { return }
                     if detailVM.selectedSeasonIndex != sIdx {
-                        withAnimation(.skeleton) {
+                        withAnimation(.contentReveal) {
                             detailVM.selectedSeasonIndex = sIdx
                         }
                     }
                 }
             }
         }
-    }
-    
-    private var episodesSkeleton: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(defaultEpisodes, id: \.id) { episode in
-                    let cardWidth = episodeCardHeight * MediaAspectRatio.thumbnail
-                    MediaCard(
-                        item: episode,
-                        posterURL: nil,
-                        imageAspectRatio: MediaAspectRatio.thumbnail
-                    )
-                    .frame(width: cardWidth, height: episodeCardHeight)
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: episodeCardHeight)
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
     }
     
     private func episodesContent(_ episodeIDs: [String]) -> some View {
@@ -176,7 +130,7 @@ extension MediaDetailView {
                 let season = detailVM.seasons[index]
                 let isSelected = (index == detailVM.selectedSeasonIndex)
                 Button {
-                    withAnimation(.skeleton) {
+                    withAnimation(.contentReveal) {
                         detailVM.selectedSeasonIndex = index
                         if let firstEpID = detailVM.firstEpisode(forSeasonIndex: index)?.id {
                             detailVM.scrolledEpisodeID = firstEpID

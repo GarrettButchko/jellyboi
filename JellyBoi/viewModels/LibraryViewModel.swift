@@ -215,6 +215,8 @@ class LibraryViewModel {
     }
 
     private(set) var isLoading = false
+    /// True once the first library fetch attempt has finished (successfully or not).
+    private(set) var hasLoadedOnce = false
     var errorMessage: String?
 
     var isLibraryEmpty: Bool { movieIDs.isEmpty && tvShowIDs.isEmpty && episodeIDs.isEmpty }
@@ -233,7 +235,10 @@ class LibraryViewModel {
         self.currentClient = client
         guard !isLoading else { return }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            hasLoadedOnce = true
+        }
 
         if let userID {
             self.currentUserID = userID

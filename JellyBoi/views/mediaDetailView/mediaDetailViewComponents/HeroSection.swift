@@ -79,13 +79,13 @@ extension MediaDetailView {
 
                 WebImage(
                     url: url,
-                    transaction: Transaction(animation: .skeleton)
+                    transaction: Transaction(animation: .contentReveal)
                 ) { phase in
                     if let image = phase.image {
                         image
                             .resizable()
                             .scaledToFill()
-                            .transition(.skeleton)
+                            .transition(.opacity)
                     }
                 }
                 .onSuccess { image, _, _ in

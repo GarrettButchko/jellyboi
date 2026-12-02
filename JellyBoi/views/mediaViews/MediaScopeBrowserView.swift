@@ -9,8 +9,6 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-private let defaultMediaGridItemIDs: [String] = (0..<12).map { "default-media-\($0)" }
-
 /// Shared scoped media browser used by both `MediaView` (online) and `OfflineMediaView` (offline).
 struct MediaScopeBrowserView<BottomOverlay: View>: View {
     let viewModel: MediaTabViewModel
@@ -181,11 +179,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
     ) -> some View {
         Group {
             if itemIDs.isEmpty {
-                if !isOffline, viewModel.isLoading {
-                    MediaGrid(itemIDs: defaultMediaGridItemIDs, namespace: zoomTransition)
-                        .skeleton()
-                        .transition(.opacity)
-                } else if !isOffline, let error = viewModel.errorMessage {
+                if !isOffline, let error = viewModel.errorMessage {
                     EmptyStateView(
                         icon: "wifi.exclamationmark",
                         title: "Couldn't load library",
@@ -212,18 +206,13 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                     .transition(.opacity)
             }
         }
-        .animation(.skeleton, value: viewModel.isLoading)
     }
 
     @ViewBuilder
     private var favoritesContent: some View {
         let sections = viewModel.sections(for: .favorites, isOffline: isOffline)
         Group {
-            if !isOffline, viewModel.isLoading && sections.isEmpty {
-                MediaGrid(itemIDs: defaultMediaGridItemIDs, namespace: zoomTransition)
-                    .skeleton()
-                    .transition(.opacity)
-            } else if sections.isEmpty {
+            if sections.isEmpty {
                 EmptyStateView(
                     icon: scope.emptyIcon,
                     title: scope.emptyTitle(isOffline: isOffline),
@@ -233,7 +222,6 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                 sectionsView(sections)
             }
         }
-        .animation(.skeleton, value: viewModel.isLoading)
     }
 
     @ViewBuilder

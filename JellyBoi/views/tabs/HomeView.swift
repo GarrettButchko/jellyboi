@@ -17,8 +17,6 @@ final class HomeHeroCoordinator {
     var heroItemID: String? = nil
 }
 
-private let defaultHomeItemIDs: [String] = (0..<8).map { "default-home-\($0)" }
-
 struct HomeView: View {
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
@@ -53,28 +51,12 @@ struct HomeView: View {
                                         }
                                     }
                                 }
-                            } else if viewModel.isLoading && viewModel.isLibraryEmpty {
-                                #if DEBUG
-                                let isCarouselHidden = DebugSettings.shared.hideCarousel || DebugSettings.shared.hideAllHomeRows
-                                #else
-                                let isCarouselHidden = false
-                                #endif
-                                if preferences.showHomeCarousel && !isCarouselHidden {
-                                    Carousel.Placeholder()
-                                        .transition(.opacity)
-                                }
-                                HomeStatsRow.default
-                                    .skeleton()
-                                    .transition(.opacity)
-                                ForEach(0..<3, id: \.self) { _ in
-                                    SectionRow(
-                                        title: "Movies & Shows",
-                                        itemIDs: defaultHomeItemIDs,
-                                        namespace: zoomTransition
-                                    )
-                                    .skeleton()
-                                    .transition(.opacity)
-                                }
+                            } else if viewModel.isLibraryEmpty {
+                                EmptyStateView(
+                                    icon: "film.stack",
+                                    title: "No Media Yet",
+                                    message: "Add movies or TV shows to your Jellyfin server to see them here."
+                                )
                             } else {
                                 if preferences.showHomeCarousel && !viewModel.carouselItemIDs.isEmpty {
                                     Carousel(
@@ -139,7 +121,6 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        .animation(.skeleton, value: viewModel.isLoading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(alignment: .top) {
                             HomeHeroBackdrop(

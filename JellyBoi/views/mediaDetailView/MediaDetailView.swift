@@ -60,34 +60,51 @@ struct MediaDetailView: View {
         detailVM.displayItem ?? detailVM.sourceItem ?? BaseItemDto()
     }
 
+    /// The page waits for every section that belongs to this item type to finish loading, so the
+    /// whole detail screen fades in at once instead of filling in section by section.
+    private var isDetailReady: Bool {
+        guard detailVM.hasResolvedItemDetails else { return false }
+        guard isResolved(detailVM.secondaryStatus) else { return false }
+        if displayItem.type == .series, !isResolved(detailVM.episodesStatus) { return false }
+        if displayItem.type == .boxSet, !isResolved(detailVM.collectionStatus) { return false }
+        if displayItem.type == .playlist, !isResolved(detailVM.playlistStatus) { return false }
+        return true
+    }
+
+    private func isResolved(_ status: DetailSectionStatus) -> Bool {
+        status.isLoaded || status.isEmpty
+    }
+
     var body: some View {
         @Bindable var detailVM = detailVM
-        ScrollToTopScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                heroSection
+        ScreenLoadingReveal(isReady: isDetailReady) {
+            ScrollToTopScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    heroSection
 
-                VStack(alignment: .leading, spacing: 24) {
-                    overviewSection
+                    VStack(alignment: .leading, spacing: 24) {
+                        overviewSection
 
-                    if displayItem.type == .series {
-                        episodesSection
+                        if displayItem.type == .series {
+                            episodesSection
+                        }
+                        castSection
+                        specialFeaturesSection
+                        if displayItem.type == .boxSet {
+                            collectionSection
+                        }
+                        if displayItem.type == .playlist {
+                            playlistSection
+                        }
+                        similarItemsSection
+                        tagsSection
+                        extraInfoSection
                     }
-                    castSection
-                    specialFeaturesSection
-                    if displayItem.type == .boxSet {
-                        collectionSection
-                    }
-                    if displayItem.type == .playlist {
-                        playlistSection
-                    }
-                    similarItemsSection
-                    tagsSection
-                    extraInfoSection
+                    .padding(.top, 16)
                 }
-                .padding(.top, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(.contentReveal, value: detailVM.heroAspectRatio)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(.skeleton, value: detailVM.heroAspectRatio)
         }
         .background(Color.bg.ignoresSafeArea())
         .toolbar {
@@ -107,14 +124,14 @@ struct MediaDetailView: View {
         ) {
             if detailVM.downloadAlertAction == .cancel {
                 Button("Cancel Download", role: .destructive) {
-                    withAnimation(.skeleton) {
+                    withAnimation(.contentReveal) {
                         detailVM.cancelDownload()
                     }
                 }
                 Button("Keep Downloading", role: .cancel) { }
             } else {
                 Button("Remove", role: .destructive) {
-                    withAnimation(.skeleton) {
+                    withAnimation(.contentReveal) {
                         detailVM.deleteDownload()
                     }
                 }

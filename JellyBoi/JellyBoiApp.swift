@@ -110,17 +110,11 @@ struct JellyBoiApp: App {
         UISwitch.appearance().onTintColor = .systemGreen
         #endif
         AppLogRecorder.shared.start()
-        StatusOverlayKit.defaultLoadingIndicator = {
-            AnyView(JellyBoiLoadingIndicator())
-        }
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .statusOverlayLoadingIndicator {
-                    JellyBoiLoadingIndicator()
-                }
                 .environment(serverViewModel)
                 .environment(libraryViewModel)
                 .environment(playbackManager)

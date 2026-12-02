@@ -9,21 +9,7 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultSpecialFeature = BaseItemDto(
-    id: "default-feature",
-    name: "Special Feature Title",
-    type: .video
-)
-
-private let defaultSpecialFeatures: [BaseItemDto] = (0..<4).map { index in
-    BaseItemDto(
-        id: "default-feature-\(index)",
-        name: defaultSpecialFeature.name,
-        type: defaultSpecialFeature.type
-    )
-}
+// MARK: - Special Features Section
 
 extension MediaDetailView {
 
@@ -37,46 +23,11 @@ extension MediaDetailView {
 
     @ViewBuilder
     var specialFeaturesSection: some View {
-        if !detailVM.isSpecialFeaturesHidden,
-           detailVM.secondaryStatus.isLoading || !detailVM.specialFeatures.isEmpty {
+        if !detailVM.isSpecialFeaturesHidden, !detailVM.specialFeatures.isEmpty {
             SectionRow(title: "Special Features") {
-                if detailVM.secondaryStatus.isLoading {
-                    specialFeaturesSkeleton
-                } else {
-                    specialFeaturesContent(detailVM.specialFeatures)
-                }
+                specialFeaturesContent(detailVM.specialFeatures)
             }
-            .skeleton(when: detailVM.secondaryStatus.isLoading, value: detailVM.specialFeatures.count)
         }
-    }
-
-    private var specialFeaturesSkeleton: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(defaultSpecialFeatures, id: \.id) { feature in
-                    let cardWidth = specialFeatureCardHeight * MediaAspectRatio.thumbnail
-                    VStack(alignment: .leading, spacing: 6) {
-                        MediaCard(
-                            item: feature,
-                            posterURL: nil,
-                            imageAspectRatio: MediaAspectRatio.thumbnail
-                        )
-                        .frame(width: cardWidth, height: specialFeatureCardHeight)
-
-                        Text(feature.name ?? "")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color.mainOpp)
-                            .lineLimit(2)
-                            .frame(width: cardWidth, alignment: .leading)
-                    }
-                    .frame(width: cardWidth)
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: specialFeatureItemHeight)
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
     }
 
     private func specialFeaturesContent(_ featureIDs: [String]) -> some View {

@@ -21,7 +21,7 @@ struct PlaybackLoadingOverlay: View {
                 Spacer()
                 
                 VStack(spacing: 20) {
-                    JellyBoiLoadingIndicator()
+                    JellyBoiLoadingIndicator(size: 56, opacity: 0.6)
                     
                     Text(message)
                         .font(.system(.subheadline, weight: .medium))

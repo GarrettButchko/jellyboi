@@ -11,17 +11,11 @@ import SwiftUI
 /// This prevents continuous per-frame re-evaluations and frame drops.
 public struct ScrollToTopScrollState: Equatable, Sendable {
     public var showTitle: Bool
-    public var showBottomBar: Bool
 
     public var isHeaderCollapsed: Bool { showTitle }
-    public var showScrollToTop: Bool { showBottomBar }
 
-    public init(
-        showTitle: Bool = false,
-        showBottomBar: Bool = false
-    ) {
+    public init(showTitle: Bool = false) {
         self.showTitle = showTitle
-        self.showBottomBar = showBottomBar
     }
 }
 
@@ -29,7 +23,6 @@ public struct ScrollToTopScrollState: Equatable, Sendable {
 @MainActor
 private final class ScrollStateCoordinator {
     var showTitle: Bool = false
-    var showBottomBar: Bool = false
 }
 
 private struct HeaderContainer<Header: View>: View {
@@ -41,31 +34,13 @@ private struct HeaderContainer<Header: View>: View {
     }
 }
 
-/// Renders the overlay locally for hosts that don't provide a
-/// `ScrollOverlayCoordinator` (previews, or screens presented outside the tab
-/// view). Inside the tab view the overlay lives in the tab bar accessory.
-private struct ScrollOverlayContainer: View {
-    let coordinator: ScrollStateCoordinator
-    let onScrollToTop: () -> Void
-
-    var body: some View {
-        ScrollTabBarOverlay(
-            isVisible: coordinator.showBottomBar,
-            action: onScrollToTop
-        )
-        .safeAreaPadding(.bottom, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    }
-}
-
-/// A reusable `ScrollView` wrapper that integrates a floating "Top" scroll-to-top button,
-/// tracks discrete scroll thresholds to prevent 120Hz view re-renders and frame drops,
-/// handles dynamic content insets for headers and the floating button,
-/// and provides programmatic scroll-to-top support via `ScrollViewReader` without affecting normal scrolling.
+/// A reusable `ScrollView` wrapper that tracks discrete scroll thresholds to prevent
+/// 120Hz view re-renders and frame drops, handles dynamic content insets for headers,
+/// and provides programmatic scroll-to-top support via `ScrollViewReader` without
+/// affecting normal scrolling.
 public struct ScrollToTopScrollView<Content: View, Header: View>: View {
     private static var topAnchorID: String { "ScrollToTopScrollView.topAnchor" }
     private static var titleCollapseThreshold: CGFloat { 40 }
-    private static var bottomBarThreshold: CGFloat { 300 }
 
     private let topInset: CGFloat
     private let bottomInset: CGFloat
@@ -76,9 +51,6 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
     private var isHeaderCollapsed: Binding<Bool>?
 
     @State private var coordinator = ScrollStateCoordinator()
-    @State private var overlaySourceID = UUID()
-
-    @Environment(ScrollOverlayCoordinator.self) private var overlayCoordinator: ScrollOverlayCoordinator?
 
     public init(
         position: Binding<ScrollPosition>? = nil,
@@ -132,50 +104,19 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
                 .onScrollGeometryChange(for: ScrollToTopScrollState.self) { geometry in
                     let offset = geometry.contentOffset.y + geometry.contentInsets.top
                     return ScrollToTopScrollState(
-                        showTitle: offset > Self.titleCollapseThreshold,
-                        showBottomBar: offset > Self.bottomBarThreshold
+                        showTitle: offset > Self.titleCollapseThreshold
                     )
                 } action: { _, newState in
                     if coordinator.showTitle != newState.showTitle {
                         coordinator.showTitle = newState.showTitle
                         isHeaderCollapsed?.wrappedValue = newState.showTitle
                     }
-                    if coordinator.showBottomBar != newState.showBottomBar {
-                        coordinator.showBottomBar = newState.showBottomBar
-                        overlayCoordinator?.updateScrollToTopVisibility(
-                            newState.showBottomBar,
-                            for: overlaySourceID
-                        )
-                    }
                 }
 
                 HeaderContainer(coordinator: coordinator, header: header)
-
-                // The tab view owns the overlay through its bottom accessory and
-                // renders a single instance for every tab. Only draw it locally
-                // when no shared coordinator is available.
-                if overlayCoordinator == nil {
-                    ScrollOverlayContainer(coordinator: coordinator) {
-                        withAnimation {
-                            proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                        }
-                    }
-                }
             }
             .onAppear {
                 isHeaderCollapsed?.wrappedValue = coordinator.showTitle
-                overlayCoordinator?.activate(
-                    overlaySourceID,
-                    isScrollToTopVisible: coordinator.showBottomBar,
-                    scrollToTop: {
-                        withAnimation {
-                            proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                        }
-                    }
-                )
-            }
-            .onDisappear {
-                overlayCoordinator?.deactivate(overlaySourceID)
             }
             .onChange(of: externalPosition?.wrappedValue) { _, newValue in
                 guard let newValue, newValue != ScrollPosition() else { return }

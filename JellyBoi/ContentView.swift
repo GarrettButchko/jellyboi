@@ -38,7 +38,9 @@ struct ContentView: View {
                     .transition(.opacity)
                 } else {
                     ZStack {
-                        TabsView()
+                        ScreenLoadingReveal(isReady: libraryReady) {
+                            TabsView()
+                        }
 
                         if isOffline {
                             OfflineMediaView(onRetry: {
@@ -70,9 +72,6 @@ struct ContentView: View {
                     }
                 )
             }
-        }
-        .statusOverlayLoadingIndicator {
-            JellyBoiLoadingIndicator()
         }
         .animation(statusOverlaySpring, value: playbackManager.isPreparing)
         .alert(
@@ -230,6 +229,12 @@ struct ContentView: View {
                 AddToPlaylistSheet(item: item)
             }
         }
+    }
+
+    /// The tab UI stays hidden until the library has finished its first load, so the whole
+    /// view can fade in complete instead of filling in piece by piece.
+    private var libraryReady: Bool {
+        libraryViewModel.hasLoadedOnce || !libraryViewModel.itemsByID.isEmpty
     }
 
     /// Keeps the socket pointed at the current server and refreshes the library after a scan.

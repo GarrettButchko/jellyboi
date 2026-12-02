@@ -361,54 +361,52 @@ class MediaDetailViewModel {
         let isEpisode = currentItem.type == .episode
 
         if !NetworkMonitor.shared.isConnected {
-            withAnimation(.skeleton) {
-                self.detailedItem = currentItem
-                self.primaryDetailsStatus = .loaded
-                self.cast = (currentItem.people ?? []).filter { $0.type == .actor }
+            self.detailedItem = currentItem
+            self.primaryDetailsStatus = .loaded
+            self.cast = (currentItem.people ?? []).filter { $0.type == .actor }
 
-                if let sources = currentItem.mediaSources, !sources.isEmpty {
-                    self.mediaSources = sources
-                    configureInitialStreamSelection()
-                }
+            if let sources = currentItem.mediaSources, !sources.isEmpty {
+                self.mediaSources = sources
+                configureInitialStreamSelection()
+            }
 
-                if isSeries {
-                    let downloadedEps = downloadManager.downloadedEpisodes
-                        .filter { ($0.seriesID ?? $0.parentBackdropItemID) == itemID }
-                        .sortedBySeasonAndEpisode()
-                    for ep in downloadedEps {
-                        if let id = ep.id {
-                            library[id] = ep
-                        }
+            if isSeries {
+                let downloadedEps = downloadManager.downloadedEpisodes
+                    .filter { ($0.seriesID ?? $0.parentBackdropItemID) == itemID }
+                    .sortedBySeasonAndEpisode()
+                for ep in downloadedEps {
+                    if let id = ep.id {
+                        library[id] = ep
                     }
-                    self.episodes = downloadedEps.compactMap(\.id)
-                    self.episodesStatus = downloadedEps.isEmpty ? .empty : .loaded
-                    self.seasons = Self.deriveSeasons(from: downloadedEps, seriesID: itemID)
-                } else {
-                    self.episodes = []
-                    self.episodesStatus = .empty
                 }
+                self.episodes = downloadedEps.compactMap(\.id)
+                self.episodesStatus = downloadedEps.isEmpty ? .empty : .loaded
+                self.seasons = Self.deriveSeasons(from: downloadedEps, seriesID: itemID)
+            } else {
+                self.episodes = []
+                self.episodesStatus = .empty
+            }
 
-                self.specialFeatures = []
-                self.similarItems = []
-                self.secondaryStatus = .empty
+            self.specialFeatures = []
+            self.similarItems = []
+            self.secondaryStatus = .empty
 
-                if isBoxSet {
-                    let downloadedIDs = offlineGroupChildIDs(for: itemID)
-                    self.collectionItems = downloadedIDs
-                    self.collectionStatus = downloadedIDs.isEmpty ? .empty : .loaded
-                } else {
-                    self.collectionItems = []
-                    self.collectionStatus = .empty
-                }
+            if isBoxSet {
+                let downloadedIDs = offlineGroupChildIDs(for: itemID)
+                self.collectionItems = downloadedIDs
+                self.collectionStatus = downloadedIDs.isEmpty ? .empty : .loaded
+            } else {
+                self.collectionItems = []
+                self.collectionStatus = .empty
+            }
 
-                if isPlaylist {
-                    let downloadedEntries = offlineGroupChildIDs(for: itemID).compactMap { library[$0] }
-                    self.playlistEntries = downloadedEntries
-                    self.playlistStatus = downloadedEntries.isEmpty ? .empty : .loaded
-                } else {
-                    self.playlistEntries = []
-                    self.playlistStatus = .empty
-                }
+            if isPlaylist {
+                let downloadedEntries = offlineGroupChildIDs(for: itemID).compactMap { library[$0] }
+                self.playlistEntries = downloadedEntries
+                self.playlistStatus = downloadedEntries.isEmpty ? .empty : .loaded
+            } else {
+                self.playlistEntries = []
+                self.playlistStatus = .empty
             }
             return
         }
@@ -441,28 +439,26 @@ class MediaDetailViewModel {
         let fetchedItem = await fetchedItemTask
         guard !Task.isCancelled else { return }
 
-        withAnimation(.skeleton) {
-            let activeItem = fetchedItem ?? currentItem
-            if let fetchedItem {
-                library[itemID] = fetchedItem
-                self.detailedItem = fetchedItem
+        let activeItem = fetchedItem ?? currentItem
+        if let fetchedItem {
+            library[itemID] = fetchedItem
+            self.detailedItem = fetchedItem
 
-                if let sources = activeItem.mediaSources, !sources.isEmpty {
-                    self.mediaSources = sources
-                    configureInitialStreamSelection()
-                }
-
-                if !hasDetectedBitmapRatio, let ratio = activeItem.primaryImageAspectRatio, ratio > 0 {
-                    let newRatio = CGFloat(ratio)
-                    if abs(heroAspectRatio - newRatio) > 0.02 {
-                        heroAspectRatio = newRatio
-                    }
-                }
+            if let sources = activeItem.mediaSources, !sources.isEmpty {
+                self.mediaSources = sources
+                configureInitialStreamSelection()
             }
 
-            self.cast = (isBoxSet || isPlaylist) ? [] : (activeItem.people ?? []).filter { $0.type == .actor }
-            self.primaryDetailsStatus = .loaded
+            if !hasDetectedBitmapRatio, let ratio = activeItem.primaryImageAspectRatio, ratio > 0 {
+                let newRatio = CGFloat(ratio)
+                if abs(heroAspectRatio - newRatio) > 0.02 {
+                    heroAspectRatio = newRatio
+                }
+            }
         }
+
+        self.cast = (isBoxSet || isPlaylist) ? [] : (activeItem.people ?? []).filter { $0.type == .actor }
+        self.primaryDetailsStatus = .loaded
 
         _ = await seriesOrCollectionTask
         guard !Task.isCancelled else { return }
@@ -478,17 +474,13 @@ class MediaDetailViewModel {
             let (similar, features) = await (similarFetch, featuresFetch)
             guard !Task.isCancelled else { return }
 
-            withAnimation(.skeleton) {
-                self.similarItems = similar
-                self.specialFeatures = features
-                self.secondaryStatus = (similar.isEmpty && features.isEmpty) ? .empty : .loaded
-            }
+            self.similarItems = similar
+            self.specialFeatures = features
+            self.secondaryStatus = (similar.isEmpty && features.isEmpty) ? .empty : .loaded
         } else {
-            withAnimation(.skeleton) {
-                self.similarItems = []
-                self.specialFeatures = []
-                self.secondaryStatus = .empty
-            }
+            self.similarItems = []
+            self.specialFeatures = []
+            self.secondaryStatus = .empty
         }
     }
 

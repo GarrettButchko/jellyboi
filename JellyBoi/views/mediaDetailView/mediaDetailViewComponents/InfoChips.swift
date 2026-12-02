@@ -23,17 +23,7 @@ extension MediaDetailView {
         }
     }
 
-    // MARK: - Skeleton Default Items
-
-    private static let defaultInfoChip = InfoChipItem(icon: "star.fill", text: "8.5")
-
-    private static let defaultInfoChips: [InfoChipItem] = [
-        defaultInfoChip,
-        InfoChipItem(text: "2024"),
-        InfoChipItem(icon: "clock", text: "2h 15m"),
-        InfoChipItem(text: "4K UHD"),
-        InfoChipItem(icon: "speaker.wave.2", text: "Dolby Atmos")
-    ]
+    // MARK: - Chips
 
     var infoChipData: [InfoChipItem] {
         var chips: [InfoChipItem] = []
@@ -70,18 +60,7 @@ extension MediaDetailView {
 
     @ViewBuilder
     var infoChipsScrollView: some View {
-        let chips = infoChipData
-        ZStack(alignment: .topLeading) {
-            if detailVM.primaryDetailsStatus.isLoading {
-                content(chips: Self.defaultInfoChips)
-            } else {
-                content(chips: chips)
-            }
-        }
-        .skeleton(
-            when: detailVM.primaryDetailsStatus.isLoading,
-            value: infoChipData.count
-        )
+        content(chips: infoChipData)
     }
 
     @ViewBuilder

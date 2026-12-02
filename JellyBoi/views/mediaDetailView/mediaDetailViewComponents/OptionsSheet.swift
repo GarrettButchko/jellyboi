@@ -13,10 +13,8 @@ import JellyfinAPI
 extension MediaDetailView {
 
     var optionsSheet: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if detailVM.isLoadingPlaybackOptions {
-                optionsSkeleton
-            } else {
+        ScreenLoadingReveal(isReady: !detailVM.isLoadingPlaybackOptions) {
+            VStack(alignment: .leading, spacing: 18) {
                 // Dropdown 1: Movie Version (shown when multiple movie files exist)
                 if detailVM.hasMultipleMediaSources {
                     versionDropdown
@@ -39,10 +37,9 @@ extension MediaDetailView {
                 resetButton
                     .transition(.opacity)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
         }
-        .animation(.skeleton, value: detailVM.isLoadingPlaybackOptions)
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { newHeight in
@@ -54,32 +51,6 @@ extension MediaDetailView {
             let itemID = detailVM.playableItemID
             guard !itemID.isEmpty else { return }
             await detailVM.loadPlaybackOptions(itemID: itemID)
-        }
-    }
-
-    // MARK: - Skeleton View
-
-    private var optionsSkeleton: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if detailVM.hasMultipleMediaSources {
-                dropdownSkeletonRow(label: "Version", icon: "film.stack", value: "Default Version")
-            }
-            dropdownSkeletonRow(label: "Quality", icon: "film", value: "Auto (1080p)")
-            dropdownSkeletonRow(label: "Audio", icon: "speaker.wave.2", value: "English (Default)")
-            dropdownSkeletonRow(label: "Subtitles", icon: "captions.bubble", value: "None")
-        }
-        .skeleton()
-        .transition(.opacity)
-    }
-
-    private func dropdownSkeletonRow(label: String, icon: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(.footnote, design: .rounded, weight: .semibold))
-                .foregroundStyle(Color.mainOpp.opacity(0.55))
-                .padding(.horizontal, 4)
-
-            dropdownLabel(icon: icon, value: value)
         }
     }
 

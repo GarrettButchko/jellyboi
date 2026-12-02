@@ -9,37 +9,20 @@ import SwiftUI
 import BaseColors
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultSimilarItem = BaseItemDto(
-    id: "default-similar-item",
-    name: "Media Title",
-    type: .movie
-)
-
-private let defaultSimilarItems: [BaseItemDto] = (0..<8).map { index in
-    BaseItemDto(
-        id: "default-similar-\(index)",
-        name: defaultSimilarItem.name,
-        type: defaultSimilarItem.type
-    )
-}
+// MARK: - Similar Items Section
 
 extension MediaDetailView {
 
+    private var hasResolvedSimilarItems: Bool {
+        detailVM.secondaryStatus.isLoaded || detailVM.secondaryStatus.isEmpty
+    }
+
     @ViewBuilder
     var similarItemsSection: some View {
-        if !detailVM.areSimilarItemsHidden && (!detailVM.similarItems.isEmpty || detailVM.secondaryStatus.isLoading){
+        if !detailVM.areSimilarItemsHidden, hasResolvedSimilarItems, !detailVM.similarItems.isEmpty {
             SectionRow(title: "More Like This") {
-                if detailVM.secondaryStatus.isLoading {
-                    SectionRowMediaList(
-                        itemIDs: defaultSimilarItems.compactMap(\.id)
-                    )
-                } else {
-                    similarItemsContent
-                }
+                similarItemsContent
             }
-            .skeleton(when: detailVM.secondaryStatus.isLoading, value: detailVM.similarItems.count)
         }
     }
 

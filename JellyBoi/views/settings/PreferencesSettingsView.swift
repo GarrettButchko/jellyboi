@@ -88,39 +88,6 @@ struct PreferencesSettingsView: View {
                 Text("Display the featured carousel at the top of the Home tab.")
             }
 
-            // MARK: - Progress Bar Section
-            Section {
-                Toggle(isOn: $bindablePreferences.showProgressBar) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.indigo.gradient)
-                                .frame(width: 30, height: 30)
-
-                            Image(systemName: "chart.bar.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Glass Progress Bar")
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                                .foregroundStyle(Color.mainOpp)
-
-                            Text("Show on media cards & carousel")
-                                .font(.system(.caption, design: .rounded))
-                                .foregroundStyle(Color.mainOpp.opacity(0.6))
-                        }
-                    }
-                }
-                .tint(.green)
-                .padding(.vertical, 2)
-            } header: {
-                Text("Playback & Progress")
-            } footer: {
-                Text("When enabled, an ambient frosted glass bar indicates your watch progress on poster cards and the hero carousel.")
-            }
-
             // MARK: - Blurred Backgrounds Section
             Section {
                 Toggle(isOn: $bindablePreferences.showHomeBlurredBackdrop) {

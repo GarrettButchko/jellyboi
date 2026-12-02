@@ -63,17 +63,10 @@ public final class AppPreferences: @unchecked Sendable {
     public static let shared = AppPreferences()
 
     private enum Keys {
-        static let showGlassProgressBar = "app_pref_show_glass_progress_bar"
         static let showHomeCarousel = "app_pref_show_home_carousel"
         static let showHomeBlurredBackdrop = "app_pref_show_home_blurred_backdrop"
         static let showDetailBlurredBackdrop = "app_pref_show_detail_blurred_backdrop"
         static let accentColor = "app_pref_accent_color"
-    }
-
-    public var showProgressBar: Bool {
-        didSet {
-            UserDefaults.standard.set(showProgressBar, forKey: Keys.showGlassProgressBar)
-        }
     }
 
     public var showHomeCarousel: Bool {
@@ -107,12 +100,6 @@ public final class AppPreferences: @unchecked Sendable {
     public init() {
         let defaults = UserDefaults.standard
 
-        if defaults.object(forKey: Keys.showGlassProgressBar) == nil {
-            self.showProgressBar = true
-        } else {
-            self.showProgressBar = defaults.bool(forKey: Keys.showGlassProgressBar)
-        }
-
         if defaults.object(forKey: Keys.showHomeCarousel) == nil {
             self.showHomeCarousel = true
         } else {
@@ -140,7 +127,6 @@ public final class AppPreferences: @unchecked Sendable {
     }
 
     public func resetToDefaults() {
-        showProgressBar = true
         showHomeCarousel = true
         showHomeBlurredBackdrop = true
         showDetailBlurredBackdrop = true

@@ -10,61 +10,25 @@ import BaseColors
 import SDWebImageSwiftUI
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultCastPerson = BaseItemPerson(
-    id: "default-cast-person",
-    name: "Cast Member",
-    role: "Character Role",
-    type: .actor
-)
-
-private let defaultCastPeople: [BaseItemPerson] = (0..<8).map { index in
-    BaseItemPerson(
-        id: "default-cast-\(index)",
-        name: defaultCastPerson.name,
-        role: defaultCastPerson.role,
-        type: defaultCastPerson.type
-    )
-}
+// MARK: - Cast Section
 
 extension MediaDetailView {
 
-    /// The cast row is shown while the primary details are still resolving and the cast list is
-    /// still empty, so the section keeps its skeleton until the fetch (or cache) lands.
+    /// The cast row only renders once the primary details (which carry the cast list) resolve.
     private var shouldIncludeCast: Bool {
         displayItem.type != .boxSet
             && displayItem.type != .playlist
             && !detailVM.isCastHidden
-            && (!detailVM.cast.isEmpty || detailVM.primaryDetailsStatus.isLoading)
+            && !detailVM.cast.isEmpty
     }
 
     @ViewBuilder
     var castSection: some View {
         if shouldIncludeCast {
             SectionRow(title: "Cast & Crew") {
-                if detailVM.primaryDetailsStatus.isLoading {
-                    castSkeleton
-                } else {
-                    castContent(detailVM.cast)
-                }
+                castContent(detailVM.cast)
             }
-            .skeleton(when: detailVM.primaryDetailsStatus.isLoading, value: detailVM.cast.count)
         }
-    }
-    
-    private var castSkeleton: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(defaultCastPeople, id: \.id) { person in
-                    CastCircle(person: person, imageURL: nil)
-                        .frame(width: 74, alignment: .top)
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .scrollClipDisabled()
-        .scrollIndicators(.hidden)
     }
 
     private func castContent(_ people: [BaseItemPerson]) -> some View {
@@ -103,12 +67,6 @@ struct CastCircle: View {
     let person: BaseItemPerson
     let imageURL: URL?
 
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var isRedacted: Bool {
-        redactionReasons.contains(.placeholder)
-    }
-
     var body: some View {
         VStack(spacing: 7) {
             avatarView
@@ -145,11 +103,7 @@ struct CastCircle: View {
 
     @ViewBuilder
     private var avatarView: some View { 
-        if isRedacted {
-            Circle()
-                .fill(Color.mainOpp.opacity(0.12))
-                .frame(width: 72, height: 72)
-        } else if let imageURL {
+        if let imageURL {
             WebImage(url: imageURL)
                 .resizable()
                 .indicator(.activity)

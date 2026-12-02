@@ -14,7 +14,6 @@
 		2161FFD23087D4CE00196CDF /* JellyBoiWidgetExtensionExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2161FFC13087D4CD00196CDF /* JellyBoiWidgetExtensionExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		21707810303647640055889C /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 2170780F303647640055889C /* JellyfinAPI */; };
 		217079C63036C0750055889C /* SDWebImageSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = 217079C53036C0750055889C /* SDWebImageSwiftUI */; };
-		218336F4303E23680028E211 /* SkeletonUI in Frameworks */ = {isa = PBXBuildFile; productRef = 218336F3303E23680028E211 /* SkeletonUI */; };
 		2186F9063039459C009D8CCA /* StatusOverlayKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2186F9053039459C009D8CCA /* StatusOverlayKit */; };
 		2186FE37303B5B5A009D8CCA /* MarqueeText in Frameworks */ = {isa = PBXBuildFile; productRef = 2186FE36303B5B5A009D8CCA /* MarqueeText */; };
 		21904C653080539400A60304 /* Libavformat in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C643080539400A60304 /* Libavformat */; };
@@ -122,7 +121,6 @@
 				21904C673080539C00A60304 /* Libavcodec in Frameworks */,
 				21ACBB8C303942F500B6013E /* LoggingKit in Frameworks */,
 				217079C63036C0750055889C /* SDWebImageSwiftUI in Frameworks */,
-				218336F4303E23680028E211 /* SkeletonUI in Frameworks */,
 				21707810303647640055889C /* JellyfinAPI in Frameworks */,
 				2114B68D303BDCEF006F4D0E /* ScalingHeaderScrollView in Frameworks */,
 				21904C69308053A200A60304 /* Libavutil in Frameworks */,
@@ -215,7 +213,6 @@
 				2186F9053039459C009D8CCA /* StatusOverlayKit */,
 				2186FE36303B5B5A009D8CCA /* MarqueeText */,
 				2114B68C303BDCEF006F4D0E /* ScalingHeaderScrollView */,
-				218336F3303E23680028E211 /* SkeletonUI */,
 				21904C643080539400A60304 /* Libavformat */,
 				21904C663080539C00A60304 /* Libavcodec */,
 				21904C68308053A200A60304 /* Libavutil */,
@@ -259,7 +256,6 @@
 				217079C43036C0750055889C /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */,
 				2186FE35303B5B5A009D8CCA /* XCRemoteSwiftPackageReference "MarqueeText" */,
 				2114B68B303BDCEF006F4D0E /* XCRemoteSwiftPackageReference "ScalingHeaderScrollView" */,
-				218336F2303E23680028E211 /* XCRemoteSwiftPackageReference "SkeletonUI" */,
 				2153AEA8303928CA00DBE264 /* XCLocalSwiftPackageReference "../../Packages/BaseColors" */,
 				21ACBB8A303942F500B6013E /* XCLocalSwiftPackageReference "../../Packages/LoggingKit" */,
 				2186F9043039459C009D8CCA /* XCLocalSwiftPackageReference "../../Packages/StatusOverlayKit" */,
@@ -708,14 +704,6 @@
 				minimumVersion = 3.1.4;
 			};
 		};
-		218336F2303E23680028E211 /* XCRemoteSwiftPackageReference "SkeletonUI" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/CSolanaM/SkeletonUI.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.0.2;
-			};
-		};
 		2186FE35303B5B5A009D8CCA /* XCRemoteSwiftPackageReference "MarqueeText" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/joekndy/MarqueeText.git";
@@ -753,11 +741,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 217079C43036C0750055889C /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */;
 			productName = SDWebImageSwiftUI;
-		};
-		218336F3303E23680028E211 /* SkeletonUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 218336F2303E23680028E211 /* XCRemoteSwiftPackageReference "SkeletonUI" */;
-			productName = SkeletonUI;
 		};
 		2186F9053039459C009D8CCA /* StatusOverlayKit */ = {
 			isa = XCSwiftPackageProductDependency;

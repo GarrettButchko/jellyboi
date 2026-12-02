@@ -3,21 +3,6 @@ import BaseColors
 import SDWebImageSwiftUI
 import JellyfinAPI
 
-// MARK: - Skeleton Default Genres
-
-private let defaultGenres: [GenreCount] = [
-    GenreCount(name: "Action", count: 12),
-    GenreCount(name: "Comedy", count: 8),
-    GenreCount(name: "Drama", count: 15),
-    GenreCount(name: "Sci-Fi", count: 6),
-    GenreCount(name: "Horror", count: 4),
-    GenreCount(name: "Animation", count: 9),
-    GenreCount(name: "Thriller", count: 7),
-    GenreCount(name: "Romance", count: 5),
-    GenreCount(name: "Documentary", count: 3),
-    GenreCount(name: "Fantasy", count: 6)
-]
-
 struct SearchView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(SearchTabViewModel.self) private var viewModel
@@ -62,19 +47,7 @@ struct SearchView: View {
 
     private var genreBrowse: some View {
         Group {
-            if viewModel.isLoading && viewModel.genres.isEmpty {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: sizeClass == .regular ? 200 : 160), spacing: 12)],
-                    spacing: 12
-                ) {
-                    ForEach(defaultGenres) { genre in
-                        GenreChip(genre: genre) {}
-                    }
-                }
-                .padding(.horizontal, 16)
-                .skeleton()
-                .transition(.opacity)
-            } else if viewModel.genres.isEmpty {
+            if viewModel.genres.isEmpty {
                 EmptyStateView(
                     icon: "film.stack",
                     title: "No Media in Library",
@@ -96,7 +69,6 @@ struct SearchView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.skeleton, value: viewModel.isLoading)
     }
 
     // MARK: - Search results (active state)

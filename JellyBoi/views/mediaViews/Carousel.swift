@@ -411,7 +411,7 @@ private struct CarouselCard: View {
         let shape = RoundedRectangle(cornerRadius: CarouselLayout.cornerRadius, style: .continuous)
 
         Button(action: onTap) {
-            cardContent(watchState: state).clipShape(shape)
+            cardContent().clipShape(shape)
         }
         .buttonStyle(.plain)
         .contentShape(shape)
@@ -430,7 +430,7 @@ private struct CarouselCard: View {
                 onToggleFavorite: toggleFavorite
             )
         } preview: {
-            cardContent(watchState: state)
+            cardContent()
                 .onAppear { onContextMenuChange(true) }
                 .onDisappear { onContextMenuChange(false) }
         }
@@ -442,7 +442,7 @@ private struct CarouselCard: View {
         .onHover { isHovered = $0 }
     }
 
-    private func cardContent(watchState: (isWatched: Bool, isWatching: Bool, watchProgress: Double?)) -> some View {
+    private func cardContent() -> some View {
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: CarouselLayout.cornerRadius, style: .continuous)
                 .fill(Color.sub)
@@ -469,11 +469,6 @@ private struct CarouselCard: View {
 
             if shouldLoadContent {
                 VStack(alignment: .trailing, spacing: 6) {
-                    if AppPreferences.shared.showProgressBar,
-                       let progress = watchState.watchProgress,
-                       !watchState.isWatched && watchState.isWatching && Int(progress * 100) > 0 {
-                        ProgressBar(progress: progress, label: item.timeRemainingFormatted)
-                    }
                     if let episodeNumber = item.formattedEpisodeNumber {
                         EpisodeBadge(text: episodeNumber)
                     }
@@ -505,8 +500,4 @@ private struct CarouselCard: View {
             }
         }
     }
-}
-
-extension Carousel {
-    typealias Placeholder = CarouselSkeleton
 }

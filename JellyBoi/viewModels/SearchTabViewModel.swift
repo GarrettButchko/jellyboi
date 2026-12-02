@@ -82,6 +82,5 @@ final class SearchTabViewModel {
 
     // MARK: State proxies
 
-    var isLoading: Bool   { library.isLoading }
     var errorMessage: String? { library.errorMessage }
 }

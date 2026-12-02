@@ -10,21 +10,7 @@ import BaseColors
 import SDWebImageSwiftUI
 import JellyfinAPI
 
-// MARK: - Skeleton Default Items
-
-private let defaultCollectionItem = BaseItemDto(
-    id: "default-collection-item",
-    name: "Movie or Show",
-    type: .movie
-)
-
-private let defaultCollectionItems: [BaseItemDto] = (0..<6).map { index in
-    BaseItemDto(
-        id: "default-collection-\(index)",
-        name: defaultCollectionItem.name,
-        type: defaultCollectionItem.type
-    )
-}
+// MARK: - Collection Section
 
 extension MediaDetailView {
 
@@ -36,22 +22,17 @@ extension MediaDetailView {
         displayItem.type == .boxSet
     }
 
-    @ViewBuilder
-    var collectionSection: some View {
-        if shouldIncludeCollection {
-            SectionRow(title: "Movies & Shows") {
-                if detailVM.collectionStatus.isLoading {
-                    collectionSkeleton
-                } else {
-                    collectionContent
-                }
-            }
-            .skeleton(when: detailVM.collectionStatus.isLoading, value: detailVM.collectionItems.count)
-        }
+    private var hasResolvedCollection: Bool {
+        detailVM.collectionStatus.isLoaded || detailVM.collectionStatus.isEmpty
     }
 
-    private var collectionSkeleton: some View {
-        MediaGrid(itemIDs: defaultCollectionItems.compactMap(\.id), namespace: collectionTransition)
+    @ViewBuilder
+    var collectionSection: some View {
+        if shouldIncludeCollection, hasResolvedCollection {
+            SectionRow(title: "Movies & Shows") {
+                collectionContent
+            }
+        }
     }
 
     @ViewBuilder

@@ -425,7 +425,6 @@ final class MediaTabViewModel {
         }
     }
 
-    var isLoading: Bool { library.isLoading }
     var errorMessage: String? { library.errorMessage }
 
     func refresh(using client: JellyfinClient? = nil) async {

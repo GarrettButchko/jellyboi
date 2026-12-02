@@ -94,7 +94,6 @@ final class HomeTabViewModel {
     var favoritesCount: Int { library.favoritesCount }
     var completedCount: Int { library.completedCount }
 
-    var isLoading: Bool { library.isLoading }
     var errorMessage: String? {
         #if DEBUG
         if DebugSettings.shared.simulateLibraryError { return "Debug: Simulated library connection error" }

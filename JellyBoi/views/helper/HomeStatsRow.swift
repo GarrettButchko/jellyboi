@@ -32,15 +32,6 @@ struct HomeStatsRow: View {
     var completedCount: Int = 0
     var onSelectStat: ((HomeStatCategory) -> Void)? = nil
 
-    static let `default` = HomeStatsRow(
-        moviesCount: 999,
-        tvSeriesCount: 99,
-        episodeCount: 999,
-        inProgressCount: 99,
-        favoritesCount: 99,
-        completedCount: 99
-    )
-
     var body: some View {
         ScrollView(.horizontal) {
             GlassEffectContainer(spacing: 10) {
@@ -184,9 +175,6 @@ private struct StatPressButtonStyle: ButtonStyle {
             favoritesCount: 22,
             completedCount: 88
         )
-
-        HomeStatsRow.default
-            .skeleton()
     }
     .background(Color.bg)
 }
