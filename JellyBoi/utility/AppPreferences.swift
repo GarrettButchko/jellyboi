@@ -63,21 +63,14 @@ public final class AppPreferences: @unchecked Sendable {
     public static let shared = AppPreferences()
 
     private enum Keys {
-        static let showHomeCarousel = "app_pref_show_home_carousel"
-        static let showHomeBlurredBackdrop = "app_pref_show_home_blurred_backdrop"
+        static let showHomeTrailerHero = "app_pref_show_home_trailer_hero"
         static let showDetailBlurredBackdrop = "app_pref_show_detail_blurred_backdrop"
         static let accentColor = "app_pref_accent_color"
     }
 
-    public var showHomeCarousel: Bool {
+    public var showHomeTrailerHero: Bool {
         didSet {
-            UserDefaults.standard.set(showHomeCarousel, forKey: Keys.showHomeCarousel)
-        }
-    }
-
-    public var showHomeBlurredBackdrop: Bool {
-        didSet {
-            UserDefaults.standard.set(showHomeBlurredBackdrop, forKey: Keys.showHomeBlurredBackdrop)
+            UserDefaults.standard.set(showHomeTrailerHero, forKey: Keys.showHomeTrailerHero)
         }
     }
 
@@ -100,16 +93,10 @@ public final class AppPreferences: @unchecked Sendable {
     public init() {
         let defaults = UserDefaults.standard
 
-        if defaults.object(forKey: Keys.showHomeCarousel) == nil {
-            self.showHomeCarousel = true
+        if defaults.object(forKey: Keys.showHomeTrailerHero) == nil {
+            self.showHomeTrailerHero = true
         } else {
-            self.showHomeCarousel = defaults.bool(forKey: Keys.showHomeCarousel)
-        }
-
-        if defaults.object(forKey: Keys.showHomeBlurredBackdrop) == nil {
-            self.showHomeBlurredBackdrop = true
-        } else {
-            self.showHomeBlurredBackdrop = defaults.bool(forKey: Keys.showHomeBlurredBackdrop)
+            self.showHomeTrailerHero = defaults.bool(forKey: Keys.showHomeTrailerHero)
         }
 
         if defaults.object(forKey: Keys.showDetailBlurredBackdrop) == nil {
@@ -127,8 +114,7 @@ public final class AppPreferences: @unchecked Sendable {
     }
 
     public func resetToDefaults() {
-        showHomeCarousel = true
-        showHomeBlurredBackdrop = true
+        showHomeTrailerHero = true
         showDetailBlurredBackdrop = true
         accentColorChoice = .indigo
     }

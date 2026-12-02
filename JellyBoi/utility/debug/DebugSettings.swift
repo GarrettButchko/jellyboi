@@ -18,9 +18,9 @@ public final class DebugSettings {
     public var simulateEmptyLibrary = false
     public var simulateLibraryError = false
     public var hideAllHomeRows = false
-    public var hideCarousel = false
-    public var hideCarouselIndicator = false
-    public var disableCarouselTimerAnimation = false
+    public var hideTrailerHero = false
+    public var hideTrailerIndicator = false
+    public var disableTrailerTimer = false
     public var hideContinueWatching = false
     public var hideContinueShows = false
     public var hideTopRated = false
@@ -69,9 +69,9 @@ public final class DebugSettings {
         if simulateEmptyLibrary { count += 1 }
         if simulateLibraryError { count += 1 }
         if hideAllHomeRows { count += 1 }
-        if hideCarousel { count += 1 }
-        if hideCarouselIndicator { count += 1 }
-        if disableCarouselTimerAnimation { count += 1 }
+        if hideTrailerHero { count += 1 }
+        if hideTrailerIndicator { count += 1 }
+        if disableTrailerTimer { count += 1 }
         if hideContinueWatching { count += 1 }
         if hideContinueShows { count += 1 }
         if hideTopRated { count += 1 }
@@ -118,9 +118,9 @@ public final class DebugSettings {
         simulateEmptyLibrary = false
         simulateLibraryError = false
         hideAllHomeRows = false
-        hideCarousel = false
-        hideCarouselIndicator = false
-        disableCarouselTimerAnimation = false
+        hideTrailerHero = false
+        hideTrailerIndicator = false
+        disableTrailerTimer = false
         hideContinueWatching = false
         hideContinueShows = false
         hideTopRated = false
@@ -191,12 +191,12 @@ public struct DebugSettingsView: View {
                 Toggle("Simulate Empty Library", isOn: $debugSettings.simulateEmptyLibrary)
                 Toggle("Simulate Library Error", isOn: $debugSettings.simulateLibraryError)
                 Toggle("Hide All Home Rows", isOn: $debugSettings.hideAllHomeRows)
-                Toggle("Hide Carousel", isOn: $debugSettings.hideCarousel)
+                Toggle("Hide Trailer Hero", isOn: $debugSettings.hideTrailerHero)
                     .disabled(debugSettings.hideAllHomeRows)
-                Toggle("Hide Carousel Page Indicator", isOn: $debugSettings.hideCarouselIndicator)
-                    .disabled(debugSettings.hideAllHomeRows || debugSettings.hideCarousel)
-                Toggle("Disable Carousel Timer Animation", isOn: $debugSettings.disableCarouselTimerAnimation)
-                    .disabled(debugSettings.hideAllHomeRows || debugSettings.hideCarousel || debugSettings.hideCarouselIndicator)
+                Toggle("Hide Trailer Page Indicator", isOn: $debugSettings.hideTrailerIndicator)
+                    .disabled(debugSettings.hideAllHomeRows || debugSettings.hideTrailerHero)
+                Toggle("Disable Trailer Auto-Advance Timer", isOn: $debugSettings.disableTrailerTimer)
+                    .disabled(debugSettings.hideAllHomeRows || debugSettings.hideTrailerHero || debugSettings.hideTrailerIndicator)
                 Toggle("Hide Continue Watching", isOn: $debugSettings.hideContinueWatching)
                     .disabled(debugSettings.hideAllHomeRows)
                 Toggle("Hide Continue Watching Shows", isOn: $debugSettings.hideContinueShows)

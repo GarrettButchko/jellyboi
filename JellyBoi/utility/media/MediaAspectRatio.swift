@@ -7,7 +7,7 @@ import CoreGraphics
 
 /// Canonical width / height ratios for the artwork shapes used throughout the app.
 ///
-/// Cards, grids, the hero, and the carousel all render the same poster and thumbnail shapes, so the
+/// Cards, grids, the hero, and the trailer hero all render the same poster and thumbnail shapes, so the
 /// values live here once. Call these instead of writing `2.0 / 3.0` or `16.0 / 9.0` at each call
 /// site, otherwise a single row can silently drift out of shape.
 nonisolated enum MediaAspectRatio {

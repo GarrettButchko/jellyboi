@@ -9,7 +9,7 @@ import SwiftUI
 import SDWebImage
 
 /// A full-bleed, blurred backdrop image with top-to-bottom gradient fading.
-/// Shared between the carousel background in `HomeView` and the hero background in `MediaDetailView`.
+/// Shared between the ambient backdrop in `HomeView` and the hero background in `MediaDetailView`.
 struct HeroBackdropView: View {
     let url: URL?
     var itemID: String? = nil

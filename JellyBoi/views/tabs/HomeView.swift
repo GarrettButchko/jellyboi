@@ -8,14 +8,6 @@
 import SwiftUI
 import BaseColors
 import JellyfinAPI
-import SDWebImage
-import SDWebImageSwiftUI
-
-@Observable
-@MainActor
-final class HomeHeroCoordinator {
-    var heroItemID: String? = nil
-}
 
 struct HomeView: View {
     @Environment(ServerViewModel.self) private var serverViewModel
@@ -23,20 +15,29 @@ struct HomeView: View {
     @Environment(HomeTabViewModel.self) private var viewModel
     @Environment(AppPreferences.self) private var preferences
     @Namespace private var zoomTransition
-    
-    @State private var heroCoordinator = HomeHeroCoordinator()
-    @State private var safeAreaTop: CGFloat = 0
+
+    @State private var screenHeight: CGFloat = 0
+    @State private var screenWidth: CGFloat = 0
+    @State private var isTrailerMuted = true
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
     @State private var selectedStat: HomeStatCategory?
-    
+
+    private var showsTrailerHero: Bool {
+        preferences.showHomeTrailerHero && !viewModel.trailerHeroItemIDs.isEmpty
+    }
+
+    private var heroHeight: CGFloat {
+        TrailerHeroLayout.height(forScreenHeight: screenHeight > 0 ? screenHeight : 844)
+    }
+
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
                 Color.bg
                     .ignoresSafeArea()
 
-                ScrollToTopScrollView(topInset: 8) {
+                ScrollToTopScrollView(topInset: showsTrailerHero ? 0 : 8) {
                     LazyVStack(alignment: .leading, spacing: 24) {
                             if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
                                 EmptyStateView(
@@ -58,33 +59,34 @@ struct HomeView: View {
                                     message: "Add movies or TV shows to your Jellyfin server to see them here."
                                 )
                             } else {
-                                if preferences.showHomeCarousel && !viewModel.carouselItemIDs.isEmpty {
-                                    Carousel(
+                                if showsTrailerHero {
+                                    TrailerHero(
+                                        itemIDs: viewModel.trailerHeroItemIDs,
+                                        initialIndex: viewModel.trailerHeroIndex ?? 0,
                                         namespace: zoomTransition,
-                                        initialIndex: viewModel.carouselSnappedIndex ?? viewModel.carouselItemIDs.count
-                                    ) { item in
-                                        guard let client = serverViewModel.client else { return nil }
-                                        return item.imageWithTitleURL(
-                                            client: client,
-                                            seriesLookup: { libraryViewModel.item(for: $0) },
-                                            allowUntaggedEpisodeThumb: true
-                                        )
-                                    } onSelect: { itemID in
-                                        let item = libraryViewModel.item(for: itemID)
-                                        zoomSourceID = item?.zoomTransitionID(isCarousel: true)
-                                        selectedItemID = itemID
-                                    } onSnap: { index, itemID in
-                                        withAnimation(.smooth(duration: 0.4)) {
-                                            heroCoordinator.heroItemID = itemID
+                                        heroHeight: heroHeight,
+                                        heroWidth: screenWidth > 0 ? screenWidth : nil,
+                                        isMuted: $isTrailerMuted,
+                                        isPageActive: selectedItemID == nil && selectedStat == nil,
+                                        onOpenDetail: { itemID in
+                                            let item = libraryViewModel.item(for: itemID)
+                                            zoomSourceID = item?.zoomTransitionID(isTrailerHero: true)
+                                            selectedItemID = itemID
+                                        },
+                                        onActiveItemChange: { index, _ in
+                                            if let client = serverViewModel.client {
+                                                libraryViewModel.prefetchBackdrops(
+                                                    around: index,
+                                                    itemIDs: viewModel.trailerHeroItemIDs,
+                                                    client: client
+                                                )
+                                                libraryViewModel.prefetchPosters(around: index, client: client)
+                                            }
                                         }
-                                        if let client = serverViewModel.client {
-                                            libraryViewModel.prefetchBackdrops(around: index, itemIDs: viewModel.carouselItemIDs, client: client)
-                                            libraryViewModel.prefetchPosters(around: index, client: client)
-                                        }
-                                    }
+                                    )
                                     .transition(.opacity)
                                 }
-                                
+
                                 if !viewModel.movieIDs.isEmpty {
                                     HomeStatsRow(
                                         moviesCount: viewModel.movieIDs.count,
@@ -99,7 +101,7 @@ struct HomeView: View {
                                     )
                                     .transition(.opacity)
                                 }
-                                
+
                                 ForEach(sectionRows) { config in
                                     SectionRow(
                                         title: config.title,
@@ -121,17 +123,13 @@ struct HomeView: View {
                                 }
                             }
                         }
+                        .frame(width: screenWidth > 0 ? screenWidth : nil, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(alignment: .top) {
-                            HomeHeroBackdrop(
-                                coordinator: heroCoordinator,
-                                defaultItemID: viewModel.carouselItemIDs.first,
-                                client: serverViewModel.client,
-                                seriesLookup: { libraryViewModel.item(for: $0) },
-                                offsetY: -(safeAreaTop + 500)
-                            )
-                        }
                 }
+                .ignoresSafeArea(.container, edges: showsTrailerHero ? .top : [])
+                // Keep the trailer's top edge unfaded by suppressing the automatic
+                // blur transition under the floating Home toolbar.
+                .scrollEdgeEffectHidden(showsTrailerHero, for: .top)
                 .refreshable {
                     if let client = serverViewModel.client {
                         await viewModel.refresh(using: client)
@@ -153,11 +151,31 @@ struct HomeView: View {
                         .font(.largeTitle)
                         .fontWeight(.bold)
                         .fixedSize()
+                        .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
                 }
                 .sharedBackgroundVisibility(.hidden)
-                
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    if showsTrailerHero {
+                        Button {
+                            isTrailerMuted.toggle()
+                        } label: {
+                            Image(systemName: isTrailerMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.mainOpp)
+                                .frame(width: 32, height: 32)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .shadow(color: .black.opacity(0.25), radius: 4)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isTrailerMuted ? "Unmute trailer" : "Mute trailer")
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+
                 ToolbarItem(placement: .topBarTrailing) {
                     ProfileAvatarButton()
+                        .shadow(color: .black.opacity(0.35), radius: 6)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -166,32 +184,17 @@ struct HomeView: View {
         .background(Color.bg.ignoresSafeArea())
         .background {
             GeometryReader { geo in
-                Color.clear.onAppear { safeAreaTop = geo.safeAreaInsets.top }
+                Color.clear
+                    .onAppear { updateGeometry(geo) }
+                    .onChange(of: geo.size) { _, _ in updateGeometry(geo) }
+                    .onChange(of: geo.safeAreaInsets.top) { _, _ in updateGeometry(geo) }
             }
         }
-        .task(id: preferences.showHomeCarousel ? viewModel.carouselItemIDs : []) {
-            guard preferences.showHomeCarousel else { return }
-            guard let client = serverViewModel.client, !viewModel.carouselItemIDs.isEmpty else { return }
-            let transformer = SDImageBlurTransformer(radius: 30)
-            let context: [SDWebImageContextOption: Any] = [.imageTransformer: transformer]
-            var carouselURLs: [URL] = []
-            for itemID in viewModel.carouselItemIDs {
-                guard let item = libraryViewModel.item(for: itemID) else { continue }
-                guard let url = item.imageWithTitleURL(
-                    client: client,
-                    seriesLookup: { libraryViewModel.item(for: $0) },
-                    allowUntaggedEpisodeThumb: true
-                ) else { continue }
-                carouselURLs.append(url)
-                SDWebImageManager.shared.loadImage(
-                    with: url,
-                    options: [.avoidAutoSetImage, .lowPriority],
-                    context: context,
-                    progress: nil
-                ) { _, _, _, _, _, _ in }
-            }
-            SDWebImagePrefetcher.shared.prefetchURLs(carouselURLs)
-        }
+    }
+
+    private func updateGeometry(_ geo: GeometryProxy) {
+        screenWidth = geo.size.width
+        screenHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
     }
 
     @ViewBuilder
@@ -265,41 +268,5 @@ struct HomeView: View {
             .init(id: "recentlyAddedMovies", title: "Recently Added Movies", itemIDs: viewModel.recentlyAddedMovieIDs, posterStyle: .poster),
             .init(id: "recentlyAddedShows",  title: "Recently Added Shows",  itemIDs: viewModel.recentlyAddedShowIDs,  posterStyle: .poster),
         ].filter { !$0.itemIDs.isEmpty }
-    }
-}
-
-private struct HomeHeroBackdrop: View {
-    let coordinator: HomeHeroCoordinator
-    let defaultItemID: String?
-    let client: JellyfinClient?
-    let seriesLookup: ((String) -> BaseItemDto?)?
-    let offsetY: CGFloat
-
-    @Environment(LibraryViewModel.self) private var libraryViewModel
-
-    var body: some View {
-        #if DEBUG
-        let isCarouselHidden = DebugSettings.shared.hideCarousel || DebugSettings.shared.hideAllHomeRows
-        #else
-        let isCarouselHidden = false
-        #endif
-
-        if !isCarouselHidden,
-           AppPreferences.shared.showHomeBlurredBackdrop,
-           let activeID = coordinator.heroItemID ?? defaultItemID,
-           let activeItem = libraryViewModel.item(for: activeID),
-           let url = activeItem.imageWithTitleURL(
-               client: client,
-               seriesLookup: seriesLookup,
-               allowUntaggedEpisodeThumb: true
-           ) {
-            HeroBackdropView(
-                url: url,
-                itemID: activeID,
-                blurRadius: 30
-            )
-            .offset(y: offsetY)
-            .transition(.opacity)
-        }
     }
 }

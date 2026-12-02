@@ -107,38 +107,21 @@ final class HomeTabViewModel {
         return library.isLibraryEmpty
     }
 
-    // MARK: - Carousel Composition & State
+    // MARK: - Trailer Hero Composition & State
 
-    var carouselTitle: String {
-        (!topWatchedMovieIDs.isEmpty || !resumeShowIDs.isEmpty) ? "Continue Watching" : "Featured"
-    }
-
-    /// Item IDs shown in the hero carousel. Precomputed in background by LibraryViewModel.
-    var carouselItemIDs: [String] {
+    /// Item IDs shown in the Home trailer hero. Precomputed in background by
+    /// LibraryViewModel as a random selection of items with local trailers.
+    var trailerHeroItemIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideCarousel { return [] }
+        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideTrailerHero { return [] }
         #endif
-        return library.carouselItemIDs
+        return library.trailerHeroItemIDs
     }
 
-    /// Preserved carousel looped index so that navigating to another view and back
-    /// does not reset the carousel back to slide 0.
+    /// Preserved hero slide index so that navigating to another view and back
+    /// does not reset the hero back to the first slide.
     @ObservationIgnored
-    var carouselSnappedIndex: Int? = nil
-
-    /// The item currently selected/focused in the hero carousel based on carouselSnappedIndex.
-    var currentCarouselItemID: String? {
-        guard !carouselItemIDs.isEmpty else { return nil }
-        if let snapped = carouselSnappedIndex {
-            let count = carouselItemIDs.count
-            guard count > 0 else { return carouselItemIDs.first }
-            let idx = ((snapped % count) + count) % count
-            if carouselItemIDs.indices.contains(idx) {
-                return carouselItemIDs[idx]
-            }
-        }
-        return carouselItemIDs.first
-    }
+    var trailerHeroIndex: Int? = nil
 
     func item(for id: String) -> BaseItemDto? {
         library.item(for: id)

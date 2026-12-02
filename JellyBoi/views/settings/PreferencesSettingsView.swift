@@ -57,24 +57,24 @@ struct PreferencesSettingsView: View {
 
             // MARK: - Home Screen Section
             Section {
-                Toggle(isOn: $bindablePreferences.showHomeCarousel) {
+                Toggle(isOn: $bindablePreferences.showHomeTrailerHero) {
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(Color.orange.gradient)
                                 .frame(width: 30, height: 30)
 
-                            Image(systemName: "rectangle.stack.fill")
+                            Image(systemName: "play.rectangle.fill")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.white)
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Home Carousel")
+                            Text("Home Hero")
                                 .font(.system(.body, design: .rounded, weight: .semibold))
                                 .foregroundStyle(Color.mainOpp)
 
-                            Text("Featured hero carousel on Home")
+                            Text("Featured artwork hero on Home")
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(Color.mainOpp.opacity(0.6))
                         }
@@ -85,39 +85,11 @@ struct PreferencesSettingsView: View {
             } header: {
                 Text("Home Screen")
             } footer: {
-                Text("Display the featured carousel at the top of the Home tab.")
+                Text("Display the featured hero at the top of the Home tab.")
             }
 
             // MARK: - Blurred Backgrounds Section
             Section {
-                Toggle(isOn: $bindablePreferences.showHomeBlurredBackdrop) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.purple.gradient)
-                                .frame(width: 30, height: 30)
-
-                            Image(systemName: "house.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Home Blurred Backdrop")
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                                .foregroundStyle(Color.mainOpp)
-
-                            Text("Ambient background behind hero carousel")
-                                .font(.system(.caption, design: .rounded))
-                                .foregroundStyle(Color.mainOpp.opacity(0.6))
-                        }
-                    }
-                }
-                .tint(.green)
-                .padding(.vertical, 2)
-                .disabled(!bindablePreferences.showHomeCarousel)
-                .opacity(bindablePreferences.showHomeCarousel ? 1.0 : 0.5)
-
                 Toggle(isOn: $bindablePreferences.showDetailBlurredBackdrop) {
                     HStack(spacing: 12) {
                         ZStack {
@@ -180,7 +152,7 @@ struct PreferencesSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will restore default accent color, home carousel visibility, progress bar visibility, and blurred backdrops.")
+            Text("This will restore default accent color, home hero visibility, progress bar visibility, and blurred backdrops.")
         }
     }
 

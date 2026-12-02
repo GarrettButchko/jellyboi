@@ -412,6 +412,62 @@ extension BaseItemDto {
         )
     }
 
+    /// Computes the transparent title logo URL for the item.
+    /// Episodes fall back to their series logo.
+    public func logoURL(
+        client: JellyfinClient?,
+        maxWidth: Int = 1000,
+        quality: Int = 95
+    ) -> URL? {
+        guard let client else { return nil }
+
+        if type == .episode {
+            let targetID = parentLogoItemID ?? seriesID ?? id
+            let tag = parentLogoImageTag ?? imageTags?["Logo"]
+            guard let targetID, tag != nil else { return nil }
+            return client.itemImageURL(
+                itemID: targetID,
+                imageType: "Logo",
+                parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: tag)
+            )
+        }
+
+        guard let id, let tag = imageTags?["Logo"] else { return nil }
+        return client.itemImageURL(
+            itemID: id,
+            imageType: "Logo",
+            parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: tag)
+        )
+    }
+
+    /// Computes wide artwork that does not have the title baked into it.
+    /// Falls back to the parent backdrop for episodes.
+    public func heroBackdropURL(
+        client: JellyfinClient?,
+        maxWidth: Int = 1920,
+        quality: Int = 95
+    ) -> URL? {
+        guard let client else { return nil }
+
+        if let tag = backdropImageTags?.first, let id {
+            return client.itemImageURL(
+                itemID: id,
+                imageType: "Backdrop",
+                parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: tag)
+            )
+        }
+
+        if let parentID = parentBackdropItemID {
+            return client.itemImageURL(
+                itemID: parentID,
+                imageType: "Backdrop",
+                parameters: .backdrop(maxWidth: maxWidth, quality: quality, tag: parentBackdropImageTags?.first)
+            )
+        }
+
+        return nil
+    }
+
     /// Computes the poster URL for the item using the given client.
     /// For episodes, falls back to the series poster URL when `preferSeriesPosterForEpisodes` is true
     /// or when the episode has no primary image tag.
@@ -583,24 +639,24 @@ extension Array where Element == BaseItemDto {
 extension BaseItemDto {
     /// Generates a unique transition identifier for navigation zoom animations.
     /// - Parameters:
-    ///   - isCarousel: Whether the item is displayed in the hero carousel.
+    ///   - isTrailerHero: Whether the item is displayed in the Home trailer hero.
     ///   - rowKey: An optional row identifier (e.g. section row id) to distinguish shelf items.
     /// - Returns: An `AnyHashable` identifier to use with `matchedTransitionSource` and `.zoom(sourceID:)`.
-    public func zoomTransitionID(isCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
+    public func zoomTransitionID(isTrailerHero: Bool = false, rowKey: String? = nil) -> AnyHashable {
         if let id {
-            return Self.zoomTransitionID(itemID: id, isCarousel: isCarousel, rowKey: rowKey)
+            return Self.zoomTransitionID(itemID: id, isTrailerHero: isTrailerHero, rowKey: rowKey)
         }
-        if isCarousel || rowKey != nil {
-            return Self.zoomTransitionID(itemID: nil, isCarousel: isCarousel, rowKey: rowKey)
+        if isTrailerHero || rowKey != nil {
+            return Self.zoomTransitionID(itemID: nil, isTrailerHero: isTrailerHero, rowKey: rowKey)
         }
         return AnyHashable(self)
     }
 
     /// Generates a unique transition identifier for navigation zoom animations from an optional item ID.
-    public static func zoomTransitionID(itemID: String?, isCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
+    public static func zoomTransitionID(itemID: String?, isTrailerHero: Bool = false, rowKey: String? = nil) -> AnyHashable {
         let identifier = itemID ?? ""
-        if isCarousel {
-            return AnyHashable("carousel-\(identifier)")
+        if isTrailerHero {
+            return AnyHashable("trailer-hero-\(identifier)")
         }
         if let rowKey {
             return AnyHashable("\(rowKey)-\(identifier)")

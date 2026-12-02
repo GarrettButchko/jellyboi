@@ -15,7 +15,7 @@ nonisolated extension Paths.GetItemsParameters {
 
     /// Default standard fields requested across JellyBoi for card and detail display.
     public static var standardFields: [ItemFields] {
-        [.genres, .tags, .overview, .primaryImageAspectRatio]
+        [.genres, .tags, .overview, .primaryImageAspectRatio, .remoteTrailers]
     }
 
     /// Additional fields for TV shows (child counts).
