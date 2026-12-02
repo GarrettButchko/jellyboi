@@ -16,20 +16,10 @@ extension MediaDetailView {
     @ViewBuilder
     var episodeHeaderSection: some View {
         if displayItem.type == .episode, let episodeName = displayItem.name, !episodeName.isEmpty {
-            HStack(alignment: .center, spacing: 8) {
-                Text(episodeName)
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(Color.mainOpp)
-                if let epNumber = displayItem.formattedEpisodeNumber {
-                    Text(epNumber)
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.mainOpp)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.mainOpp.opacity(0.08), in: Capsule())
-                }
-            }
-            .padding(.horizontal, 20)
+            Text(episodeName)
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+                .foregroundStyle(Color.mainOpp)
+                .padding(.horizontal, 20)
         }
     }
 

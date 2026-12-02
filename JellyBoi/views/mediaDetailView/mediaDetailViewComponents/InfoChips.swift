@@ -42,7 +42,7 @@ extension MediaDetailView {
         if let year = displayItem.productionYear {
             chips.append(.init(icon: "calendar", text: "\(year)"))
         }
-        if let runtime = displayItem.formattedRuntime {
+        if let runtime = detailVM.infoRuntimeText {
             chips.append(.init(icon: "clock", text: runtime))
         }
         if let critic = displayItem.criticRating {

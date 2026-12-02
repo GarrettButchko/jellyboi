@@ -73,34 +73,39 @@ extension MediaDetailView {
     var heroImage: some View {
         let currentRatio = detailVM.heroAspectRatio
 
-        if let url = heroPosterURL {
-            ZStack {
-                heroPlaceholder
+        Group {
+            if let url = heroPosterURL {
+                ZStack {
+                    heroPlaceholder
 
-                WebImage(
-                    url: url,
-                    transaction: Transaction(animation: .contentReveal)
-                ) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .transition(.opacity)
+                    WebImage(
+                        url: url,
+                        transaction: Transaction(animation: .contentReveal)
+                    ) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .transition(.opacity)
+                        }
+                    }
+                    .onSuccess { image, _, _ in
+                        detailVM.updateHeroAspectRatio(from: image.size)
                     }
                 }
-                .onSuccess { image, _, _ in
-                    detailVM.updateHeroAspectRatio(from: image.size)
-                }
+            } else {
+                heroPlaceholder
             }
-            .animatableAspectRatio(currentRatio)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(maxWidth: .infinity)
-        } else {
-            heroPlaceholder
-                .animatableAspectRatio(currentRatio)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .frame(maxWidth: .infinity)
         }
+        .animatableAspectRatio(currentRatio)
+        .overlay(alignment: .bottomTrailing) {
+            if displayItem.type == .episode, let episodeNumber = displayItem.formattedEpisodeNumber {
+                EpisodeBadge(text: episodeNumber)
+                    .padding(8)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder

@@ -287,11 +287,20 @@ struct MediaCard: View, Equatable {
                 placeholder
                     .overlay {
                         if let url {
-                            WebImage(url: url) { phase in
+                            // Only newly fetched posters fade in. Posters already in the memory
+                            // cache appear instantly so reused cards don't re-animate while scrolling.
+                            let isCached = isPosterCached(url)
+                            WebImage(
+                                url: url,
+                                transaction: isCached
+                                    ? Transaction()
+                                    : Transaction(animation: .easeInOut(duration: 0.25))
+                            ) { phase in
                                 if let image = phase.image {
                                     image
                                         .resizable()
                                         .scaledToFill()
+                                        .transition(isCached ? .identity : .fade(duration: 0.25))
                                 }
                             }
                             .cancelOnDisappear(true)
@@ -301,6 +310,12 @@ struct MediaCard: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Whether the poster is already available in the in-memory image cache.
+    private func isPosterCached(_ url: URL) -> Bool {
+        guard let key = SDWebImageManager.shared.cacheKey(for: url) else { return false }
+        return SDImageCache.shared.imageFromMemoryCache(forKey: key) != nil
     }
 
     private var placeholder: some View {

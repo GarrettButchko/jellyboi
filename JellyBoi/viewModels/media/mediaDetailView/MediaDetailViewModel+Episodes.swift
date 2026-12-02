@@ -12,6 +12,20 @@ import JellyfinAPI
 
 extension MediaDetailViewModel {
 
+    // MARK: - Runtime
+
+    /// Runtime text for the info chips.
+    ///
+    /// Jellyfin reports a series' `runTimeTicks` as the duration of a single episode, so shows
+    /// appeared to be one 24-minute video. Series sum every loaded episode instead. When no
+    /// episodes are available the runtime is omitted rather than showing that misleading value.
+    var infoRuntimeText: String? {
+        guard let item = displayItem else { return nil }
+        guard item.type == .series else { return item.formattedRuntime }
+        let totalTicks = episodes.compactMap { library[$0]?.runTimeTicks }.reduce(0, +)
+        return BaseItemDto.formattedRuntime(fromTicks: totalTicks)
+    }
+
     // MARK: - Seasons Derivation
 
     static func deriveSeasons(from episodes: [BaseItemDto], seriesID: String? = nil) -> [BaseItemDto] {

@@ -32,7 +32,7 @@ struct PlaybackLoadingOverlay: View {
                 .padding(28)
                 .background {
                     RoundedRectangle(cornerRadius: 38, style: .continuous)
-                        .playbackGlassCard()
+                        .glassStatusCard()
                 }
                 
                 Spacer()
@@ -53,9 +53,10 @@ struct PlaybackLoadingOverlay: View {
 
 // MARK: - Glass Card Background
 
-private extension Shape {
+/// Shared glass card surface used by full-screen status overlays.
+extension Shape {
     @ViewBuilder
-    func playbackGlassCard() -> some View {
+    func glassStatusCard() -> some View {
         if #available(iOS 26.0, *) {
             self
                 .fill(.regularMaterial)

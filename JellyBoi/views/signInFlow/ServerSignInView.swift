@@ -252,91 +252,101 @@ struct ServerSignInView: View {
     private var quickConnectOverlay: some View {
         ZStack {
             if showQuickConnectOverlay {
-                Color.black.opacity(0.3)
+                Color.black.opacity(0.4)
                     .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(overlaySpring) {
-                            showQuickConnectOverlay = false
-                        } completion: {
-                            isOverlayActive = false
-                        }
-                        viewModel.stopQuickConnect()
-                    }
                     .transition(.opacity)
-
-                VStack(spacing: 24) {
-                    switch viewModel.quickConnectState {
-                    case .idle:
-                        ProgressView()
-                            .scaleEffect(1.4)
-                            .tint(.secondary)
-                        Text("Starting Quick Connect…")
-                            .font(.system(.subheadline, design: .rounded, weight: .medium))
-                            .foregroundStyle(.secondary)
-
-                    case .polling(let code):
-                        VStack(spacing: 10) {
-                            Text(code)
-                                .font(.system(size: 48, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Color.mainOpp)
-                                .tracking(8)
-
-                            Text("Enter this code on your Jellyfin\nserver's web interface.")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-
-                            HStack(spacing: 6) {
-                                ProgressView()
-                                    .scaleEffect(0.75)
-                                    .tint(.secondary)
-                                Text("Waiting for approval…")
-                                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.top, 4)
-                        }
-
-                    case .error(let message):
-                        VStack(spacing: 10) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.red)
-                            Text(message)
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundStyle(.secondary)
-                            Button("Try Again") {
-                                if let client = serverViewModel.client {
-                                    viewModel.startQuickConnect(using: client)
-                                }
-                            }
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color.appAccent)
-                        }
-                    }
-                }
-                .padding(28)
-                .background {
-                    RoundedRectangle(cornerRadius: 38, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                }
-                .padding(.horizontal, 30)
-                .transition(.scale(scale: 0.92).combined(with: .opacity))
-                .animation(overlaySpring, value: viewModel.quickConnectState)
 
                 VStack {
                     Spacer()
-                    Text("Tap anywhere to close")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .padding(.bottom, 20)
-                        .safeAreaPadding(.bottom)
+
+                    VStack(spacing: 20) {
+                        quickConnectCardContent
+                    }
+                    .padding(28)
+                    .background {
+                        RoundedRectangle(cornerRadius: 38, style: .continuous)
+                            .glassStatusCard()
+                    }
+                    .animation(overlaySpring, value: viewModel.quickConnectState)
+
+                    Spacer()
+
+                    Text("Tap Anywhere to Cancel")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                        .padding(.bottom, 70)
+                        .shadow(radius: 50)
                 }
-                .allowsHitTesting(false)
-                .transition(.opacity)
+                .padding(.horizontal, 30)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard showQuickConnectOverlay else { return }
+            dismissQuickConnect()
+        }
         .allowsHitTesting(showQuickConnectOverlay)
+    }
+
+    @ViewBuilder
+    private var quickConnectCardContent: some View {
+        switch viewModel.quickConnectState {
+        case .idle:
+            JellyBoiLoadingIndicator(size: 56, opacity: 0.6)
+
+            Text("Starting Quick Connect…")
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(.secondary)
+
+        case .polling(let code):
+            Text(code)
+                .font(.system(size: 48, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.mainOpp)
+                .tracking(8)
+
+            Text("Enter this code on your Jellyfin\nserver's web interface.")
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 6) {
+                JellyBoiLoadingIndicator(size: 28, opacity: 0.45)
+
+                Text("Waiting for approval…")
+                    .font(.system(.footnote, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+
+        case .error(let message):
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(.red)
+
+            Text(message)
+                .font(.system(.footnote, weight: .medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button("Try Again") {
+                if let client = serverViewModel.client {
+                    viewModel.startQuickConnect(using: client)
+                }
+            }
+            .font(.system(.subheadline, weight: .semibold))
+            .foregroundStyle(Color.appAccent)
+        }
+    }
+
+    /// Hides the overlay and tears down the polling task once the close animation settles.
+    private func dismissQuickConnect() {
+        withAnimation(overlaySpring) {
+            showQuickConnectOverlay = false
+        } completion: {
+            isOverlayActive = false
+        }
+        viewModel.stopQuickConnect()
     }
 }
 

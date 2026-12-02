@@ -67,10 +67,19 @@ extension BaseItemDto {
         }
     }
 
+    /// Formats a duration in Jellyfin ticks as `"Xh Ym"` or `"Ym"`.
+    static func formattedRuntime(fromTicks ticks: Int) -> String? {
+        guard ticks > 0 else { return nil }
+        return formattedHourMinuteDuration(fromSeconds: Int(seconds(fromTicks: ticks)))
+    }
+
     /// Formatted runtime string (e.g. "2h 15m" or "45m") from `runTimeTicks`.
+    ///
+    /// For series this is a single episode's runtime (Jellyfin reports the average episode
+    /// duration), so callers displaying a whole show should sum their episodes instead.
     var formattedRuntime: String? {
-        guard let ticks = runTimeTicks, ticks > 0 else { return nil }
-        return Self.formattedHourMinuteDuration(fromSeconds: Int(Self.seconds(fromTicks: ticks)))
+        guard let ticks = runTimeTicks else { return nil }
+        return Self.formattedRuntime(fromTicks: ticks)
     }
 
     // MARK: - Title & Presentation Helpers
