@@ -51,7 +51,6 @@ struct StorageSettingsView: View {
                     refreshMediaArtwork()
                 } label: {
                     HStack {
-                        Image(systemName: "arrow.clockwise")
                         Text("Refresh Media Artwork")
                         Spacer()
                         if isRefreshingArtwork {
@@ -99,7 +98,6 @@ struct StorageSettingsView: View {
                     showDeleteAllDownloadsAlert = true
                 } label: {
                     HStack {
-                        Image(systemName: "trash")
                         Text("Delete All Downloads")
                     }
                 }

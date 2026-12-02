@@ -259,15 +259,8 @@ struct ServerSignInView: View {
                 VStack {
                     Spacer()
 
-                    VStack(spacing: 20) {
-                        quickConnectCardContent
-                    }
-                    .padding(28)
-                    .background {
-                        RoundedRectangle(cornerRadius: 38, style: .continuous)
-                            .glassStatusCard()
-                    }
-                    .animation(overlaySpring, value: viewModel.quickConnectState)
+                    quickConnectCard
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
 
                     Spacer()
 
@@ -289,53 +282,68 @@ struct ServerSignInView: View {
         .allowsHitTesting(showQuickConnectOverlay)
     }
 
+    /// Card shell whose size stays constant while the content crossfades between states.
+    private var quickConnectCard: some View {
+        ZStack {
+            quickConnectCardContent
+        }
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 136)
+        .animation(overlaySpring, value: viewModel.quickConnectState)
+        .padding(28)
+        .background {
+            RoundedRectangle(cornerRadius: 38, style: .continuous)
+                .glassStatusCard()
+        }
+    }
+
     @ViewBuilder
     private var quickConnectCardContent: some View {
         switch viewModel.quickConnectState {
         case .idle:
-            JellyBoiLoadingIndicator(size: 56, opacity: 0.6)
+            VStack(spacing: 20) {
+                JellyBoiLoadingIndicator(size: 56, opacity: 0.6)
 
-            Text("Starting Quick Connect…")
-                .font(.system(.subheadline, weight: .medium))
-                .foregroundStyle(.secondary)
-
-        case .polling(let code):
-            Text(code)
-                .font(.system(size: 48, weight: .bold, design: .monospaced))
-                .foregroundStyle(Color.mainOpp)
-                .tracking(8)
-
-            Text("Enter this code on your Jellyfin\nserver's web interface.")
-                .font(.system(.subheadline, weight: .medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            HStack(spacing: 6) {
-                JellyBoiLoadingIndicator(size: 28, opacity: 0.45)
-
-                Text("Waiting for approval…")
-                    .font(.system(.footnote, weight: .medium))
+                Text("Starting Quick Connect…")
+                    .font(.system(.subheadline, weight: .medium))
                     .foregroundStyle(.secondary)
             }
-            .padding(.top, 4)
+            .transition(.opacity)
+
+        case .polling(let code):
+            VStack(spacing: 20) {
+                Text(code)
+                    .font(.system(size: 48, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.mainOpp)
+                    .tracking(8)
+
+                Text("Enter this code on your Jellyfin\nserver's web interface.")
+                    .font(.system(.subheadline, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .transition(.opacity)
 
         case .error(let message):
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 36))
-                .foregroundStyle(.red)
+            VStack(spacing: 20) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(.red)
 
-            Text(message)
-                .font(.system(.footnote, weight: .medium))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                Text(message)
+                    .font(.system(.footnote, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
 
-            Button("Try Again") {
-                if let client = serverViewModel.client {
-                    viewModel.startQuickConnect(using: client)
+                Button("Try Again") {
+                    if let client = serverViewModel.client {
+                        viewModel.startQuickConnect(using: client)
+                    }
                 }
+                .font(.system(.subheadline, weight: .semibold))
+                .foregroundStyle(Color.appAccent)
             }
-            .font(.system(.subheadline, weight: .semibold))
-            .foregroundStyle(Color.appAccent)
+            .transition(.opacity)
         }
     }
 

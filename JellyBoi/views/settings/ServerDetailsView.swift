@@ -137,17 +137,7 @@ struct ServerDetailsView: View {
                 Button {
                     syncLibrary()
                 } label: {
-                    HStack {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .rotationEffect(.degrees(isSyncing ? 360 : 0))
-                            .animation(
-                                isSyncing
-                                    ? .linear(duration: 1).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: isSyncing
-                            )
-                        Text(isSyncing ? "Syncing..." : "Sync Library Now")
-                    }
+                    Text(isSyncing ? "Syncing..." : "Sync Library Now")
                 }
                 .disabled(isSyncing || !serverViewModel.isConnected)
 

@@ -141,8 +141,6 @@ struct SettingsView: View {
                         dismiss()
                     } label: {
                         HStack {
-                            Image(systemName: "rectangle.portrait.and.arrow.right")
-                                .font(.system(size: 15, weight: .semibold))
                             Text("Sign Out")
                                 .font(.system(.body, design: .rounded, weight: .semibold))
                             Spacer()
