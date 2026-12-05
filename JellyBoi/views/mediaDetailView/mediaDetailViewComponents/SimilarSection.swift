@@ -31,6 +31,7 @@ extension MediaDetailView {
             itemIDs: detailVM.similarItems,
             namespace: relatedTransition,
             rowKey: "related",
+            scrollKey: detailScrollKey("related"),
             onSelect: { relatedItem, zoomID in
                 relatedZoomID = zoomID
                 selectedRelatedItem = LibraryViewModel.shared[relatedItem]

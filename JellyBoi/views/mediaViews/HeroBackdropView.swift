@@ -78,7 +78,15 @@ struct HeroBackdropView: View {
             return
         }
 
-        guard let newImage = await fetchImage(for: url) else { return }
+        guard let newImage = await fetchImage(for: url) else {
+            if !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    contentOpacity = 0.0
+                }
+                currentLoadedURL = nil
+            }
+            return
+        }
         guard !Task.isCancelled else { return }
 
         currentLoadedURL = url

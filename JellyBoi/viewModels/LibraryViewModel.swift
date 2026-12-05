@@ -512,47 +512,17 @@ class LibraryViewModel {
 
     }
 
-    // MARK: - Trailer Hero Selection
+    // MARK: - Hero Selection
 
-    /// Picks up to six random items from across the library. The previous
-    /// selection is preserved while it is still valid so routine refreshes do
-    /// not restart the hero.
+    /// Picks up to six random movies or TV shows from across the library each time it loads.
     private func scheduleTrailerHeroPreparation() {
-        let pool = movieIDs + tvShowIDs + episodeIDs
+        let pool = movieIDs + tvShowIDs
         guard !pool.isEmpty else {
             trailerHeroItemIDs = []
             return
         }
 
-        let eligibleIDs = pool.filter { itemID in
-            guard let item = itemsByID[itemID] else { return false }
-            return (item.remoteTrailers ?? []).contains {
-                YouTubeTrailer.videoID(from: $0.url) != nil
-            }
-        }
-
-        trailerHeroItemIDs = Self.stableTrailerSample(
-            from: eligibleIDs,
-            previous: trailerHeroItemIDs,
-            limit: 6
-        )
-    }
-
-    /// Keeps still-valid previous picks and tops the list up with new ones.
-    private static func stableTrailerSample(
-        from itemIDs: [String],
-        previous: [String],
-        limit: Int
-    ) -> [String] {
-        let available = Set(itemIDs)
-        var result = previous.filter { available.contains($0) }
-        guard result.count < limit else { return Array(result.prefix(limit)) }
-
-        for itemID in itemIDs.shuffled() where !result.contains(itemID) {
-            result.append(itemID)
-            if result.count == limit { break }
-        }
-        return result
+        trailerHeroItemIDs = Array(pool.shuffled().prefix(6))
     }
 
     private static func computeGenres(
@@ -580,12 +550,21 @@ class LibraryViewModel {
         let targetIDs = itemIDs ?? trailerHeroItemIDs
         let neighbors = [index - 1, index, index + 1]
             .filter { $0 >= 0 && $0 < targetIDs.count }
-        let urls: [URL] = neighbors.compactMap { idx -> URL? in
-            guard let item = self[targetIDs[idx]] else { return nil }
-            let lookup: (String) -> BaseItemDto? = { [weak self] id in self?.item(for: id) }
-            return item.imageWithTitleURL(client: client, seriesLookup: lookup, allowUntaggedEpisodeThumb: true)
+        var urls: [URL] = []
+        for idx in neighbors {
+            guard let item = self[targetIDs[idx]] else { continue }
+            if let cardURL = item.heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
+                ?? item.thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
+                ?? item.posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95)) {
+                urls.append(cardURL)
+            }
+            if let logoURL = item.logoURL(client: client, maxWidth: 1600, quality: 100) {
+                urls.append(logoURL)
+            }
         }
-        SDWebImagePrefetcher.shared.prefetchURLs(urls)
+        if !urls.isEmpty {
+            SDWebImagePrefetcher.shared.prefetchURLs(urls)
+        }
     }
 
     func refreshMediaArtwork(using client: JellyfinClient? = nil) async {
@@ -605,11 +584,12 @@ class LibraryViewModel {
 
     func prefetchArtwork(client: JellyfinClient) {
         var backdropURLs: [URL] = []
-        let lookup: (String) -> BaseItemDto? = { [weak self] id in self?.item(for: id) }
         for id in trailerHeroItemIDs.prefix(10) {
             guard let item = self[id] else { continue }
-            if let url = item.imageWithTitleURL(client: client, seriesLookup: lookup, allowUntaggedEpisodeThumb: true) {
-                backdropURLs.append(url)
+            if let cardURL = item.heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
+                ?? item.thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
+                ?? item.posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95)) {
+                backdropURLs.append(cardURL)
             }
         }
         if !backdropURLs.isEmpty {

@@ -56,9 +56,14 @@ class MediaDetailViewModel {
     var selectedSeasonIndex: Int = 0
     var scrolledEpisodeID: String?
     var hasInitialEpisodeScrolled: Bool = false
+    @ObservationIgnored
+    var hasUserScrolledEpisodes: Bool = false
     
     var heroAspectRatio: CGFloat = MediaAspectRatio.poster
     var hasDetectedBitmapRatio = false
+    var isUsingWideTitlePoster = false
+    @ObservationIgnored
+    private var lastDetectedWideTitlePoster: Bool? = nil
     var mediaSources: [MediaSourceInfo] = []
     var selectedMediaSourceID: String?
     var selectedAudioStreamIndex: Int?
@@ -317,14 +322,25 @@ class MediaDetailViewModel {
 
     // MARK: - Images & Aspect Ratio
 
-    func updateHeroAspectRatio(from size: CGSize) {
+    func updateHeroAspectRatio(from size: CGSize, forWideTitlePoster: Bool = false) {
         guard size.height > 0 else { return }
         let ratio = size.width / size.height
+        isUsingWideTitlePoster = forWideTitlePoster
+        lastDetectedWideTitlePoster = forWideTitlePoster
         hasDetectedBitmapRatio = true
         if abs(heroAspectRatio - ratio) > 0.005 {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
                 heroAspectRatio = ratio
             }
+        }
+    }
+
+    func setUsingWideTitlePoster(_ isWide: Bool, for item: BaseItemDto?) {
+        guard isUsingWideTitlePoster != isWide else { return }
+        isUsingWideTitlePoster = isWide
+        if lastDetectedWideTitlePoster != isWide {
+            hasDetectedBitmapRatio = false
+            heroAspectRatio = isWide ? MediaAspectRatio.thumbnail : (item?.imageAspectRatio ?? MediaAspectRatio.poster)
         }
     }
 
@@ -352,6 +368,7 @@ class MediaDetailViewModel {
         let currentItem = library[itemID] ?? baseItem
         self.sourceItem = currentItem
         self.hasInitialEpisodeScrolled = false
+        self.hasUserScrolledEpisodes = false
         self.scrolledEpisodeID = nil
         self.hasCustomPlaybackOptions = false
 
@@ -449,7 +466,7 @@ class MediaDetailViewModel {
                 configureInitialStreamSelection()
             }
 
-            if !hasDetectedBitmapRatio, let ratio = activeItem.primaryImageAspectRatio, ratio > 0 {
+            if !isUsingWideTitlePoster, !hasDetectedBitmapRatio, let ratio = activeItem.primaryImageAspectRatio, ratio > 0 {
                 let newRatio = CGFloat(ratio)
                 if abs(heroAspectRatio - newRatio) > 0.02 {
                     heroAspectRatio = newRatio

@@ -184,6 +184,11 @@ struct CastCrewView: View {
 
     // MARK: - Info Capsules
 
+    private var infoCapsulesScrollKey: String? {
+        guard let key = viewModel.person.id ?? viewModel.person.name, !key.isEmpty else { return nil }
+        return "castCrew.\(key).infoCapsules"
+    }
+
     private var infoCapsules: some View {
         ScrollView(.horizontal) {
             HStack {
@@ -203,6 +208,7 @@ struct CastCrewView: View {
         }
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, 16)
+        .rememberHorizontalScrollPosition(id: infoCapsulesScrollKey)
     }
 
     // MARK: - Person Image

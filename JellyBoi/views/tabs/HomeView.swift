@@ -14,31 +14,44 @@ struct HomeView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(HomeTabViewModel.self) private var viewModel
     @Environment(AppPreferences.self) private var preferences
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Namespace private var zoomTransition
 
-    @State private var screenHeight: CGFloat = 0
-    @State private var screenWidth: CGFloat = 0
-    @State private var isTrailerMuted = true
+    nonisolated private struct HeroSafeAreaInsets: Equatable, Sendable {
+        var top: CGFloat = 0
+        var leading: CGFloat = 0
+        var trailing: CGFloat = 0
+    }
+
+    @State private var isWideHero: Bool? = nil
+    @State private var heroSafeAreaInsets = HeroSafeAreaInsets()
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
     @State private var selectedStat: HomeStatCategory?
+
+    private var usesWideHero: Bool {
+        isWideHero ?? false
+    }
 
     private var showsTrailerHero: Bool {
         preferences.showHomeTrailerHero && !viewModel.trailerHeroItemIDs.isEmpty
     }
 
-    private var heroHeight: CGFloat {
-        TrailerHeroLayout.height(forScreenHeight: screenHeight > 0 ? screenHeight : 844)
-    }
-
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                Color.bg
-                    .ignoresSafeArea()
+            ScreenLoadingReveal(
+                isReady: true,
+                layoutTransitionKey: isWideHero.map(AnyHashable.init)
+            ) {
+                ZStack(alignment: .top) {
+                    Color.bg
+                        .ignoresSafeArea()
 
-                ScrollToTopScrollView(topInset: showsTrailerHero ? 0 : 8) {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    ScrollToTopScrollView(
+                        topInset: (usesWideHero && showsTrailerHero) ? 0 : 8,
+                        preventsTopOverscroll: usesWideHero && showsTrailerHero
+                    ) {
+                        LazyVStack(alignment: .leading, spacing: 24) {
                             if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
                                 EmptyStateView(
                                     icon: "exclamationmark.triangle.fill",
@@ -52,21 +65,30 @@ struct HomeView: View {
                                         }
                                     }
                                 }
+                                .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
+                                .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                             } else if viewModel.isLibraryEmpty {
                                 EmptyStateView(
                                     icon: "film.stack",
                                     title: "No Media Yet",
                                     message: "Add movies or TV shows to your Jellyfin server to see them here."
                                 )
+                                .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
+                                .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                             } else {
                                 if showsTrailerHero {
                                     TrailerHero(
                                         itemIDs: viewModel.trailerHeroItemIDs,
                                         initialIndex: viewModel.trailerHeroIndex ?? 0,
                                         namespace: zoomTransition,
-                                        heroHeight: heroHeight,
-                                        heroWidth: screenWidth > 0 ? screenWidth : nil,
-                                        isMuted: $isTrailerMuted,
+                                        isWideLayout: usesWideHero,
+                                        topBleed: heroSafeAreaInsets.top,
+                                        horizontalSafeAreaInsets: EdgeInsets(
+                                            top: 0,
+                                            leading: heroSafeAreaInsets.leading,
+                                            bottom: 0,
+                                            trailing: heroSafeAreaInsets.trailing
+                                        ),
                                         isPageActive: selectedItemID == nil && selectedStat == nil,
                                         onOpenDetail: { itemID in
                                             let item = libraryViewModel.item(for: itemID)
@@ -95,10 +117,13 @@ struct HomeView: View {
                                         inProgressCount: viewModel.inProgressMovieIDs.count,
                                         favoritesCount: viewModel.favoritesCount,
                                         completedCount: viewModel.completedCount,
+                                        scrollKey: "home.statsRow",
                                         onSelectStat: { stat in
                                             selectedStat = stat
                                         }
                                     )
+                                    .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
+                                    .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                                     .transition(.opacity)
                                 }
 
@@ -108,6 +133,7 @@ struct HomeView: View {
                                         itemIDs: config.itemIDs,
                                         namespace: zoomTransition,
                                         rowKey: config.id,
+                                        scrollKey: "home.row.\(config.id)",
                                         onSelect: { itemID, zoomID in
                                             zoomSourceID = zoomID
                                             selectedItemID = itemID
@@ -119,31 +145,40 @@ struct HomeView: View {
                                         case .seriesPoster: return item.seriesPosterURL(client: client)
                                         }
                                     }
+                                    .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
+                                    .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                                     .transition(.opacity)
                                 }
                             }
                         }
-                        .frame(width: screenWidth > 0 ? screenWidth : nil, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .ignoresSafeArea(.container, edges: showsTrailerHero ? .top : [])
-                // Keep the trailer's top edge unfaded by suppressing the automatic
-                // blur transition under the floating Home toolbar.
-                .scrollEdgeEffectHidden(showsTrailerHero, for: .top)
-                .refreshable {
-                    if let client = serverViewModel.client {
-                        await viewModel.refresh(using: client)
+                    }
+                    .ignoresSafeArea(edges: usesWideHero ? .horizontal : [])
+                    .refreshable {
+                        if let client = serverViewModel.client {
+                            await viewModel.refresh(using: client)
+                        }
+                    }
+                    .navigationDestination(item: $selectedItemID) { itemID in
+                        if let item = libraryViewModel.item(for: itemID) {
+                            MediaDetailView(item: item)
+                                .navigationTransition(.zoom(sourceID: zoomSourceID ?? item.zoomTransitionID(), in: zoomTransition))
+                        }
+                    }
+                    .navigationDestination(item: $selectedStat) { stat in
+                        statResultsView(for: stat)
                     }
                 }
-                .navigationDestination(item: $selectedItemID) { itemID in
-                    if let item = libraryViewModel.item(for: itemID) {
-                        MediaDetailView(item: item)
-                            .navigationTransition(.zoom(sourceID: zoomSourceID ?? item.zoomTransitionID(), in: zoomTransition))
-                    }
-                }
-                .navigationDestination(item: $selectedStat) { stat in
-                    statResultsView(for: stat)
-                }
+            }
+            .ignoresSafeArea(edges: usesWideHero ? .horizontal : [])
+            .onGeometryChange(for: HeroSafeAreaInsets.self) { proxy in
+                HeroSafeAreaInsets(
+                    top: proxy.safeAreaInsets.top,
+                    leading: proxy.safeAreaInsets.leading,
+                    trailing: proxy.safeAreaInsets.trailing
+                )
+            } action: { _, newValue in
+                heroSafeAreaInsets = newValue
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -151,50 +186,33 @@ struct HomeView: View {
                         .font(.largeTitle)
                         .fontWeight(.bold)
                         .fixedSize()
-                        .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
-                }
-                .sharedBackgroundVisibility(.hidden)
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    if showsTrailerHero {
-                        Button {
-                            isTrailerMuted.toggle()
-                        } label: {
-                            Image(systemName: isTrailerMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color.mainOpp)
-                                .frame(width: 32, height: 32)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .shadow(color: .black.opacity(0.25), radius: 4)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isTrailerMuted ? "Unmute trailer" : "Mute trailer")
-                    }
                 }
                 .sharedBackgroundVisibility(.hidden)
 
                 ToolbarItem(placement: .topBarTrailing) {
                     ProfileAvatarButton()
-                        .shadow(color: .black.opacity(0.35), radius: 6)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
             .background(Color.bg.ignoresSafeArea())
         }
         .background(Color.bg.ignoresSafeArea())
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { updateGeometry(geo) }
-                    .onChange(of: geo.size) { _, _ in updateGeometry(geo) }
-                    .onChange(of: geo.safeAreaInsets.top) { _, _ in updateGeometry(geo) }
-            }
+        .onGeometryChange(for: Bool.self) { proxy in
+            Self.shouldUseWideHero(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
+        } action: { _, newValue in
+            isWideHero = newValue
         }
     }
 
-    private func updateGeometry(_ geo: GeometryProxy) {
-        screenWidth = geo.size.width
-        screenHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+    private static func shouldUseWideHero(
+        for size: CGSize,
+        horizontalSizeClass: UserInterfaceSizeClass?
+    ) -> Bool {
+        let isWideEnough = size.width >= 700 && size.height >= 500 && size.width > size.height
+        if let horizontalSizeClass {
+            return horizontalSizeClass == .regular && isWideEnough
+        }
+        return isWideEnough
     }
 
     @ViewBuilder

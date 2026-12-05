@@ -86,6 +86,7 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
         itemIDs: [String],
         namespace: Namespace.ID? = nil,
         rowKey: String? = nil,
+        scrollKey: String? = nil,
         imageAspectRatio: CGFloat? = MediaAspectRatio.poster,
         cardHeight: CGFloat? = nil,
         onTitleTap: (() -> Void)? = nil,
@@ -101,6 +102,7 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
                     itemIDs: itemIDs,
                     namespace: namespace,
                     rowKey: rowKey,
+                    scrollKey: scrollKey,
                     imageAspectRatio: imageAspectRatio,
                     cardHeight: cardHeight,
                     onSelect: onSelect,
@@ -118,6 +120,7 @@ struct SectionRowMediaList: View {
     let itemIDs: [String]
     var namespace: Namespace.ID? = nil
     var rowKey: String? = nil
+    var scrollKey: String? = nil
     var imageAspectRatio: CGFloat? = MediaAspectRatio.poster
     var cardHeight: CGFloat? = nil
     var onSelect: ((String, AnyHashable) -> Void)? = nil
@@ -165,5 +168,6 @@ struct SectionRowMediaList: View {
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
+        .rememberHorizontalScrollPosition(id: scrollKey)
     }
 }

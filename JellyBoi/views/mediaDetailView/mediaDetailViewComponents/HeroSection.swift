@@ -14,10 +14,30 @@ extension MediaDetailView {
 
     // MARK: - Hero Section
 
+    /// Widescreen poster with title (Thumb artwork) used on wide layouts for non-episode items.
+    private var wideTitlePosterURL: URL? {
+        #if DEBUG
+        if DebugSettings.shared.hidePoster { return nil }
+        #endif
+        guard usesWideLayout, displayItem.type != .episode else { return nil }
+        return displayItem.imageWithTitleURL(
+            client: serverViewModel.client,
+            maxWidth: 1600,
+            quality: 100
+        )
+    }
+
+    private var isUsingWideTitlePoster: Bool {
+        wideTitlePosterURL != nil
+    }
+
     private var heroPosterURL: URL? {
         #if DEBUG
         if DebugSettings.shared.hidePoster { return nil }
         #endif
+        if let wideURL = wideTitlePosterURL {
+            return wideURL
+        }
         // Main detail artwork is always requested at full quality.
         return displayItem.detailPosterURL(
             client: serverViewModel.client,
@@ -31,6 +51,7 @@ extension MediaDetailView {
         #if DEBUG
         if DebugSettings.shared.hidePoster { return nil }
         #endif
+        guard !isUsingWideTitlePoster else { return nil }
         return displayItem.detailPosterURL(
             client: serverViewModel.client,
             posterParameters: .poster(maxWidth: 280, quality: 65)
@@ -42,6 +63,14 @@ extension MediaDetailView {
         #if DEBUG
         if DebugSettings.shared.hidePoster { return nil }
         #endif
+        if usesWideLayout, displayItem.type != .episode,
+           let wideBackdropURL = displayItem.imageWithTitleURL(
+               client: serverViewModel.client,
+               maxWidth: 160,
+               quality: 50
+           ) {
+            return wideBackdropURL
+        }
         return displayItem.posterURL(client: serverViewModel.client, parameters: .poster(maxWidth: 120, quality: 50))
     }
 
@@ -90,8 +119,9 @@ extension MediaDetailView {
                         }
                     }
                     .onSuccess { image, _, _ in
-                        detailVM.updateHeroAspectRatio(from: image.size)
+                        detailVM.updateHeroAspectRatio(from: image.size, forWideTitlePoster: isUsingWideTitlePoster)
                     }
+                    .id(url)
                 }
             } else {
                 heroPlaceholder
@@ -106,6 +136,9 @@ extension MediaDetailView {
         }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .frame(maxWidth: .infinity)
+        .onChange(of: isUsingWideTitlePoster, initial: true) { _, isWide in
+            detailVM.setUsingWideTitlePoster(isWide, for: displayItem)
+        }
     }
 
     @ViewBuilder

@@ -36,18 +36,18 @@ extension MediaDetailView {
             extraInfoTitle
 
             if let genres = displayItem.genres, !genres.isEmpty {
-                ExtraInfoRow(label: "Genres", value: genres.joined(separator: ", "))
+                ExtraInfoRow(label: "Genres", value: genres.joined(separator: ", "), scrollKey: detailScrollKey("extraInfo.Genres"))
             }
             if !directors.isEmpty {
-                ExtraInfoRow(label: "Director", value: directors.joined(separator: ", "))
+                ExtraInfoRow(label: "Director", value: directors.joined(separator: ", "), scrollKey: detailScrollKey("extraInfo.Director"))
             }
             if !writers.isEmpty {
-                ExtraInfoRow(label: "Writers", value: writers.joined(separator: ", "))
+                ExtraInfoRow(label: "Writers", value: writers.joined(separator: ", "), scrollKey: detailScrollKey("extraInfo.Writers"))
             }
             if let studios = displayItem.studios {
                 let names = studios.compactMap(\.name)
                 if !names.isEmpty {
-                    ExtraInfoRow(label: "Studios", value: names.joined(separator: ", "))
+                    ExtraInfoRow(label: "Studios", value: names.joined(separator: ", "), scrollKey: detailScrollKey("extraInfo.Studios"))
                 }
             }
         }
@@ -59,6 +59,7 @@ extension MediaDetailView {
 private struct ExtraInfoRow: View {
     let label: String
     let value: String
+    var scrollKey: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -75,6 +76,8 @@ private struct ExtraInfoRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .scrollIndicators(.hidden)
+            .rememberHorizontalScrollPosition(id: scrollKey)
         }
     }
 }

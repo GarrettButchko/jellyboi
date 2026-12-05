@@ -104,6 +104,7 @@ struct JellyBoiApp: App {
     @State private var downloadManager = DownloadManager.shared
     @State private var networkMonitor = NetworkMonitor.shared
     @State private var preferences = AppPreferences.shared
+    @State private var horizontalScrollStore = HorizontalScrollPositionStore.shared
 
     init() {
         #if os(iOS)
@@ -121,6 +122,7 @@ struct JellyBoiApp: App {
                 .environment(downloadManager)
                 .environment(networkMonitor)
                 .environment(preferences)
+                .environment(\.horizontalScrollStore, horizontalScrollStore)
                 .toggleStyle(SwitchToggleStyle(tint: .green))
         }
     }

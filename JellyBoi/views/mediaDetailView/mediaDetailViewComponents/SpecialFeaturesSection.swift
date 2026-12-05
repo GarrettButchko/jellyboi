@@ -79,5 +79,6 @@ extension MediaDetailView {
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
+        .rememberHorizontalScrollPosition(id: detailScrollKey("specialFeatures"))
     }
 }

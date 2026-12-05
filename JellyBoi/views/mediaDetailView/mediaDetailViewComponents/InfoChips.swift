@@ -78,6 +78,7 @@ extension MediaDetailView {
             .padding(.horizontal, 20)
         }
         .scrollIndicators(.hidden)
+        .rememberHorizontalScrollPosition(id: detailScrollKey("infoChips"))
     }
 }
 

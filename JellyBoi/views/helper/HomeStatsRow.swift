@@ -30,6 +30,7 @@ struct HomeStatsRow: View {
     var inProgressCount: Int = 0
     var favoritesCount: Int = 0
     var completedCount: Int = 0
+    var scrollKey: String? = nil
     var onSelectStat: ((HomeStatCategory) -> Void)? = nil
 
     var body: some View {
@@ -60,6 +61,7 @@ struct HomeStatsRow: View {
         }
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
+        .rememberHorizontalScrollPosition(id: scrollKey)
     }
 
 }

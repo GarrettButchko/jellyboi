@@ -49,7 +49,19 @@ extension MediaDetailView {
                 }
                 .task(id: detailVM.episodes.count) {
                     guard !detailVM.hasInitialEpisodeScrolled, !detailVM.episodes.isEmpty else { return }
-                    if let targetID = detailVM.nextPlayableItem {
+                    let savedState = detailScrollKey("episodes").flatMap { horizontalScrollStore.episodeState(for: $0) }
+                    if let savedState, detailVM.episodes.contains(savedState.episodeID) {
+                        detailVM.hasInitialEpisodeScrolled = true
+                        detailVM.hasUserScrolledEpisodes = true
+                        detailVM.scrolledEpisodeID = savedState.episodeID
+                        if detailVM.seasons.indices.contains(savedState.seasonIndex) {
+                            detailVM.selectedSeasonIndex = savedState.seasonIndex
+                        } else if let sIdx = detailVM.seasonIndex(for: savedState.episodeID) {
+                            detailVM.selectedSeasonIndex = sIdx
+                        }
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        proxy.scrollTo(savedState.episodeID, anchor: .leading)
+                    } else if let targetID = detailVM.nextPlayableItem {
                         detailVM.hasInitialEpisodeScrolled = true
                         detailVM.scrolledEpisodeID = targetID
                         if let sIdx = detailVM.seasonIndex(for: targetID) {
@@ -67,6 +79,12 @@ extension MediaDetailView {
                         withAnimation(.contentReveal) {
                             detailVM.selectedSeasonIndex = sIdx
                         }
+                    }
+                    if detailVM.hasUserScrolledEpisodes, let scrollKey = detailScrollKey("episodes") {
+                        horizontalScrollStore.setEpisodeState(
+                            .init(episodeID: newEpisodeID, seasonIndex: sIdx),
+                            for: scrollKey
+                        )
                     }
                 }
             }
@@ -112,6 +130,11 @@ extension MediaDetailView {
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $detailVM.scrolledEpisodeID, anchor: .leading)
+        .onScrollPhaseChange { _, newPhase in
+            if newPhase == .interacting {
+                detailVM.hasUserScrolledEpisodes = true
+            }
+        }
     }
 
     private func seasonMenu(proxy: ScrollViewProxy) -> some View {
@@ -122,8 +145,15 @@ extension MediaDetailView {
                 Button {
                     withAnimation(.contentReveal) {
                         detailVM.selectedSeasonIndex = index
+                        detailVM.hasUserScrolledEpisodes = true
                         if let firstEpID = detailVM.firstEpisode(forSeasonIndex: index)?.id {
                             detailVM.scrolledEpisodeID = firstEpID
+                            if let scrollKey = detailScrollKey("episodes") {
+                                horizontalScrollStore.setEpisodeState(
+                                    .init(episodeID: firstEpID, seasonIndex: index),
+                                    for: scrollKey
+                                )
+                            }
                             proxy.scrollTo(firstEpID, anchor: .leading)
                         }
                     }

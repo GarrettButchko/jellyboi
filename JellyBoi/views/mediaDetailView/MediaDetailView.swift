@@ -18,6 +18,7 @@ struct MediaDetailView: View {
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(ServerViewModel.self) var serverViewModel
     @Environment(PlaybackManager.self) var playbackManager
+    @Environment(\.horizontalScrollStore) var horizontalScrollStore
 
     @State var detailVM: MediaDetailViewModel
     
@@ -34,6 +35,11 @@ struct MediaDetailView: View {
     
     @State var heroArtworkHeight: CGFloat = 0
     @State var viewAppearDate: Date? = nil
+    @State var isWideLayout: Bool? = nil
+
+    var usesWideLayout: Bool {
+        isWideLayout ?? false
+    }
 
     // Zoom transitions
     @Namespace var episodeTransition
@@ -60,6 +66,11 @@ struct MediaDetailView: View {
         detailVM.displayItem ?? detailVM.sourceItem ?? BaseItemDto()
     }
 
+    func detailScrollKey(_ section: String) -> String? {
+        guard let id = displayItem.id ?? detailVM.sourceItemId, !id.isEmpty else { return nil }
+        return "detail.\(id).\(section)"
+    }
+
     /// The page waits for every section that belongs to this item type to finish loading, so the
     /// whole detail screen fades in at once instead of filling in section by section.
     private var isDetailReady: Bool {
@@ -77,7 +88,10 @@ struct MediaDetailView: View {
 
     var body: some View {
         @Bindable var detailVM = detailVM
-        ScreenLoadingReveal(isReady: isDetailReady) {
+        ScreenLoadingReveal(
+            isReady: isDetailReady,
+            layoutTransitionKey: isWideLayout.map(AnyHashable.init)
+        ) {
             ScrollToTopScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     heroSection
@@ -208,5 +222,21 @@ struct MediaDetailView: View {
                 )
             }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            Self.shouldUseWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
+        } action: { _, newValue in
+            isWideLayout = newValue
+        }
+    }
+
+    private static func shouldUseWideLayout(
+        for size: CGSize,
+        horizontalSizeClass: UserInterfaceSizeClass?
+    ) -> Bool {
+        let isWideEnough = size.width >= 700 && size.height >= 500 && size.width > size.height
+        if let horizontalSizeClass {
+            return horizontalSizeClass == .regular && isWideEnough
+        }
+        return isWideEnough
     }
 }

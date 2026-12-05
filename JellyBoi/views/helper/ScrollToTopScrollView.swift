@@ -44,6 +44,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
 
     private let topInset: CGFloat
     private let bottomInset: CGFloat
+    private let preventsTopOverscroll: Bool
     private let header: (Bool) -> Header
     private let content: () -> Content
 
@@ -57,6 +58,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         isHeaderCollapsed: Binding<Bool>? = nil,
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
+        preventsTopOverscroll: Bool = false,
         @ViewBuilder header: @escaping (_ showTitle: Bool) -> Header,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -64,6 +66,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         self.isHeaderCollapsed = isHeaderCollapsed
         self.topInset = topInset
         self.bottomInset = bottomInset
+        self.preventsTopOverscroll = preventsTopOverscroll
         self.header = header
         self.content = content
     }
@@ -73,6 +76,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         isHeaderCollapsed: Binding<Bool>? = nil,
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
+        preventsTopOverscroll: Bool = false,
         @ViewBuilder header: @escaping () -> Header,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -81,6 +85,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
             isHeaderCollapsed: isHeaderCollapsed,
             topInset: topInset,
             bottomInset: bottomInset,
+            preventsTopOverscroll: preventsTopOverscroll,
             header: { _ in header() },
             content: content
         )
@@ -96,6 +101,10 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
                             .id(Self.topAnchorID)
 
                         content()
+                    }
+                    .background {
+                        TopOverscrollLockView(isEnabled: preventsTopOverscroll)
+                            .frame(width: 0, height: 0)
                     }
                 }
                 .contentMargins(.top, topInset, for: .scrollContent)
@@ -137,6 +146,7 @@ extension ScrollToTopScrollView where Header == EmptyView {
         isHeaderCollapsed: Binding<Bool>? = nil,
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
+        preventsTopOverscroll: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
@@ -144,9 +154,163 @@ extension ScrollToTopScrollView where Header == EmptyView {
             isHeaderCollapsed: isHeaderCollapsed,
             topInset: topInset,
             bottomInset: bottomInset,
+            preventsTopOverscroll: preventsTopOverscroll,
             header: { _ in EmptyView() },
             content: content
         )
+    }
+}
+
+// MARK: - Top Overscroll Lock
+
+/// Prevents the enclosing vertical `UIScrollView` from rubber-banding or pulling down
+/// past its top edge (useful for top-bleed heroes) while preserving bottom bounce.
+private struct TopOverscrollLockView: UIViewRepresentable {
+    let isEnabled: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        view.onAttach = { [weak coordinator = context.coordinator] scrollView in
+            coordinator?.attach(to: scrollView)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        context.coordinator.setEnabled(isEnabled)
+        if let scrollView = uiView.enclosingScrollView {
+            context.coordinator.attach(to: scrollView)
+        }
+    }
+
+    final class ProbeView: UIView {
+        var onAttach: ((UIScrollView) -> Void)?
+
+        var enclosingScrollView: UIScrollView? {
+            var current = superview
+            while let view = current {
+                if let scrollView = view as? UIScrollView {
+                    return scrollView
+                }
+                current = view.superview
+            }
+            return nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, let scrollView = enclosingScrollView else { return }
+            onAttach?(scrollView)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        private weak var scrollView: UIScrollView?
+        private var offsetObservation: NSKeyValueObservation?
+        private var refreshControlObservation: NSKeyValueObservation?
+        private var savedRefreshControl: UIRefreshControl?
+        private var originalBounces: Bool?
+        private var isEnabled = false
+        private var isClamping = false
+        private var isUpdatingRefreshControl = false
+
+        func setEnabled(_ enabled: Bool) {
+            isEnabled = enabled
+            applyCurrentPolicy()
+        }
+
+        func attach(to scrollView: UIScrollView) {
+            if self.scrollView === scrollView {
+                applyCurrentPolicy()
+                return
+            }
+
+            if let previous = self.scrollView {
+                if previous.refreshControl == nil, let savedRefreshControl {
+                    previous.refreshControl = savedRefreshControl
+                }
+                previous.bounces = originalBounces ?? true
+            }
+
+            offsetObservation?.invalidate()
+            refreshControlObservation?.invalidate()
+            savedRefreshControl = nil
+
+            self.scrollView = scrollView
+            self.originalBounces = scrollView.bounces
+
+            offsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.enforceTopClamp(on: scrollView)
+                }
+            }
+
+            refreshControlObservation = scrollView.observe(\.refreshControl, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.syncRefreshControl(on: scrollView)
+                }
+            }
+
+            applyCurrentPolicy()
+        }
+
+        private func applyCurrentPolicy() {
+            guard let scrollView else { return }
+            syncRefreshControl(on: scrollView)
+            if isEnabled {
+                enforceTopClamp(on: scrollView)
+            } else {
+                scrollView.bounces = originalBounces ?? true
+            }
+        }
+
+        private func syncRefreshControl(on scrollView: UIScrollView) {
+            guard !isUpdatingRefreshControl else { return }
+            isUpdatingRefreshControl = true
+            defer { isUpdatingRefreshControl = false }
+
+            if isEnabled {
+                if let control = scrollView.refreshControl {
+                    savedRefreshControl = control
+                    scrollView.refreshControl = nil
+                }
+            } else if scrollView.refreshControl == nil, let control = savedRefreshControl {
+                scrollView.refreshControl = control
+                savedRefreshControl = nil
+            }
+        }
+
+        private func enforceTopClamp(on scrollView: UIScrollView) {
+            guard isEnabled, !isClamping else { return }
+            isClamping = true
+            defer { isClamping = false }
+
+            let minOffsetY = -scrollView.adjustedContentInset.top
+            let currentY = scrollView.contentOffset.y
+
+            let shouldAllowBounce = currentY > minOffsetY + 1
+            if scrollView.bounces != shouldAllowBounce {
+                scrollView.bounces = shouldAllowBounce
+            }
+
+            if currentY < minOffsetY {
+                let clampedOffset = CGPoint(x: scrollView.contentOffset.x, y: minOffsetY)
+                if scrollView.isDecelerating {
+                    scrollView.setContentOffset(clampedOffset, animated: false)
+                } else {
+                    scrollView.contentOffset = clampedOffset
+                }
+            }
+        }
     }
 }
 

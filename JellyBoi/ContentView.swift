@@ -18,6 +18,7 @@ struct ContentView: View {
     @Environment(PlaybackManager.self) private var playbackManager
     @Environment(NetworkMonitor.self) private var networkMonitor
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalScrollStore) private var horizontalScrollStore
 
     @State private var isOffline: Bool = false
     @State private var isRestoringSession: Bool = false
@@ -65,12 +66,7 @@ struct ContentView: View {
         }
         .overlay {
             if playbackManager.isPreparing && playbackManager.activePlayerViewModel == nil {
-                PlaybackLoadingOverlay(
-                    message: playbackManager.loadingMessage,
-                    onStop: {
-                        playbackManager.cancelPreparation()
-                    }
-                )
+                PlaybackLoadingOverlay(message: playbackManager.loadingMessage)
             }
         }
         .animation(statusOverlaySpring, value: playbackManager.isPreparing)
@@ -145,13 +141,8 @@ struct ContentView: View {
                     }
 
                     if playbackManager.isPreparing {
-                        PlaybackLoadingOverlay(
-                            message: playbackManager.loadingMessage,
-                            onStop: {
-                                playbackManager.cancelPreparation()
-                            }
-                        )
-                        .zIndex(200)
+                        PlaybackLoadingOverlay(message: playbackManager.loadingMessage)
+                            .zIndex(200)
                     }
                 }
                 .animation(.spring(response: 0.45, dampingFraction: 0.8), value: playerVM.upNextState.isVisible)
@@ -216,6 +207,7 @@ struct ContentView: View {
         .onChange(of: serverViewModel.isSignedIn) { _, isSignedIn in
             if !isSignedIn {
                 RealtimeService.shared.stop()
+                horizontalScrollStore.reset()
             }
         }
         .environment(\.presentMediaOrganizationSheet) { sheet in

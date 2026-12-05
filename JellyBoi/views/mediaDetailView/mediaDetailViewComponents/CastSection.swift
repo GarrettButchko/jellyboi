@@ -58,6 +58,7 @@ extension MediaDetailView {
         }
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
+        .rememberHorizontalScrollPosition(id: detailScrollKey("cast"))
     }
 }
 
