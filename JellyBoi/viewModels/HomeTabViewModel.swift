@@ -64,12 +64,6 @@ final class HomeTabViewModel {
         #endif
         return library.inProgressMovieIDs
     }
-    var topWatchedMovieIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideContinueWatching { return [] }
-        #endif
-        return library.topWatchedMovieIDs
-    }
     var resumeShowIDs: [String] {
         #if DEBUG
         if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideContinueShows { return [] }

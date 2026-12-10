@@ -47,8 +47,8 @@ extension MediaDetailView {
                 optionsSheetHeight = newHeight
             }
         }
-        .task(id: detailVM.playableItemID) {
-            let itemID = detailVM.playableItemID
+        .task(id: detailVM.nextPlayableItemID) {
+            let itemID = detailVM.nextPlayableItemID
             guard !itemID.isEmpty else { return }
             await detailVM.loadPlaybackOptions(itemID: itemID)
         }

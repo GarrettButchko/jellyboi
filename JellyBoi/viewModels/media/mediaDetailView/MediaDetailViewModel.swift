@@ -22,6 +22,7 @@ public enum DetailSectionStatus: Equatable, Hashable, Sendable {
     public var isLoaded: Bool { self == .loaded }
     public var isEmpty: Bool { self == .empty }
     public var isIdle: Bool { self == .idle }
+    public var isResolved: Bool { isLoaded || isEmpty }
 }
 
 @MainActor
@@ -77,7 +78,7 @@ class MediaDetailViewModel {
     /// offline). The base item handed to the screen only carries a partial copy of the metadata,
     /// so sections that depend on the full item wait for this before rendering real content.
     var hasResolvedItemDetails: Bool {
-        primaryDetailsStatus.isLoaded || primaryDetailsStatus.isEmpty
+        primaryDetailsStatus.isResolved
     }
 
     // MARK: - Dependencies (Stored Once)
@@ -204,16 +205,25 @@ class MediaDetailViewModel {
     func applyUserData(_ dtos: [UserItemDataDto]) {
         for dto in dtos {
             let itemID = dto.itemID ?? dto.key
+            mutateMatchingItems(itemID: itemID) { $0.userData = dto }
+        }
+    }
 
+    func mutateMatchingItems(itemID: String, includeDisplayMismatch: Bool = true, mutation: (inout BaseItemDto) -> Void) {
+        if includeDisplayMismatch || itemID == displayItem?.id {
             if detailedItem?.id == itemID {
-                detailedItem?.userData = dto
+                var item = detailedItem!
+                mutation(&item)
+                detailedItem = item
             }
             if sourceItem?.id == itemID {
-                sourceItem?.userData = dto
+                var item = sourceItem!
+                mutation(&item)
+                sourceItem = item
             }
-            for idx in playlistEntries.indices where playlistEntries[idx].id == itemID {
-                playlistEntries[idx].userData = dto
-            }
+        }
+        for idx in playlistEntries.indices where playlistEntries[idx].id == itemID {
+            mutation(&playlistEntries[idx])
         }
     }
 
@@ -223,21 +233,9 @@ class MediaDetailViewModel {
         detailedItem ?? sourceItem
     }
 
-
     var shouldShowOptionsButton: Bool {
         guard let currentItem = displayItem else { return true }
         return currentItem.type != .boxSet && currentItem.type != .playlist && currentItem.type != .series
-    }
-
-    var isOptionsDisabled: Bool {
-        guard let currentItem = displayItem else { return false }
-        if currentItem.type == .boxSet {
-            return collectionStatus.isLoading || collectionItems.isEmpty
-        }
-        if currentItem.type == .playlist {
-            return playlistStatus.isLoading || playlistItems.isEmpty
-        }
-        return false
     }
 
     var isPlayDisabled: Bool {
@@ -344,12 +342,12 @@ class MediaDetailViewModel {
         }
     }
 
-    func detectBitmapAspectRatio(from image: UIImage) {
-        guard !hasDetectedBitmapRatio, image.size.height > 0 else { return }
-        hasDetectedBitmapRatio = true
-        let bitmapRatio = image.size.width / image.size.height
-        if abs(heroAspectRatio - bitmapRatio) > 0.05 {
-            heroAspectRatio = bitmapRatio
+    func cacheItems(_ items: [BaseItemDto], overwriteExisting: Bool = true) {
+        for item in items {
+            guard let id = item.id else { continue }
+            if overwriteExisting || library[id] == nil {
+                library[id] = item
+            }
         }
     }
 
@@ -389,13 +387,9 @@ class MediaDetailViewModel {
 
             if isSeries {
                 let downloadedEps = downloadManager.downloadedEpisodes
-                    .filter { ($0.seriesID ?? $0.parentBackdropItemID) == itemID }
+                    .filter { $0.resolvedSeriesID == itemID }
                     .sortedBySeasonAndEpisode()
-                for ep in downloadedEps {
-                    if let id = ep.id {
-                        library[id] = ep
-                    }
-                }
+                cacheItems(downloadedEps)
                 self.episodes = downloadedEps.compactMap(\.id)
                 self.episodesStatus = downloadedEps.isEmpty ? .empty : .loaded
                 self.seasons = Self.deriveSeasons(from: downloadedEps, seriesID: itemID)
@@ -504,33 +498,14 @@ class MediaDetailViewModel {
     // MARK: - Similar Items & Special Features
 
     func loadSimilarItems(itemID: String, client: JellyfinClient, userID: String?) async -> [String] {
-        let result = (try? await client.send(
-            Paths.getSimilarItems(
-                itemID: itemID,
-                parameters: .init(
-                    userID: userID,
-                    limit: 12,
-                    fields: [.primaryImageAspectRatio]
-                )
-            )
-        ).value.items) ?? []
-        for item in result {
-            if let id = item.id, library[id] == nil {
-                library[id] = item
-            }
-        }
+        let result = await client.fetchSimilarItems(itemID: itemID, userID: userID)
+        cacheItems(result, overwriteExisting: false)
         return result.compactMap(\.id)
     }
 
     func loadSpecialFeatures(itemID: String, client: JellyfinClient, userID: String?) async -> [String] {
-        let result = (try? await client.send(
-            Paths.getSpecialFeatures(itemID: itemID, userID: userID)
-        ).value) ?? []
-        for item in result {
-            if let id = item.id {
-                library[id] = item
-            }
-        }
+        let result = await client.fetchSpecialFeatures(itemID: itemID, userID: userID)
+        cacheItems(result)
         return result.compactMap(\.id)
     }
 

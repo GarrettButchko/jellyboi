@@ -255,17 +255,6 @@ extension BaseItemDto {
         progressPercentage > 0
     }
 
-    /// Formatted remaining runtime string (e.g. "1h 12m" or "45m").
-    var timeRemainingFormatted: String? {
-        guard let ticks = runTimeTicks, ticks > 0,
-              let percent = userData?.playedPercentage,
-              percent >= 1.0, percent < Self.playedThresholdPercentage else { return nil }
-        let totalSeconds = Int(Self.seconds(fromTicks: ticks))
-        let remainingSeconds = totalSeconds - Int(Double(totalSeconds) * percent / 100.0)
-        guard remainingSeconds > 60 else { return nil }
-        return Self.formattedHourMinuteDuration(fromSeconds: remainingSeconds)
-    }
-
     // MARK: - Cumulative & Series Progress Helpers
 
     private func matchingEpisodes(in allEpisodes: [BaseItemDto]) -> [BaseItemDto] {
@@ -334,16 +323,12 @@ extension BaseItemDto {
         return isInProgress
     }
 
-    /// Single-pass calculation of watched, watching, and progress for card overlays and menus.
-    var watchState: (isWatched: Bool, isWatching: Bool, watchProgress: Double?) {
-        let watched = type == .series ? isSeriesWatched() : isWatched
-        if watched { return (true, false, 1.0) }
-        let watching = type == .series ? isSeriesInProgress() : isInProgress
-        let progress = watching ? (type == .series ? seriesWatchProgress() : watchProgress) : nil
-        return (false, watching, progress)
-    }
-
     // MARK: - Image URLs
+
+    /// Resolved series ID for child/episode items, falling back to `parentBackdropItemID`.
+    var resolvedSeriesID: String? {
+        seriesID ?? parentBackdropItemID
+    }
 
     /// Whether an episode is the first episode of a show and has never been played.
     public var isUnplayedFirstEpisode: Bool {
@@ -466,6 +451,13 @@ extension BaseItemDto {
         }
 
         return nil
+    }
+
+    /// Resolves high-resolution artwork for Featured Hero cards and preloading.
+    public func heroCardArtworkURL(client: JellyfinClient?) -> URL? {
+        heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
+            ?? thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
+            ?? posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95))
     }
 
     /// Computes the poster URL for the item using the given client.

@@ -60,8 +60,6 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored var isRestoringDownloads = false
     @ObservationIgnored private var restoreWaiters: [CheckedContinuation<Void, Never>] = []
 
-    public var downloadsDirectory: URL { storage.downloadsDirectory }
-
     public override init() {
         super.init()
         let config = URLSessionConfiguration.background(withIdentifier: "com.jellyboi.downloadSession")
@@ -185,35 +183,47 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     // MARK: - Queue Helpers & Persistence
 
-    func leafEntry(for id: String) -> (entry: DownloadEntry, groupID: String?)? {
-        for entry in queue {
-            if let children = entry.children {
-                if let match = children.first(where: { $0.id == id }) {
-                    return (match, entry.id)
+    private enum LeafLocation {
+        case standalone(Int)
+        case grouped(groupIndex: Int, childIndex: Int)
+    }
+
+    private func leafLocation(for id: String) -> LeafLocation? {
+        for i in queue.indices {
+            if let children = queue[i].children {
+                if let j = children.firstIndex(where: { $0.id == id }) {
+                    return .grouped(groupIndex: i, childIndex: j)
                 }
-            } else if entry.id == id {
-                return (entry, nil)
+            } else if queue[i].id == id {
+                return .standalone(i)
             }
         }
         return nil
     }
 
+    func leafEntry(for id: String) -> (entry: DownloadEntry, groupID: String?)? {
+        guard let location = leafLocation(for: id) else { return nil }
+        switch location {
+        case .standalone(let i):
+            return (queue[i], nil)
+        case .grouped(let i, let j):
+            guard let child = queue[i].children?[j] else { return nil }
+            return (child, queue[i].id)
+        }
+    }
+
     @discardableResult
     func mutateLeaf(id: String, _ transform: (inout DownloadEntry) -> Void) -> Bool {
-        for i in queue.indices {
-            if queue[i].children != nil {
-                if let j = queue[i].children?.firstIndex(where: { $0.id == id }) {
-                    var child = queue[i].children![j]
-                    transform(&child)
-                    queue[i].children![j] = child
-                    return true
-                }
-            } else if queue[i].id == id {
-                transform(&queue[i])
-                return true
-            }
+        guard let location = leafLocation(for: id) else { return false }
+        switch location {
+        case .standalone(let i):
+            transform(&queue[i])
+        case .grouped(let i, let j):
+            guard var child = queue[i].children?[j] else { return false }
+            transform(&child)
+            queue[i].children?[j] = child
         }
-        return false
+        return true
     }
 
     func saveIndex() {
@@ -266,13 +276,36 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     // MARK: - Live Activity
 
+    func cacheLiveActivityThumbnail(for url: URL, forceActivityUpdate: Bool) {
+        let urlString = url.absoluteString
+        if cachedPosterThumbnails[urlString] != nil { return }
+        if let cachedImage = SDWebImageManager.shared.memoryCachedImage(for: url),
+           let thumbData = cachedImage.liveActivityThumbnailData() {
+            cachedPosterThumbnails[urlString] = thumbData
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let image = await SDWebImageManager.shared.loadImageAsync(
+                for: url,
+                options: [.continueInBackground, .highPriority]
+            ),
+                  let self,
+                  let thumbData = image.liveActivityThumbnailData() else { return }
+            self.cachedPosterThumbnails[urlString] = thumbData
+            if forceActivityUpdate {
+                var updated = self.currentPresentation.state
+                updated.posterImageData = thumbData
+                DownloadActivityCoordinator.shared.update(state: updated, force: true)
+            }
+        }
+    }
+
     func updateLiveActivity(force: Bool = false) {
         let active = activeLeaves
         guard !active.isEmpty else { return }
 
-        let averageProgress = active.reduce(0.0) { $0 + progress(for: $1.id).fraction } / Double(active.count)
         guard !DownloadActivityCoordinator.shared.isThrottling(
-            progress: averageProgress,
+            progress: averageProgress(for: active),
             status: DownloadStatus(active.map(\.status))
         ) else { return }
 
@@ -282,27 +315,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             if let cached = cachedPosterThumbnails[urlString], cached.count <= 2200 {
                 state.posterImageData = cached
             } else {
-                let cacheKey = SDWebImageManager.shared.cacheKey(for: posterURL) ?? urlString
-                if let image = SDImageCache.shared.imageFromMemoryCache(forKey: cacheKey),
-                   let thumbData = image.liveActivityThumbnailData() {
-                    cachedPosterThumbnails[urlString] = thumbData
-                    state.posterImageData = thumbData
-                } else {
-                    SDWebImageManager.shared.loadImage(
-                        with: posterURL,
-                        options: [.continueInBackground, .highPriority],
-                        progress: nil
-                    ) { [weak self] downloadedImage, _, _, _, _, _ in
-                        guard let self, let downloadedImage else { return }
-                        Task { @MainActor in
-                            guard let thumbData = downloadedImage.liveActivityThumbnailData() else { return }
-                            self.cachedPosterThumbnails[urlString] = thumbData
-                            var updated = self.currentPresentation.state
-                            updated.posterImageData = thumbData
-                            DownloadActivityCoordinator.shared.update(state: updated, force: true)
-                        }
-                    }
-                }
+                cacheLiveActivityThumbnail(for: posterURL, forceActivityUpdate: true)
+                state.posterImageData = cachedPosterThumbnails[urlString]
             }
         }
         DownloadActivityCoordinator.shared.update(state: state, force: force)
@@ -318,8 +332,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         totalBytesExpectedToWrite: Int64
     ) {
         guard let itemID = downloadTask.taskDescription else { return }
-        Task { @MainActor in
-            DownloadManager.shared.handleProgress(
+        Task { @MainActor [weak self] in
+            self?.handleProgress(
                 itemID: itemID,
                 totalBytesWritten: totalBytesWritten,
                 totalBytesExpected: totalBytesExpectedToWrite
@@ -344,8 +358,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             try? FileManager.default.copyItem(at: location, to: stagedURL)
         }
 
-        Task { @MainActor in
-            DownloadManager.shared.handleCompleted(itemID: itemID, stagedLocation: stagedURL)
+        Task { @MainActor [weak self] in
+            self?.handleCompleted(itemID: itemID, stagedLocation: stagedURL)
         }
     }
 
@@ -356,15 +370,15 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     ) {
         guard let itemID = task.taskDescription, let error else { return }
         let resumeData = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
-        Task { @MainActor in
-            DownloadManager.shared.handleError(itemID: itemID, error: error, resumeData: resumeData)
+        Task { @MainActor [weak self] in
+            self?.handleError(itemID: itemID, error: error, resumeData: resumeData)
         }
     }
 
     public nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             AppLogger.info("urlSessionDidFinishEventsForBackgroundURLSession called")
-            DownloadManager.shared.callBackgroundCompletionHandlerIfNeeded()
+            self?.callBackgroundCompletionHandlerIfNeeded()
         }
     }
 }

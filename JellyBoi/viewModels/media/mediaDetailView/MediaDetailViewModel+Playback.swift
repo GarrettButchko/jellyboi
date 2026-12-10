@@ -60,10 +60,10 @@ extension MediaDetailViewModel {
                 }
                 return nextItemID
             }
-            return displayItem?.id ?? sourceItem?.id ?? sourceItemId
+            return defaultID
         }
 
-        return displayItem?.id ?? sourceItem?.id ?? sourceItemId
+        return defaultID
     }
 
     /// The next playable item ID for this detail view.
@@ -78,24 +78,15 @@ extension MediaDetailViewModel {
 
     /// Returns the resolved item ready for playback (guaranteeing a fallback BaseItemDto).
     func playableItem(fromBeginning: Bool = false) -> BaseItemDto {
-        if let targetID = nextPlayableItem(fromBeginning: fromBeginning) {
-            if let item = library[targetID] {
-                var res = item
-                if !fromBeginning, res.resumePlaybackTicks == 0, let matching = library[targetID], matching.resumePlaybackTicks > 0 {
-                    res.userData = matching.userData
-                }
-                return res
-            }
+        if let targetID = nextPlayableItem(fromBeginning: fromBeginning),
+           let item = library[targetID] {
+            return item
         }
         var fallback = displayItem ?? sourceItem ?? BaseItemDto()
         if !fromBeginning, let id = fallback.id, fallback.resumePlaybackTicks == 0, let matching = library[id], matching.resumePlaybackTicks > 0 {
             fallback.userData = matching.userData
         }
         return fallback
-    }
-
-    var playableItemID: String {
-        nextPlayableItemID
     }
 
     var playbackQueue: [String]? {
@@ -111,18 +102,21 @@ extension MediaDetailViewModel {
         return nil
     }
 
-    func playMedia(fromBeginning: Bool) {
-        let pm = self.playbackManager
+    private func configurePlaybackManagerClient() {
         let svm = self.serverViewModel ?? ServerViewModel.shared
-        if pm.client == nil {
-            pm.client = self.client ?? svm.client
-            pm.userID = svm.currentUser?.id
+        if playbackManager.client == nil {
+            playbackManager.client = self.client ?? svm.client
+            playbackManager.userID = svm.currentUser?.id
         }
+    }
+
+    func playMedia(fromBeginning: Bool) {
+        configurePlaybackManagerClient()
         let itemID = nextPlayableItem(fromBeginning: fromBeginning) ?? nextPlayableItemID
         guard !itemID.isEmpty else { return }
         let queue = playbackQueue
         let queueIndex = queue?.firstIndex(of: itemID)
-        pm.play(
+        playbackManager.play(
             itemID: itemID,
             playbackInfo: currentPlaybackInfo,
             fromBeginning: fromBeginning,
@@ -134,13 +128,8 @@ extension MediaDetailViewModel {
     func playPlaylistEntry(at index: Int, fromBeginning: Bool = false) {
         guard playlistEntries.indices.contains(index),
               let itemID = playlistEntries[index].id, !itemID.isEmpty else { return }
-        let pm = self.playbackManager
-        let svm = self.serverViewModel ?? ServerViewModel.shared
-        if pm.client == nil {
-            pm.client = self.client ?? svm.client
-            pm.userID = svm.currentUser?.id
-        }
-        pm.play(
+        configurePlaybackManagerClient()
+        playbackManager.play(
             itemID: itemID,
             playbackInfo: PlaybackInfoDto(),
             fromBeginning: fromBeginning,
@@ -216,10 +205,7 @@ extension MediaDetailViewModel {
                 ?? playableItem(fromBeginning: true)
 
             guard let itemID = firstEpisode.id else { return }
-            if pm.client == nil {
-                pm.client = self.client ?? svm.client
-                pm.userID = svm.currentUser?.id
-            }
+            configurePlaybackManagerClient()
             pm.play(
                 itemID: itemID,
                 playbackInfo: currentPlaybackInfo,
@@ -230,16 +216,8 @@ extension MediaDetailViewModel {
     }
 
     func handleProgressUpdated(itemID: String, positionTicks: Int, totalTicks: Int?) {
-        if itemID == displayItem?.id {
-            if detailedItem?.id == itemID {
-                detailedItem?.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
-            }
-            if sourceItem?.id == itemID {
-                sourceItem?.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
-            }
-        }
-        for idx in playlistEntries.indices where playlistEntries[idx].id == itemID {
-            playlistEntries[idx].updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
+        mutateMatchingItems(itemID: itemID, includeDisplayMismatch: false) {
+            $0.updateProgress(positionTicks: positionTicks, totalTicks: totalTicks)
         }
         library.updateProgress(for: itemID, positionTicks: positionTicks, totalTicks: totalTicks)
     }

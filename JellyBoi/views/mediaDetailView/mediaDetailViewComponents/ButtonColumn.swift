@@ -1,5 +1,5 @@
 //
-//  MediaButtonColumn.swift
+//  ButtonColumn.swift
 //  JellyBoi
 //
 //  Created by Garrett Butchko on 8/25/26.
@@ -14,7 +14,7 @@ extension MediaDetailView {
     var buttonColumn: some View {
         VStack(spacing: 12) {
             if detailVM.shouldShowOptionsButton {
-                let isOptionsDisabled = detailVM.isOptionsDisabled
+                let isOptionsDisabled = detailVM.isPlayDisabled
                 Button {
                     showOptionsSheet = true
                 } label: {

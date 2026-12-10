@@ -229,8 +229,8 @@ struct MediaCard: View, Equatable {
         .contentShape(cardShape)
         .contentShape(.contextMenuPreview, cardShape)
         .contextMenu {
-            MediaCardActions.cardContextMenu(
-                for: item,
+            CardContextMenuView(
+                item: item,
                 isInProgress: isWatching,
                 isWatched: isWatched,
                 isFavorite: isFavorite,
@@ -289,7 +289,7 @@ struct MediaCard: View, Equatable {
                         if let url {
                             // Only newly fetched posters fade in. Posters already in the memory
                             // cache appear instantly so reused cards don't re-animate while scrolling.
-                            let isCached = isPosterCached(url)
+                            let isCached = SDWebImageManager.shared.memoryCachedImage(for: url) != nil
                             WebImage(
                                 url: url,
                                 transaction: isCached
@@ -310,12 +310,6 @@ struct MediaCard: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    /// Whether the poster is already available in the in-memory image cache.
-    private func isPosterCached(_ url: URL) -> Bool {
-        guard let key = SDWebImageManager.shared.cacheKey(for: url) else { return false }
-        return SDImageCache.shared.imageFromMemoryCache(forKey: key) != nil
     }
 
     private var placeholder: some View {

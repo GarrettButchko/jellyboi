@@ -111,27 +111,16 @@ public final class AppLogRecorder {
         insertsSincePrune = 0
     }
 
-    public func exportLogText() -> String {
+    private static let exportDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return formatter
+    }()
 
-        return fetchEntries().map { entry in
-            "[\(formatter.string(from: entry.timestamp))] [\(entry.level.rawValue)] \(entry.message)"
+    public func exportLogText() -> String {
+        fetchEntries().map { entry in
+            "[\(Self.exportDateFormatter.string(from: entry.timestamp))] [\(entry.level.rawValue)] \(entry.message)"
         }.joined(separator: "\n")
-    }
-
-    public func exportLogFileURL() -> URL? {
-        let text = exportLogText()
-        let tempDir = FileManager.default.temporaryDirectory
-        let fileName = "JellyBoi-Diagnostics-\(Int(Date().timeIntervalSince1970)).log"
-        let fileURL = tempDir.appendingPathComponent(fileName)
-
-        do {
-            try text.write(to: fileURL, atomically: true, encoding: .utf8)
-            return fileURL
-        } catch {
-            return nil
-        }
     }
 
     // MARK: - Private

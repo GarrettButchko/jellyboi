@@ -35,6 +35,12 @@ public struct DependencyItem: Identifiable, Sendable {
 public enum PackageDependencies {
     public static let all: [DependencyItem] = [
         DependencyItem(
+            id: "base-colors",
+            name: "Base Colors",
+            version: "main",
+            url: URL(string: "https://github.com/GarrettButchko/base-colors")
+        ),
+        DependencyItem(
             id: "ffmpegkit",
             name: "Ffmpegkit",
             version: "9.0.2",
@@ -51,6 +57,12 @@ public enum PackageDependencies {
             name: "Jellyfin Sdk Swift",
             version: "3.0.0",
             url: URL(string: "https://github.com/jellyfin/jellyfin-sdk-swift")
+        ),
+        DependencyItem(
+            id: "logging-kit",
+            name: "Logging Kit",
+            version: "main",
+            url: URL(string: "https://github.com/GarrettButchko/logging-kit")
         ),
         DependencyItem(
             id: "marqueetext",
@@ -75,6 +87,12 @@ public enum PackageDependencies {
             name: "Sdwebimageswiftui",
             version: "3.1.4",
             url: URL(string: "https://github.com/SDWebImage/SDWebImageSwiftUI")
+        ),
+        DependencyItem(
+            id: "status-overlay-kit",
+            name: "Status Overlay Kit",
+            version: "main",
+            url: URL(string: "https://github.com/GarrettButchko/status-overlay-kit")
         ),
         DependencyItem(
             id: "swift-atomics",

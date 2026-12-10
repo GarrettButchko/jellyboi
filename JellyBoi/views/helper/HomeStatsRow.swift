@@ -78,23 +78,13 @@ struct HomeStatBubble: View {
         Button {
             onSelect?()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.mainOpp)
-                Text("\(value)")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.mainOpp)
-                Text(label)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.mainOpp.opacity(0.6))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .contentShape(Capsule())
+            StatSegmentLabel(label: label, value: value, icon: icon, spacing: 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .contentShape(Capsule())
         }
-        .buttonStyle(StatPressButtonStyle())
+        .buttonStyle(PressFeedbackButtonStyle(opacity: 0.6, animation: .easeInOut(duration: 0.15)))
         .accessibilityLabel("\(value) \(label)")
     }
 }
@@ -114,20 +104,10 @@ struct HomeStatsDoubleBubble: View {
             Button {
                 onSelectLeft?()
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: leftIcon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.mainOpp)
-                    Text("\(leftValue)")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.mainOpp)
-                    Text(leftLabel)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.mainOpp.opacity(0.6))
-                }
-                .contentShape(Rectangle())
+                StatSegmentLabel(label: leftLabel, value: leftValue, icon: leftIcon, spacing: 5)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(StatPressButtonStyle())
+            .buttonStyle(PressFeedbackButtonStyle(opacity: 0.6, animation: .easeInOut(duration: 0.15)))
             .accessibilityLabel("\(leftValue) \(leftLabel)")
 
             Text("•")
@@ -137,20 +117,10 @@ struct HomeStatsDoubleBubble: View {
             Button {
                 onSelectRight?()
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: rightIcon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.mainOpp)
-                    Text("\(rightValue)")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.mainOpp)
-                    Text(rightLabel)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.mainOpp.opacity(0.6))
-                }
-                .contentShape(Rectangle())
+                StatSegmentLabel(label: rightLabel, value: rightValue, icon: rightIcon, spacing: 5)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(StatPressButtonStyle())
+            .buttonStyle(PressFeedbackButtonStyle(opacity: 0.6, animation: .easeInOut(duration: 0.15)))
             .accessibilityLabel("\(rightValue) \(rightLabel)")
         }
         .padding(.horizontal, 14)
@@ -159,11 +129,24 @@ struct HomeStatsDoubleBubble: View {
     }
 }
 
-private struct StatPressButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.6 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+private struct StatSegmentLabel: View {
+    let label: String
+    let value: Int
+    let icon: String
+    let spacing: CGFloat
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.mainOpp)
+            Text("\(value)")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.mainOpp)
+            Text(label)
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(Color.mainOpp.opacity(0.6))
+        }
     }
 }
 

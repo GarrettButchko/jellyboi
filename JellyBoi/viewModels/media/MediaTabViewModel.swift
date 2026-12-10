@@ -42,8 +42,6 @@ enum MediaScope: CaseIterable, Hashable {
         }
     }
 
-    var emptyIcon: String { icon }
-
     func emptyTitle(isOffline: Bool) -> String {
         switch (self, isOffline) {
         case (.movies, true): "No Downloaded Movies"
@@ -115,78 +113,84 @@ final class MediaTabViewModel {
 
     // MARK: - Regular Library Items (IDs)
 
+    private func scopedLibraryIDs(
+        _ ids: [String],
+        hidden: Bool = false,
+        favoritesOnly: Bool = false
+    ) -> [String] {
+        #if DEBUG
+        if DebugSettings.shared.simulateMediaEmptyLibrary || hidden { return [] }
+        if favoritesOnly && DebugSettings.shared.hideMediaFavorites { return [] }
+        #endif
+        return favoritesOnly ? ids.filter { library.item(for: $0)?.isFavorite == true } : ids
+    }
+
     var regularMovieIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaMovies { return [] }
+        let hidden = DebugSettings.shared.hideMediaMovies
+        #else
+        let hidden = false
         #endif
-        return library.movieIDs
+        return scopedLibraryIDs(library.movieIDs, hidden: hidden)
     }
 
     var regularShowIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaShows { return [] }
+        let hidden = DebugSettings.shared.hideMediaShows
+        #else
+        let hidden = false
         #endif
-        return library.tvShowIDs
+        return scopedLibraryIDs(library.tvShowIDs, hidden: hidden)
     }
 
     var regularCollectionIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary { return [] }
-        #endif
-        return library.collectionIDs
+        scopedLibraryIDs(library.collectionIDs)
     }
 
     var regularPlaylistIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary { return [] }
-        #endif
-        return library.playlistIDs
+        scopedLibraryIDs(library.playlistIDs)
     }
 
     // MARK: - Favorite Items (IDs)
 
     var favoriteMovieIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
-        #endif
-        return library.movieIDs.filter { library.item(for: $0)?.isFavorite == true }
+        scopedLibraryIDs(library.movieIDs, favoritesOnly: true)
     }
 
     var favoriteShowIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
-        #endif
-        return library.tvShowIDs.filter { library.item(for: $0)?.isFavorite == true }
+        scopedLibraryIDs(library.tvShowIDs, favoritesOnly: true)
     }
 
     /// Only show favorite episodes if the whole show isn't starred.
     var favoriteEpisodeIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
-        #endif
-        let starredShowIDs = Set(favoriteShowIDs)
-        return library.episodeIDs.filter { epID in
-            guard let ep = library.item(for: epID), ep.isFavorite else { return false }
-            let showID = library.parentSeriesId(for: ep) ?? ep.parentBackdropItemID
-            if let showID, starredShowIDs.contains(showID) {
-                return false
-            }
-            return true
+        let candidateIDs = scopedLibraryIDs(library.episodeIDs, favoritesOnly: true)
+        guard !candidateIDs.isEmpty else { return [] }
+        let episodes = candidateIDs.compactMap { library.item(for: $0) }
+        return ungroupedFavoriteEpisodeIDs(from: episodes, starredShowIDs: Set(favoriteShowIDs)) {
+            library.parentSeriesId(for: $0) ?? $0.resolvedSeriesID
         }
     }
 
     var favoriteCollectionIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
-        #endif
-        return library.collectionIDs.filter { library.item(for: $0)?.isFavorite == true }
+        scopedLibraryIDs(library.collectionIDs, favoritesOnly: true)
     }
 
     var favoritePlaylistIDs: [String] {
-        #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || DebugSettings.shared.hideMediaFavorites { return [] }
-        #endif
-        return library.playlistIDs.filter { library.item(for: $0)?.isFavorite == true }
+        scopedLibraryIDs(library.playlistIDs, favoritesOnly: true)
+    }
+
+    private func ungroupedFavoriteEpisodeIDs(
+        from episodes: [BaseItemDto],
+        starredShowIDs: Set<String>,
+        resolveShowID: (BaseItemDto) -> String?
+    ) -> [String] {
+        episodes.compactMap { episode in
+            guard episode.isFavorite, let id = episode.id else { return nil }
+            if let showID = resolveShowID(episode), starredShowIDs.contains(showID) {
+                return nil
+            }
+            return id
+        }
     }
 
     // MARK: - Download State & Filtering
@@ -206,7 +210,7 @@ final class MediaTabViewModel {
         let total = showItem?.recursiveItemCount ?? showItem?.childCount
         if let total, total > 0 {
             let downloadedCount = downloadManager.downloadedEpisodes.filter {
-                ($0.seriesID ?? $0.parentBackdropItemID) == seriesID
+                $0.resolvedSeriesID == seriesID
             }.count
             return downloadedCount >= total
         }
@@ -223,7 +227,7 @@ final class MediaTabViewModel {
             if item.type == .series, let seriesID = item.id {
                 candidateShowIDs.insert(seriesID)
             } else if item.type == .episode || item.seriesName != nil,
-                      let showID = item.seriesID ?? item.parentBackdropItemID {
+                      let showID = item.resolvedSeriesID {
                 candidateShowIDs.insert(showID)
             }
         }
@@ -237,7 +241,7 @@ final class MediaTabViewModel {
     var downloadedEpisodeIDs: [String] {
         downloadManager.downloadedEpisodes
             .filter { item in
-                guard let showID = item.seriesID ?? item.parentBackdropItemID else { return true }
+                guard let showID = item.resolvedSeriesID else { return true }
                 return !isShowFullyDownloaded(showID)
             }
             .compactMap(\.id)
@@ -258,15 +262,16 @@ final class MediaTabViewModel {
         downloadManager.downloadedPlaylists.compactMap(\.id)
     }
 
+    private func indexedItemsByID(_ items: [BaseItemDto]) -> [String: BaseItemDto] {
+        Dictionary(
+            items.compactMap { item in item.id.map { ($0, item) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     /// Returns all TV show items with at least one downloaded episode, including synthesized fallbacks.
     private var offlineShowItemsByID: [String: BaseItemDto] {
-        var map: [String: BaseItemDto] = [:]
-        for item in downloadManager.downloadedShows {
-            if let id = item.id {
-                map[id] = item
-            }
-        }
-        return map
+        indexedItemsByID(downloadManager.downloadedShows)
     }
 
     var offlineShowIDs: [String] {
@@ -292,23 +297,12 @@ final class MediaTabViewModel {
         let favPlaylists = downloadManager.downloadedPlaylists.filter(\.isFavorite).compactMap(\.id)
         let favShows = downloadManager.downloadedShows.filter(\.isFavorite)
         let favShowIDs = favShows.compactMap(\.id)
-        let starredShowIDs = Set(favShowIDs)
-        let favEpisodeIDs = downloadManager.downloadedEpisodes.filter { ep in
-            guard ep.isFavorite else { return false }
-            let showID = ep.seriesID ?? ep.parentBackdropItemID
-            if let showID, starredShowIDs.contains(showID) {
-                return false
-            }
-            return true
-        }.compactMap(\.id)
+        let favEpisodeIDs = ungroupedFavoriteEpisodeIDs(
+            from: downloadManager.downloadedEpisodes,
+            starredShowIDs: Set(favShowIDs),
+            resolveShowID: \.resolvedSeriesID
+        )
         let favMovies = downloadManager.downloadedMovies.filter(\.isFavorite).compactMap(\.id)
-
-        var fallbackMap: [String: BaseItemDto] = [:]
-        for show in favShows {
-            if let id = show.id {
-                fallbackMap[id] = show
-            }
-        }
 
         return buildFavoriteSections(
             collections: favCollections,
@@ -316,7 +310,7 @@ final class MediaTabViewModel {
             shows: favShowIDs,
             episodes: favEpisodeIDs,
             movies: favMovies,
-            fallbackItemsByID: fallbackMap
+            fallbackItemsByID: indexedItemsByID(favShows)
         )
     }
 
@@ -352,14 +346,6 @@ final class MediaTabViewModel {
 
     /// Movies and TV Shows are always offered. Collections, Playlists, Favorites,
     /// and Downloads only appear once items exist for them.
-    var availableScopes: [MediaScope] {
-        availableScopes(isOffline: false)
-    }
-
-    var offlineAvailableScopes: [MediaScope] {
-        availableScopes(isOffline: true)
-    }
-
     func availableScopes(isOffline: Bool) -> [MediaScope] {
         var scopes: [MediaScope] = [.movies, .tvShows]
         if !itemIDs(for: .collections, isOffline: isOffline).isEmpty {
@@ -371,7 +357,10 @@ final class MediaTabViewModel {
         if !sections(for: .favorites, isOffline: isOffline).isEmpty {
             scopes.append(.favorites)
         }
-        if !isOffline, !downloadSections.isEmpty {
+        if !isOffline,
+           (!downloadManager.downloadedShows.isEmpty
+            || !downloadedEpisodeIDs.isEmpty
+            || !downloadedMovieIDs.isEmpty) {
             scopes.append(.downloads)
         }
         return scopes
@@ -413,16 +402,6 @@ final class MediaTabViewModel {
         }
         guard isOffline else { return nil }
         return offlineShowItemsByID[id]
-    }
-
-    /// Number of items the scope would show, used for the menu badges.
-    func scopeCount(_ scope: MediaScope, isOffline: Bool = false) -> Int {
-        switch scope {
-        case .movies, .tvShows, .collections, .playlists:
-            return itemIDs(for: scope, isOffline: isOffline).count
-        case .favorites, .downloads:
-            return sections(for: scope, isOffline: isOffline).reduce(0) { $0 + $1.itemIDs.count }
-        }
     }
 
     var errorMessage: String? { library.errorMessage }

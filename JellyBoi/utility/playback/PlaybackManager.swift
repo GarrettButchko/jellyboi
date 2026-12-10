@@ -542,12 +542,6 @@ final class PlaybackManager {
 
     // MARK: - Playback Engine Lifecycle
 
-    private func playNextInQueue() {
-        Task(priority: .userInitiated) { @MainActor [weak self] in
-            await self?.activePlayerViewModel?.playNextItem()
-        }
-    }
-
     /// Plays the requested item by presenting the player UI on demand.
     func play(
         itemID: String,
@@ -1177,16 +1171,11 @@ extension AVPlayerItem {
         Task(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             for url in urls {
-                let artworkData: Data? = await withCheckedContinuation { continuation in
-                    SDWebImageManager.shared.loadImage(
-                        with: url,
-                        options: [.continueInBackground],
-                        progress: nil
-                    ) { image, data, _, _, _, _ in
-                        let resultData = data ?? image?.jpegData(compressionQuality: 0.85)
-                        continuation.resume(returning: resultData)
-                    }
-                }
+                let result = await SDWebImageManager.shared.loadImageResultAsync(
+                    for: url,
+                    options: [.continueInBackground]
+                )
+                let artworkData = result.data ?? result.image?.jpegData(compressionQuality: 0.85)
 
                 if let validData = artworkData, !validData.isEmpty {
                     await MainActor.run {

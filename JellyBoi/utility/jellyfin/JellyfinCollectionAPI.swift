@@ -94,9 +94,4 @@ extension JellyfinClient {
         guard !itemIDs.isEmpty else { return }
         _ = try await send(Paths.removeFromCollection(collectionID: collectionID, ids: itemIDs))
     }
-
-    /// Deletes a collection item from the server.
-    public func deleteCollection(collectionID: String) async throws {
-        _ = try await send(Paths.deleteItem(itemID: collectionID))
-    }
 }

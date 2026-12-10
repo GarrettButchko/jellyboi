@@ -25,16 +25,8 @@ extension DownloadManager {
 
     public var completedLeaves: [DownloadEntry] {
         allLeaves
-            .filter { $0.status == .completed && storage.fileExists(for: $0.fileName) }
+            .filter { $0.status == .completed && completedItemIDs.contains($0.id) }
             .sorted { ($0.dateCompleted ?? $0.dateAdded) > ($1.dateCompleted ?? $1.dateAdded) }
-    }
-
-    public var hasActiveDownloads: Bool {
-        !activeLeaves.isEmpty
-    }
-
-    public var hasCompletedDownloads: Bool {
-        !completedItemIDs.isEmpty
     }
 
     public func progress(for id: String) -> TransferProgress {
@@ -45,10 +37,13 @@ extension DownloadManager {
         return TransferProgress()
     }
 
-    public func progress(for entry: DownloadEntry) -> Double {
-        let leaves = entry.leaves
+    public func averageProgress(for leaves: [DownloadEntry]) -> Double {
         guard !leaves.isEmpty else { return 0 }
         return leaves.reduce(0.0) { $0 + progress(for: $1.id).fraction } / Double(leaves.count)
+    }
+
+    public func progress(for entry: DownloadEntry) -> Double {
+        averageProgress(for: entry.leaves)
     }
 
     public var currentPresentation: (state: DownloadActivityAttributes.ContentState, posterURL: URL?) {
@@ -75,58 +70,49 @@ extension DownloadManager {
         let library = LibraryViewModel.shared
 
         if entries.count == 1, let single = entries.first {
-            if single.isGroup {
-                let frac = progress(for: single)
-                let percent = Int(frac * 100)
-                let left = single.activeLeaves.count
-                let leftText = left == 1 ? "1 item left" : "\(left) items left"
-                let rightText = "\(percent)%"
-                let status = single.status
-                return (
-                    DownloadActivityAttributes.ContentState(
-                        stateKind: .group,
-                        title: single.displayTitle(using: library),
-                        subtitleLeftText: leftText,
-                        subtitleLeftIcon: status.icon,
-                        subtitleRightText: rightText,
-                        subtitle: leftText,
-                        detailText: "\(leftText) • \(rightText)",
-                        progress: frac,
-                        itemsRemaining: left,
-                        totalItems: single.leaves.count,
-                        status: status,
-                        isSingleElement: true,
-                        isEpisode: false
-                    ),
-                    single.artworkURL(client: client, library: library)
-                )
+            let isGroup = single.isGroup
+            let isEp = !isGroup && single.isEpisode(using: library)
+            let fraction: Double
+            let leftText: String
+            let itemsRemaining: Int
+            let totalItems: Int
+
+            if isGroup {
+                fraction = progress(for: single)
+                itemsRemaining = single.activeLeaves.count
+                totalItems = single.leaves.count
+                leftText = itemsRemaining == 1 ? "1 item left" : "\(itemsRemaining) items left"
             } else {
-                let isEp = single.isEpisode(using: library)
                 let itemProgress = progress(for: single.id)
-                let leftText = single.statusText(progress: itemProgress)
-                let rightText = "\(Int(itemProgress.fraction * 100))%"
-                return (
-                    DownloadActivityAttributes.ContentState(
-                        stateKind: isEp ? .episode : .movie,
-                        title: single.displayTitle(using: library),
-                        subtitleLeftText: leftText,
-                        subtitleLeftIcon: single.status.icon,
-                        subtitleRightText: rightText,
-                        subtitle: leftText,
-                        detailText: "\(leftText) • \(rightText)",
-                        progress: itemProgress.fraction,
-                        itemsRemaining: 1,
-                        totalItems: 1,
-                        status: single.status,
-                        isSingleElement: true,
-                        isEpisode: isEp
-                    ),
-                    single.artworkURL(client: client, library: library)
-                )
+                fraction = itemProgress.fraction
+                itemsRemaining = 1
+                totalItems = 1
+                leftText = single.statusText(progress: itemProgress)
             }
+
+            let rightText = "\(Int(fraction * 100))%"
+            let status = single.status
+            return (
+                DownloadActivityAttributes.ContentState(
+                    stateKind: isGroup ? .group : (isEp ? .episode : .movie),
+                    title: single.displayTitle(using: library),
+                    subtitleLeftText: leftText,
+                    subtitleLeftIcon: status.icon,
+                    subtitleRightText: rightText,
+                    subtitle: leftText,
+                    detailText: "\(leftText) • \(rightText)",
+                    progress: fraction,
+                    itemsRemaining: itemsRemaining,
+                    totalItems: totalItems,
+                    status: status,
+                    isSingleElement: true,
+                    isEpisode: isEp
+                ),
+                single.artworkURL(client: client, library: library)
+            )
         }
 
-        let avg = active.reduce(0.0) { $0 + progress(for: $1.id).fraction } / Double(active.count)
+        let avg = averageProgress(for: active)
         let percentText = "\(Int(avg * 100))%"
         let title = "\(active.count) items"
         return (
@@ -162,16 +148,17 @@ extension DownloadManager {
     }
 
     public var downloadedShows: [BaseItemDto] {
+        let completedItems = completedLibraryItems
         var shows: [BaseItemDto] = []
         var seenIDs = Set<String>()
 
-        for item in completedLibraryItems where item.type == .series {
+        for item in completedItems where item.type == .series {
             if let id = item.id, seenIDs.insert(id).inserted {
                 shows.append(item)
             }
         }
-        for episode in completedLibraryItems where episode.type == .episode || episode.seriesName != nil {
-            guard let seriesID = episode.seriesID ?? episode.parentBackdropItemID,
+        for episode in completedItems where episode.type == .episode || episode.seriesName != nil {
+            guard let seriesID = episode.resolvedSeriesID,
                   seenIDs.insert(seriesID).inserted else { continue }
             let series = LibraryViewModel.shared[seriesID] ?? BaseItemDto(
                 id: seriesID,
@@ -244,7 +231,7 @@ extension DownloadManager {
         #endif
         guard let leaf = leafEntry(for: id)?.entry,
               leaf.status == .completed,
-              let url = localFileURL(for: id),
+              let url = storage.localFileURL(for: leaf.fileName),
               ApplePlayableContainer.canPlay(url: url) else { return nil }
         return url
     }
@@ -262,8 +249,7 @@ extension DownloadManager {
             let total = item.recursiveItemCount ?? library[itemID]?.recursiveItemCount
             if let total, total > 0 {
                 let count = completedLeaves.filter { leaf in
-                    let ep = library[leaf.id]
-                    return ep?.seriesID == itemID || ep?.parentBackdropItemID == itemID
+                    library[leaf.id]?.resolvedSeriesID == itemID
                 }.count
                 return count >= total
             }

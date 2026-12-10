@@ -112,26 +112,18 @@ struct OfflineMediaView: View {
 
         let success = await onRetry?() ?? false
 
-        if success {
-            #if os(iOS)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            #endif
-            withAnimation(.smooth(duration: 0.2)) {
-                checkStatus = .idle
-                isCheckingConnection = false
-            }
-        } else {
-            #if os(iOS)
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-            #endif
-            withAnimation(.smooth(duration: 0.25)) {
-                checkStatus = .stillOffline
-                isCheckingConnection = false
-            }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            withAnimation(.smooth(duration: 0.25)) {
-                checkStatus = .idle
-            }
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(success ? .success : .error)
+        #endif
+        withAnimation(.smooth(duration: success ? 0.2 : 0.25)) {
+            checkStatus = success ? .idle : .stillOffline
+            isCheckingConnection = false
+        }
+
+        guard !success else { return }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        withAnimation(.smooth(duration: 0.25)) {
+            checkStatus = .idle
         }
     }
 }

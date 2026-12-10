@@ -60,11 +60,6 @@ extension JellyfinClient {
         try await fetchItems(parameters: .playlists(userID: userID))
     }
 
-    /// Fetches playlist permissions and share metadata.
-    public func fetchPlaylistMetadata(playlistID: String) async throws -> PlaylistDto {
-        try await send(Paths.getPlaylist(playlistID: playlistID)).value
-    }
-
     /// Fetches ordered items inside a playlist (each item includes `playlistItemID` for removal/reordering).
     public func fetchPlaylistItems(playlistID: String, userID: String?) async throws -> [BaseItemDto] {
         let params = Paths.GetPlaylistItemsParameters.standard(userID: userID)
@@ -116,20 +111,5 @@ extension JellyfinClient {
     public func removeItemsFromPlaylist(playlistID: String, entryIDs: [String]) async throws {
         guard !entryIDs.isEmpty else { return }
         _ = try await send(Paths.removeItemFromPlaylist(playlistID: playlistID, entryIDs: entryIDs))
-    }
-
-    /// Moves a playlist entry to a new zero-based index.
-    public func movePlaylistItem(playlistID: String, itemID: String, newIndex: Int) async throws {
-        _ = try await send(Paths.moveItem(playlistID: playlistID, itemID: itemID, newIndex: newIndex))
-    }
-
-    /// Updates playlist metadata or sharing settings.
-    public func updatePlaylist(playlistID: String, _ dto: UpdatePlaylistDto) async throws {
-        _ = try await send(Paths.updatePlaylist(playlistID: playlistID, dto))
-    }
-
-    /// Deletes a playlist from the server.
-    public func deletePlaylist(playlistID: String) async throws {
-        _ = try await send(Paths.deleteItem(itemID: playlistID))
     }
 }

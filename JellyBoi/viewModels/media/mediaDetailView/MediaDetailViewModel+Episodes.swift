@@ -143,11 +143,7 @@ extension MediaDetailViewModel {
 
         guard !Task.isCancelled else { return }
 
-        for ep in sortedEpisodes {
-            if let id = ep.id {
-                library[id] = ep
-            }
-        }
+        cacheItems(sortedEpisodes)
 
         let ids = sortedEpisodes.compactMap(\.id)
         self.episodes = ids
@@ -163,11 +159,6 @@ extension MediaDetailViewModel {
         } else if !seasons.indices.contains(selectedSeasonIndex) {
             selectedSeasonIndex = 0
         }
-    }
-
-    func selectSeason(_ index: Int) async {
-        guard seasons.indices.contains(index) else { return }
-        selectedSeasonIndex = index
     }
 
     func seasonNumber(for episode: BaseItemDto) -> Int {
@@ -238,11 +229,7 @@ extension MediaDetailViewModel {
 
         guard !Task.isCancelled else { return }
 
-        for item in sorted {
-            if let id = item.id {
-                library[id] = item
-            }
-        }
+        cacheItems(sorted)
         let ids = sorted.compactMap(\.id)
         collectionItems = ids
         collectionStatus = ids.isEmpty ? .empty : .loaded
@@ -255,49 +242,45 @@ extension MediaDetailViewModel {
         let items = await client.fetchPlaylistItemsOrEmpty(playlistID: playlistID, userID: userID)
         guard !Task.isCancelled else { return }
 
-        for item in items {
-            if let id = item.id {
-                library[id] = item
-            }
-        }
+        cacheItems(items)
         playlistEntries = items
         playlistStatus = items.isEmpty ? .empty : .loaded
     }
 
     func removeCollectionItem(itemID: String) {
-        guard let collectionID = displayItem?.id ?? sourceItemId,
-              let client = self.client ?? serverViewModel?.client else { return }
-
-        Task {
-            do {
-                try await client.removeItemsFromCollection(collectionID: collectionID, itemIDs: [itemID])
-                collectionItems.removeAll { $0 == itemID }
-                collectionStatus = collectionItems.isEmpty ? .empty : .loaded
-            } catch {
-                // Keep existing state on error
-            }
+        removeFromContainer { [weak self] containerID, client in
+            try await client.removeItemsFromCollection(collectionID: containerID, itemIDs: [itemID])
+            guard let self else { return }
+            self.collectionItems.removeAll { $0 == itemID }
+            self.collectionStatus = self.collectionItems.isEmpty ? .empty : .loaded
         }
     }
 
     func removePlaylistEntry(entryID: String?, at index: Int) {
-        guard let playlistID = displayItem?.id ?? sourceItemId,
-              playlistEntries.indices.contains(index),
-              let resolvedEntryID = entryID ?? playlistEntries[index].playlistItemID,
+        guard playlistEntries.indices.contains(index),
+              let resolvedEntryID = entryID ?? playlistEntries[index].playlistItemID else { return }
+
+        removeFromContainer { [weak self] containerID, client in
+            try await client.removeItemsFromPlaylist(playlistID: containerID, entryIDs: [resolvedEntryID])
+            guard let self else { return }
+            if self.playlistEntries.indices.contains(index),
+               (self.playlistEntries[index].playlistItemID ?? resolvedEntryID) == resolvedEntryID {
+                self.playlistEntries.remove(at: index)
+            } else {
+                self.playlistEntries.removeAll { $0.playlistItemID == resolvedEntryID }
+            }
+            self.playlistStatus = self.playlistEntries.isEmpty ? .empty : .loaded
+        }
+    }
+
+    private func removeFromContainer(
+        operation: @escaping @MainActor (String, JellyfinClient) async throws -> Void
+    ) {
+        guard let containerID = displayItem?.id ?? sourceItemId,
               let client = self.client ?? serverViewModel?.client else { return }
 
         Task {
-            do {
-                try await client.removeItemsFromPlaylist(playlistID: playlistID, entryIDs: [resolvedEntryID])
-                if playlistEntries.indices.contains(index),
-                   (playlistEntries[index].playlistItemID ?? resolvedEntryID) == resolvedEntryID {
-                    playlistEntries.remove(at: index)
-                } else {
-                    playlistEntries.removeAll { $0.playlistItemID == resolvedEntryID }
-                }
-                playlistStatus = playlistEntries.isEmpty ? .empty : .loaded
-            } catch {
-                // Keep existing state on error
-            }
+            try? await operation(containerID, client)
         }
     }
 }

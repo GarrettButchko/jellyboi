@@ -16,7 +16,6 @@ import JellyfinAPI
 struct SettingsView: View {
     var onSignOut: () -> Void = {}
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(ServerViewModel.self) private var serverViewModel
 
     var body: some View {
@@ -55,7 +54,7 @@ struct SettingsView: View {
                             icon: "slider.horizontal.3",
                             color: Color.red,
                             title: "Preferences",
-                            subtitle: "Accent color, progress bar, and backdrops"
+                            subtitle: "Accent color, home hero, and backdrops"
                         )
                     }
                 }
@@ -128,26 +127,7 @@ struct SettingsView: View {
                 }
 
                 // MARK: - Account Actions
-                Section {
-                    Button(role: .destructive) {
-                        TransientStatusSignal.shared.pending = StatusMessage(
-                            title: "Signed Out",
-                            subtitle: "See you next time!",
-                            icon: "rectangle.portrait.and.arrow.right",
-                            tint: .blue
-                        )
-                        serverViewModel.signOut()
-                        onSignOut()
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Text("Sign Out")
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                            Spacer()
-                        }
-                        .foregroundStyle(Color.red)
-                    }
-                }
+                SignOutSection(onSignOut: onSignOut)
             }
             .scrollContentBackground(.hidden)
             .background(Color.bg.ignoresSafeArea())
@@ -169,6 +149,52 @@ struct SettingsView: View {
         subtitle: String,
         trailingBadge: String? = nil
     ) -> some View {
+        SettingsIconLabel(
+            icon: icon,
+            color: color,
+            title: title,
+            subtitle: subtitle,
+            trailingBadge: trailingBadge
+        )
+    }
+
+    // MARK: - Profile Avatar
+
+    private var profileAvatar: some View {
+        Group {
+            if let url = serverViewModel.profileImageURL {
+                WebImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    defaultAvatar
+                }
+                .frame(width: 56, height: 56)
+                .clipShape(Circle())
+            } else {
+                defaultAvatar
+            }
+        }
+    }
+
+    private var defaultAvatar: some View {
+        Image(systemName: "person.circle.fill")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 56, height: 56)
+            .foregroundStyle(Color.mainOpp.opacity(0.3))
+    }
+}
+
+// MARK: - Shared Settings Components
+
+struct SettingsIconLabel: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let subtitle: String
+    var trailingBadge: String? = nil
+
+    var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -203,30 +229,36 @@ struct SettingsView: View {
         }
         .padding(.vertical, 2)
     }
+}
 
-    // MARK: - Profile Avatar
+struct SignOutSection: View {
+    var centered: Bool = false
+    var onSignOut: () -> Void = {}
 
-    private var profileAvatar: some View {
-        Group {
-            if let url = serverViewModel.profileImageURL {
-                WebImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    defaultAvatar
+    @Environment(\.dismiss) private var dismiss
+    @Environment(ServerViewModel.self) private var serverViewModel
+
+    var body: some View {
+        Section {
+            Button(role: .destructive) {
+                TransientStatusSignal.shared.pending = StatusMessage(
+                    title: "Signed Out",
+                    subtitle: "See you next time!",
+                    icon: "rectangle.portrait.and.arrow.right",
+                    tint: .blue
+                )
+                serverViewModel.signOut()
+                onSignOut()
+                dismiss()
+            } label: {
+                HStack {
+                    if centered { Spacer() }
+                    Text("Sign Out")
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                    Spacer()
                 }
-                .frame(width: 56, height: 56)
-                .clipShape(Circle())
-            } else {
-                defaultAvatar
+                .foregroundStyle(Color.red)
             }
         }
-    }
-
-    private var defaultAvatar: some View {
-        Image(systemName: "person.circle.fill")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 56, height: 56)
-            .foregroundStyle(Color.mainOpp.opacity(0.3))
     }
 }

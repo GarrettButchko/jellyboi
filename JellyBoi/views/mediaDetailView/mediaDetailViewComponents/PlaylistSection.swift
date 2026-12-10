@@ -13,21 +13,9 @@ import JellyfinAPI
 
 extension MediaDetailView {
 
-    private var playlistColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 160 : 110), spacing: 16)]
-    }
-
-    private var shouldIncludePlaylist: Bool {
-        displayItem.type == .playlist
-    }
-
-    private var hasResolvedPlaylist: Bool {
-        detailVM.playlistStatus.isLoaded || detailVM.playlistStatus.isEmpty
-    }
-
     @ViewBuilder
     var playlistSection: some View {
-        if shouldIncludePlaylist, hasResolvedPlaylist {
+        if displayItem.type == .playlist, detailVM.playlistStatus.isResolved {
             SectionRow(title: "Playlist Items") {
                 playlistContent
             }
@@ -44,7 +32,7 @@ extension MediaDetailView {
             )
             .padding(.top, 20)
         } else {
-            let canOrganize = serverViewModel.client != nil && NetworkMonitor.shared.isConnected
+            let canOrganize = serverViewModel.isOnline
             let rows = Array(detailVM.playlistEntries.enumerated()).map { offset, entry in
                 (
                     key: "\(offset)-\(entry.playlistItemID ?? entry.id ?? "")",
@@ -53,7 +41,7 @@ extension MediaDetailView {
                 )
             }
 
-            LazyVGrid(columns: playlistColumns, spacing: 16) {
+            LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: horizontalSizeClass), spacing: 16) {
                 ForEach(rows, id: \.key) { row in
                     let resolvedEntry = row.entry.id.flatMap { LibraryViewModel.shared[$0] } ?? row.entry
                     let zoomID = resolvedEntry.zoomTransitionID(

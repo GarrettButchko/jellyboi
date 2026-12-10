@@ -1,6 +1,15 @@
 {
-  "originHash" : "c39082b47effbf1c811c38ce8f29f015e7dc33888261d8f7b1846bf8fc6e74d0",
+  "originHash" : "1d29cc69b879ea0650e87fd23df56f55c3d0688f3f03b6e5e7134c7073f31cda",
   "pins" : [
+    {
+      "identity" : "base-colors",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GarrettButchko/base-colors.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "236bd35b9b7fd3021d07c9424fb45cc9ec9f584d"
+      }
+    },
     {
       "identity" : "ffmpegkit",
       "kind" : "remoteSourceControl",
@@ -26,6 +35,15 @@
       "state" : {
         "revision" : "37a2f5028bd24689b772effb559f72ec5388f021",
         "version" : "3.0.0"
+      }
+    },
+    {
+      "identity" : "logging-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GarrettButchko/logging-kit.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "85e8d637d899e8b1fc57c585f6dd2e98e46cb47b"
       }
     },
     {
@@ -62,6 +80,15 @@
       "state" : {
         "revision" : "0e331457ca9af2f0b08bcaa138a91ffb907b004f",
         "version" : "3.1.4"
+      }
+    },
+    {
+      "identity" : "status-overlay-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GarrettButchko/status-overlay-kit.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "bc3bc1e9fb1b0fb4b9fa0bf60d7d1f2b375bb771"
       }
     },
     {

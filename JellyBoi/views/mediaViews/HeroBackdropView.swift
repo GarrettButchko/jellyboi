@@ -134,59 +134,6 @@ struct HeroBackdropView: View {
     private func fetchImage(for url: URL) async -> UIImage? {
         let transformer = blurRadius > 0 ? SDImageBlurTransformer(radius: blurRadius) : nil
         let context: [SDWebImageContextOption: Any]? = transformer.map { [.imageTransformer: $0] }
-        let cacheKey = SDWebImageManager.shared.cacheKey(for: url, context: context)
-        if let cached = SDImageCache.shared.imageFromMemoryCache(forKey: cacheKey) {
-            return cached
-        }
-
-        final class StateBox: @unchecked Sendable {
-            var resumed = false
-            var operation: SDWebImageOperation?
-            let lock = NSLock()
-
-            func resume(with continuation: CheckedContinuation<UIImage?, Never>, image: UIImage?) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(returning: image)
-            }
-
-            @MainActor
-            func cancel() {
-                lock.lock()
-                let op = operation
-                lock.unlock()
-                op?.cancel()
-            }
-        }
-
-        let box = StateBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let op = SDWebImageManager.shared.loadImage(
-                    with: url,
-                    options: [.avoidAutoSetImage, .retryFailed],
-                    context: context,
-                    progress: nil
-                ) { image, _, _, _, finished, _ in
-                    if finished {
-                        box.resume(with: continuation, image: image)
-                    }
-                }
-                box.lock.lock()
-                box.operation = op
-                if op == nil {
-                    box.lock.unlock()
-                    box.resume(with: continuation, image: nil)
-                } else {
-                    box.lock.unlock()
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in
-                box.cancel()
-            }
-        }
+        return await SDWebImageManager.shared.loadImageAsync(for: url, context: context)
     }
 }

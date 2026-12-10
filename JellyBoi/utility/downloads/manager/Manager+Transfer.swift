@@ -88,11 +88,7 @@ extension DownloadManager {
                 if existing.status == .completed, localFileURL(for: itemID) != nil { continue }
                 if existing.status != .failed { continue }
                 // Re-queue failed leaf in place
-                mutateLeaf(id: itemID) { leaf in
-                    leaf.info?.status = .queued
-                    leaf.info?.errorMessage = nil
-                    leaf.info?.statusDetail = nil
-                }
+                mutateLeaf(id: itemID) { $0.info?.resetForQueue() }
                 progress[itemID] = TransferProgress()
                 prefetchArtwork(for: item, itemID: itemID, client: client)
                 continue
@@ -118,7 +114,12 @@ extension DownloadManager {
                 }
                 if let groupItem = LibraryViewModel.shared[groupID],
                    let groupURL = groupItem.posterURL(client: client, parameters: .poster(tag: groupItem.imageTags?["Primary"])) {
-                    SDWebImageManager.shared.loadImage(with: groupURL, options: [.continueInBackground, .lowPriority], progress: nil) { _, _, _, _, _, _ in }
+                    Task { @MainActor in
+                        _ = await SDWebImageManager.shared.loadImageAsync(
+                            for: groupURL,
+                            options: [.continueInBackground, .lowPriority]
+                        )
+                    }
                 }
             } else {
                 queue.append(contentsOf: addedLeaves)
@@ -133,22 +134,15 @@ extension DownloadManager {
     private func prefetchArtwork(for item: BaseItemDto, itemID: String, client: JellyfinClient) {
         let primaryTag = item.imageTags?["Primary"]
         if let cardPosterURL = client.itemImageURL(itemID: itemID, parameters: .poster(tag: primaryTag)) {
-            SDWebImageManager.shared.loadImage(
-                with: cardPosterURL,
-                options: [.continueInBackground, .highPriority],
-                progress: nil
-            ) { [weak self] downloadedImage, _, _, _, _, _ in
-                guard let self, let downloadedImage else { return }
-                Task { @MainActor in
-                    if let thumbData = downloadedImage.liveActivityThumbnailData() {
-                        self.cachedPosterThumbnails[cardPosterURL.absoluteString] = thumbData
-                        self.updateLiveActivity(force: true)
-                    }
-                }
-            }
+            cacheLiveActivityThumbnail(for: cardPosterURL, forceActivityUpdate: true)
         }
         if let detailPosterURL = client.itemImageURL(itemID: itemID, parameters: .detailPoster(tag: primaryTag)) {
-            SDWebImageManager.shared.loadImage(with: detailPosterURL, options: [.continueInBackground, .lowPriority], progress: nil) { _, _, _, _, _, _ in }
+            Task { @MainActor in
+                _ = await SDWebImageManager.shared.loadImageAsync(
+                    for: detailPosterURL,
+                    options: [.continueInBackground, .lowPriority]
+                )
+            }
         }
     }
 
@@ -166,22 +160,9 @@ extension DownloadManager {
             let nextID = nextLeaf.id
             storage.deleteFile(fileName: nextLeaf.fileName)
 
-            if let resumeData = resumeDataMap[nextID] {
+            if let resumeData = resumeDataMap.removeValue(forKey: nextID) {
                 let task = session.downloadTask(withResumeData: resumeData)
-                task.taskDescription = nextID
-                activeTasks[nextID] = task
-                activeDownloadingID = nextID
-                resumeDataMap.removeValue(forKey: nextID)
-
-                mutateLeaf(id: nextID) { leaf in
-                    leaf.info?.status = .downloading
-                    leaf.info?.errorMessage = nil
-                    leaf.info?.statusDetail = nil
-                }
-                saveIndex()
-                task.resume()
-                AppLogger.info("Resumed sequential download for '\(nextLeaf.displayTitle())' (ID: \(nextID))")
-                updateLiveActivity(force: true)
+                startDownloadTask(task, for: nextLeaf, action: "Resumed")
                 return
             }
 
@@ -205,21 +186,22 @@ extension DownloadManager {
             request.setValue(JellyfinAuthorization.header(for: client), forHTTPHeaderField: "Authorization")
 
             let task = session.downloadTask(with: request)
-            task.taskDescription = nextID
-            activeTasks[nextID] = task
-            activeDownloadingID = nextID
-
-            mutateLeaf(id: nextID) { leaf in
-                leaf.info?.status = .downloading
-                leaf.info?.errorMessage = nil
-                leaf.info?.statusDetail = nil
-            }
-            saveIndex()
-            task.resume()
-            AppLogger.info("Started sequential download for '\(nextLeaf.displayTitle())' (ID: \(nextID))")
-            updateLiveActivity(force: true)
+            startDownloadTask(task, for: nextLeaf, action: "Started")
             return
         }
+    }
+
+    private func startDownloadTask(_ task: URLSessionDownloadTask, for leaf: DownloadEntry, action: String) {
+        let itemID = leaf.id
+        task.taskDescription = itemID
+        activeTasks[itemID] = task
+        activeDownloadingID = itemID
+
+        mutateLeaf(id: itemID) { $0.info?.resetForQueue(status: .downloading) }
+        saveIndex()
+        task.resume()
+        AppLogger.info("\(action) sequential download for '\(leaf.displayTitle())' (ID: \(itemID))")
+        updateLiveActivity(force: true)
     }
 
     private func nextQueuedLeaf(prioritizing preferredID: String?) -> DownloadEntry? {
@@ -237,11 +219,7 @@ extension DownloadManager {
               leaf.status != .converting,
               leaf.status != .finalizing else { return }
 
-        mutateLeaf(id: id) { leaf in
-            leaf.info?.status = .queued
-            leaf.info?.errorMessage = nil
-            leaf.info?.statusDetail = nil
-        }
+        mutateLeaf(id: id) { $0.info?.resetForQueue() }
         progress[id] = TransferProgress()
         saveIndex()
         processQueue()
@@ -256,7 +234,7 @@ extension DownloadManager {
             let ids = queue.flatMap { entry -> [String] in
                 if entry.id == itemID { return entry.activeLeaves.map(\.id) }
                 return entry.activeLeaves.filter {
-                    library[$0.id]?.seriesID == itemID || library[$0.id]?.parentBackdropItemID == itemID
+                    library[$0.id]?.resolvedSeriesID == itemID
                 }.map(\.id)
             }
             cancelDownloads(ids: ids)
@@ -274,7 +252,7 @@ extension DownloadManager {
                 if entry.id == itemID { return entry.completedLeaves.map(\.id) }
                 return entry.completedLeaves.filter { leaf in
                     childSet.contains(leaf.id) ||
-                    (item.type == .series && (library[leaf.id]?.seriesID == itemID || library[leaf.id]?.parentBackdropItemID == itemID))
+                    (item.type == .series && library[leaf.id]?.resolvedSeriesID == itemID)
                 }.map(\.id)
             }
             deleteDownloads(ids: ids)
@@ -288,12 +266,7 @@ extension DownloadManager {
         guard !idSet.isEmpty else { return }
 
         for id in idSet {
-            activeTasks.removeValue(forKey: id)?.cancel()
-            if activeDownloadingID == id { activeDownloadingID = nil }
-            resumeDataMap.removeValue(forKey: id)
-            retryAttempts.removeValue(forKey: id)
-            progress.removeValue(forKey: id)
-            progressTracker.clear(itemID: id)
+            clearTransferState(for: id, cancelTask: true, clearResumeData: true)
             if let leaf = leafEntry(for: id)?.entry {
                 storage.deleteFile(fileName: leaf.fileName)
             }
@@ -320,11 +293,10 @@ extension DownloadManager {
 
     public func deleteDownloads(ids: [String]) {
         cancelDownloads(ids: ids)
-        AppLogger.info("Deleted \(Set(ids).count) download(s) and local files")
     }
 
     public func deleteDownload(id: String) {
-        deleteDownloads(ids: [id])
+        cancelDownloads(ids: [id])
     }
 
     public func deleteAllDownloads() {
@@ -337,10 +309,7 @@ extension DownloadManager {
         progress.removeAll()
         progressTracker.clearAll()
 
-        for leaf in allLeaves {
-            storage.deleteFile(fileName: leaf.fileName)
-            storage.deleteAllFiles(for: leaf.id)
-        }
+        storage.deleteAllDownloadedFiles()
 
         queue.removeAll()
         LibraryViewModel.shared.pruneOfflineCache(keepingIDs: [])
@@ -422,7 +391,6 @@ extension DownloadManager {
 
         mutateLeaf(id: itemID) { entry in
             entry.info?.status = isRawNative ? .finalizing : .converting
-            entry.info?.statusDetail = isRawNative ? "Finalizing..." : "Converting video..."
         }
         let clampedFraction = min(max(progress[itemID]?.fraction ?? 0, 0), 1)
         var currentProgress = progress[itemID] ?? TransferProgress()
@@ -441,7 +409,7 @@ extension DownloadManager {
         let capturedBackgroundTaskID = backgroundTaskID
         #endif
 
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             defer {
                 #if os(iOS)
                 if capturedBackgroundTaskID != .invalid {
@@ -460,25 +428,25 @@ extension DownloadManager {
                     rawContainer: rawContainer,
                     targetAspect: targetAspect,
                     itemBytesDownloaded: itemBytesDownloaded,
-                    onStateChange: { status, detail in
-                        Task { @MainActor in
-                            DownloadManager.shared.updateState(itemID: itemID, status: status, detail: detail)
+                    onStateChange: { status in
+                        Task { @MainActor [weak self] in
+                            self?.updateState(itemID: itemID, status: status)
                         }
                     },
                     onProgress: { prog in
-                        Task { @MainActor in
-                            DownloadManager.shared.updateFinalizingProgress(itemID: itemID, progress: prog)
+                        Task { @MainActor [weak self] in
+                            self?.updateFinalizingProgress(itemID: itemID, progress: prog)
                         }
                     }
                 )
-                await MainActor.run {
-                    DownloadManager.shared.finishItemCompleted(itemID: itemID, fileSize: fileSize)
+                await MainActor.run { [weak self] in
+                    self?.finishItemCompleted(itemID: itemID, fileSize: fileSize)
                 }
             } catch {
                 try? FileManager.default.removeItem(at: stagedLocation)
                 try? FileManager.default.removeItem(at: destinationURL)
-                await MainActor.run {
-                    DownloadManager.shared.finishItemFailed(itemID: itemID, error: error)
+                await MainActor.run { [weak self] in
+                    self?.finishItemFailed(itemID: itemID, error: error, context: "finalize downloaded file")
                 }
             }
         }
@@ -526,10 +494,7 @@ extension DownloadManager {
         if isTransient && attempts < 5 {
             retryAttempts[itemID] = attempts + 1
             isWaitingForRetry = true
-            mutateLeaf(id: itemID) { entry in
-                entry.info?.status = .downloading
-                entry.info?.statusDetail = "Reconnecting (attempt \(attempts + 1)/5)..."
-            }
+            mutateLeaf(id: itemID) { $0.info?.status = .downloading }
             saveIndex()
             let title = leaf.displayTitle()
             AppLogger.warning("Transient network error for '\(title)' (\(error.localizedDescription)). Retrying in \(attempts + 1)s (attempt \(attempts + 1)/5)...")
@@ -546,29 +511,11 @@ extension DownloadManager {
             return
         }
 
-        retryAttempts.removeValue(forKey: itemID)
-        progress.removeValue(forKey: itemID)
-        mutateLeaf(id: itemID) { entry in
-            entry.info?.status = .failed
-            entry.info?.errorMessage = error.localizedDescription
-            entry.info?.statusDetail = nil
-        }
-        storage.deleteFile(fileName: leaf.fileName)
-        storage.deleteAllFiles(for: itemID)
-        saveIndex()
-
-        let title = leaf.displayTitle()
-        DownloadNotificationManager.shared.notifyItemFailed(title: title, error: error.localizedDescription)
-        updateLiveActivity(force: true)
-        AppLogger.error("Download failed for '\(title)': \(error.localizedDescription)")
-        processQueue()
+        finishItemFailed(itemID: itemID, error: error, context: "download")
     }
 
-    private func updateState(itemID: String, status: DownloadStatus, detail: String?) {
-        guard mutateLeaf(id: itemID, { entry in
-            entry.info?.status = status
-            entry.info?.statusDetail = detail
-        }) else { return }
+    private func updateState(itemID: String, status: DownloadStatus) {
+        guard mutateLeaf(id: itemID, { $0.info?.status = status }) else { return }
         if status == .converting {
             progress[itemID]?.eta = nil
             progressTracker.startConversion(itemID: itemID)
@@ -594,11 +541,8 @@ extension DownloadManager {
             updated.fraction = result.progress
             if let eta = result.eta { updated.eta = eta }
             progress[itemID] = updated
-            if leaf.status != .converting || leaf.statusDetail != "Converting video..." {
-                mutateLeaf(id: itemID) { entry in
-                    entry.info?.status = .converting
-                    entry.info?.statusDetail = "Converting video..."
-                }
+            if leaf.status != .converting {
+                mutateLeaf(id: itemID) { $0.info?.status = .converting }
             }
             updateLiveActivity()
         }
@@ -608,17 +552,11 @@ extension DownloadManager {
         guard let leaf = leafEntry(for: itemID)?.entry else { return }
         mutateLeaf(id: itemID) { entry in
             entry.info?.status = .completed
-            entry.info?.statusDetail = nil
             entry.info?.totalBytes = fileSize
             entry.info?.dateCompleted = Date()
             entry.info?.errorMessage = nil
         }
-        activeTasks.removeValue(forKey: itemID)
-        resumeDataMap.removeValue(forKey: itemID)
-        retryAttempts.removeValue(forKey: itemID)
-        progress.removeValue(forKey: itemID)
-        progressTracker.clear(itemID: itemID)
-        if activeDownloadingID == itemID { activeDownloadingID = nil }
+        clearTransferState(for: itemID, clearResumeData: true)
         storage.markFileCreated(fileName: leaf.fileName)
         saveIndex()
 
@@ -642,18 +580,14 @@ extension DownloadManager {
         processQueue()
     }
 
-    private func finishItemFailed(itemID: String, error: Error) {
+    private func finishItemFailed(itemID: String, error: Error, context: String) {
         guard let leaf = leafEntry(for: itemID)?.entry else { return }
         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         mutateLeaf(id: itemID) { entry in
             entry.info?.status = .failed
-            entry.info?.statusDetail = nil
             entry.info?.errorMessage = message
         }
-        activeTasks.removeValue(forKey: itemID)
-        progress.removeValue(forKey: itemID)
-        progressTracker.clear(itemID: itemID)
-        if activeDownloadingID == itemID { activeDownloadingID = nil }
+        clearTransferState(for: itemID)
         storage.deleteFile(fileName: leaf.fileName)
         storage.deleteAllFiles(for: itemID)
         saveIndex()
@@ -661,7 +595,21 @@ extension DownloadManager {
         let title = leaf.displayTitle()
         DownloadNotificationManager.shared.notifyItemFailed(title: title, error: message)
         updateLiveActivity(force: true)
-        AppLogger.error("Failed to finalize downloaded file for '\(title)': \(error.localizedDescription)", error)
+        AppLogger.error("Failed to \(context) '\(title)': \(error.localizedDescription)", error)
         processQueue()
+    }
+
+    private func clearTransferState(
+        for itemID: String,
+        cancelTask: Bool = false,
+        clearResumeData: Bool = false
+    ) {
+        let task = activeTasks.removeValue(forKey: itemID)
+        if cancelTask { task?.cancel() }
+        if clearResumeData { resumeDataMap.removeValue(forKey: itemID) }
+        retryAttempts.removeValue(forKey: itemID)
+        progress.removeValue(forKey: itemID)
+        progressTracker.clear(itemID: itemID)
+        if activeDownloadingID == itemID { activeDownloadingID = nil }
     }
 }

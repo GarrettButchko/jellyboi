@@ -198,21 +198,10 @@ struct HomeView: View {
         }
         .background(Color.bg.ignoresSafeArea())
         .onGeometryChange(for: Bool.self) { proxy in
-            Self.shouldUseWideHero(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
+            AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
         } action: { _, newValue in
             isWideHero = newValue
         }
-    }
-
-    private static func shouldUseWideHero(
-        for size: CGSize,
-        horizontalSizeClass: UserInterfaceSizeClass?
-    ) -> Bool {
-        let isWideEnough = size.width >= 700 && size.height >= 500 && size.width > size.height
-        if let horizontalSizeClass {
-            return horizontalSizeClass == .regular && isWideEnough
-        }
-        return isWideEnough
     }
 
     @ViewBuilder

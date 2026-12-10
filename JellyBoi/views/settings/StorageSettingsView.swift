@@ -15,7 +15,6 @@ struct StorageSettingsView: View {
     @Environment(DownloadManager.self) private var downloadManager
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(\.dismiss) private var dismiss
 
     @State private var imageCacheBytes: UInt = 0
     @State private var downloadsBytes: Int64 = 0

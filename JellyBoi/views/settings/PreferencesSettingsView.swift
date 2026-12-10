@@ -9,13 +9,7 @@ import SwiftUI
 import BaseColors
 
 struct PreferencesSettingsView: View {
-    @Environment(AppPreferences.self) private var preferencesEnvironment
-    @Environment(\.dismiss) private var dismiss
-
-    // Fallback accessor to support both environment and shared singleton
-    private var preferences: AppPreferences {
-        preferencesEnvironment
-    }
+    @Environment(AppPreferences.self) private var preferences
 
     @State private var showResetConfirmation = false
 
@@ -58,30 +52,14 @@ struct PreferencesSettingsView: View {
             // MARK: - Home Screen Section
             Section {
                 Toggle(isOn: $bindablePreferences.showHomeTrailerHero) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.orange.gradient)
-                                .frame(width: 30, height: 30)
-
-                            Image(systemName: "play.rectangle.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Home Hero")
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                                .foregroundStyle(Color.mainOpp)
-
-                            Text("Featured artwork hero on Home")
-                                .font(.system(.caption, design: .rounded))
-                                .foregroundStyle(Color.mainOpp.opacity(0.6))
-                        }
-                    }
+                    SettingsIconLabel(
+                        icon: "play.rectangle.fill",
+                        color: .orange,
+                        title: "Home Hero",
+                        subtitle: "Featured artwork hero on Home"
+                    )
                 }
                 .tint(.green)
-                .padding(.vertical, 2)
             } header: {
                 Text("Home Screen")
             } footer: {
@@ -91,30 +69,14 @@ struct PreferencesSettingsView: View {
             // MARK: - Blurred Backgrounds Section
             Section {
                 Toggle(isOn: $bindablePreferences.showDetailBlurredBackdrop) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.teal.gradient)
-                                .frame(width: 30, height: 30)
-
-                            Image(systemName: "play.rectangle.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Media Details Blurred Backdrop")
-                                .font(.system(.body, design: .rounded, weight: .semibold))
-                                .foregroundStyle(Color.mainOpp)
-
-                            Text("Ambient background behind title details")
-                                .font(.system(.caption, design: .rounded))
-                                .foregroundStyle(Color.mainOpp.opacity(0.6))
-                        }
-                    }
+                    SettingsIconLabel(
+                        icon: "play.rectangle.fill",
+                        color: .teal,
+                        title: "Media Details Blurred Backdrop",
+                        subtitle: "Ambient background behind title details"
+                    )
                 }
                 .tint(.green)
-                .padding(.vertical, 2)
             } header: {
                 Text("Blurred Backdrops")
             } footer: {
@@ -152,7 +114,7 @@ struct PreferencesSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will restore default accent color, home hero visibility, progress bar visibility, and blurred backdrops.")
+            Text("This will restore default accent color, home hero visibility, and blurred backdrops.")
         }
     }
 

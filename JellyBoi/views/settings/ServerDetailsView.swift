@@ -8,15 +8,12 @@
 import SwiftUI
 import BaseColors
 import JellyfinAPI
-import StatusOverlayKit
 
 struct ServerDetailsView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
 
     @State private var isSyncing = false
-    @State private var syncError: String?
 
     var body: some View {
         List {
@@ -140,36 +137,12 @@ struct ServerDetailsView: View {
                     Text(isSyncing ? "Syncing..." : "Sync Library Now")
                 }
                 .disabled(isSyncing || !serverViewModel.isConnected)
-
-                if let syncError {
-                    Text(syncError)
-                        .font(.caption)
-                        .foregroundStyle(Color.red)
-                }
             } header: {
                 Text("Library Cache")
             }
 
             // MARK: - Sign Out
-            Section {
-                Button(role: .destructive) {
-                    TransientStatusSignal.shared.pending = StatusMessage(
-                        title: "Signed Out",
-                        subtitle: "See you next time!",
-                        icon: "rectangle.portrait.and.arrow.right",
-                        tint: .blue
-                    )
-                    serverViewModel.signOut()
-                    dismiss()
-                } label: {
-                    HStack {
-                        Spacer()
-                        Text("Sign Out")
-                            .foregroundStyle(Color.red)
-                        Spacer()
-                    }
-                }
-            }
+            SignOutSection(centered: true)
         }
         .navigationTitle("Server Details")
         .navigationBarTitleDisplayMode(.inline)
@@ -178,7 +151,6 @@ struct ServerDetailsView: View {
     private func syncLibrary() {
         guard let client = serverViewModel.client else { return }
         isSyncing = true
-        syncError = nil
         Task {
             await libraryViewModel.refresh(using: client)
             isSyncing = false

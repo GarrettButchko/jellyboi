@@ -326,7 +326,7 @@ struct TrailerHero: View {
                 .clipShape(shape)
                 .contentShape(shape)
             }
-            .buttonStyle(HeroCardPressStyle())
+            .buttonStyle(PressFeedbackButtonStyle(scale: 0.98))
             .accessibilityLabel(item.name ?? "Featured item")
 
             cardOverlay(for: item)
@@ -375,68 +375,62 @@ struct TrailerHero: View {
     /// Invisible horizontal paging layer that uses nested `ScrollView` directional locking
     /// so horizontal swipes cleanly crossfade slides inside vertical scroll containers.
     private var wideSwipeDriver: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(loopedSlots) { slot in
-                    Button {
-                        onOpenDetail(slot.itemID)
-                    } label: {
-                        Color.clear
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(libraryViewModel.item(for: slot.itemID)?.name ?? "Featured item")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .containerRelativeFrame(.horizontal)
-                    .id(slot.id)
+        heroPagingScrollView {
+            ForEach(loopedSlots) { slot in
+                Button {
+                    onOpenDetail(slot.itemID)
+                } label: {
+                    Color.clear
+                        .contentShape(Rectangle())
                 }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-        .scrollPosition(id: $scrolledIndex, anchor: .center)
-        .onScrollPhaseChange { _, newPhase in
-            isUserScrolling = (newPhase == .interacting || newPhase == .decelerating)
-            if newPhase == .idle {
-                recenterSentinelSlotIfNeeded()
+                .buttonStyle(.plain)
+                .accessibilityLabel(libraryViewModel.item(for: slot.itemID)?.name ?? "Featured item")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .containerRelativeFrame(.horizontal)
+                .id(slot.id)
             }
         }
     }
 
     private var portraitScrollCarousel: some View {
+        heroPagingScrollView {
+            ForEach(loopedSlots) { slot in
+                AspectCappedCardLayout(
+                    aspectRatio: TrailerHeroLayout.cardAspectRatio,
+                    maxWidth: TrailerHeroLayout.maxCardWidth
+                ) {
+                    if let item = libraryViewModel.item(for: slot.itemID) {
+                        heroCard(
+                            for: item,
+                            isActive: slot.itemIndex == activeIndex,
+                            isCanonical: !slot.isSentinel
+                        )
+                    } else {
+                        placeholderLayer
+                            .clipShape(
+                                RoundedRectangle(
+                                    cornerRadius: TrailerHeroLayout.cardCornerRadius,
+                                    style: .continuous
+                                )
+                            )
+                    }
+                }
+                .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
+                .frame(maxHeight: .infinity)
+                .containerRelativeFrame(.horizontal)
+                .id(slot.id)
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private func heroPagingScrollView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                ForEach(loopedSlots) { slot in
-                    AspectCappedCardLayout(
-                        aspectRatio: TrailerHeroLayout.cardAspectRatio,
-                        maxWidth: TrailerHeroLayout.maxCardWidth
-                    ) {
-                        if let item = libraryViewModel.item(for: slot.itemID) {
-                            heroCard(
-                                for: item,
-                                isActive: slot.itemIndex == activeIndex,
-                                isCanonical: !slot.isSentinel
-                            )
-                        } else {
-                            placeholderLayer
-                                .clipShape(
-                                    RoundedRectangle(
-                                        cornerRadius: TrailerHeroLayout.cardCornerRadius,
-                                        style: .continuous
-                                    )
-                                )
-                        }
-                    }
-                    .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
-                    .frame(maxHeight: .infinity)
-                    .containerRelativeFrame(.horizontal)
-                    .id(slot.id)
-                }
+                content()
             }
             .scrollTargetLayout()
         }
-        .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
         .scrollPosition(id: $scrolledIndex, anchor: .center)
@@ -566,17 +560,7 @@ struct TrailerHero: View {
     }
 
     private func cardArtworkURL(for item: BaseItemDto) -> URL? {
-        item.heroBackdropURL(
-            client: serverViewModel.client,
-            maxWidth: 2560,
-            quality: 95
-        ) ?? item.thumbnailURL(
-            client: serverViewModel.client,
-            parameters: .thumbnail(maxWidth: 1600, quality: 95)
-        ) ?? item.posterURL(
-            client: serverViewModel.client,
-            parameters: .poster(maxWidth: 1200, quality: 95)
-        )
+        item.heroCardArtworkURL(client: serverViewModel.client)
     }
 
     private var placeholderLayer: some View {
@@ -639,73 +623,43 @@ struct TrailerHero: View {
         .padding(.bottom, 16)
     }
 
-    @ViewBuilder
     private func actionButtons(for item: BaseItemDto, isWide: Bool) -> some View {
         let isFav = isFavorite(for: item)
 
-        if isWide {
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        playItem(item)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "play.fill")
-                            Text("Play")
-                        }
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.main)
-                        .frame(width: 140, height: 44)
-                        .contentShape(Capsule())
+        return GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    playItem(item)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "play.fill")
+                        Text("Play")
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(.mainOpp.opacity(0.92)).interactive(), in: Capsule())
-                    .disabled(playbackManager.isPreparing)
-                    .opacity(playbackManager.isPreparing ? 0.65 : 1)
-                    .accessibilityLabel("Play \(item.name ?? "item")")
+                    .font(.system(size: isWide ? 16 : 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(isWide ? Color.main : .black)
+                    .frame(maxWidth: isWide ? nil : .infinity)
+                    .frame(width: isWide ? 140 : nil, height: isWide ? 44 : 48)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(
+                    .regular.tint(isWide ? .mainOpp.opacity(0.92) : .white.opacity(0.95)).interactive(),
+                    in: Capsule()
+                )
+                .disabled(playbackManager.isPreparing)
+                .opacity(playbackManager.isPreparing ? 0.65 : 1)
+                .accessibilityLabel("Play \(item.name ?? "item")")
 
-                    HeroFavoriteButton(
-                        isFavorite: isFav,
-                        isWide: true,
-                        itemName: item.name ?? "item"
-                    ) {
-                        toggleFavorite(for: item)
-                    }
+                HeroFavoriteButton(
+                    isFavorite: isFav,
+                    isWide: isWide,
+                    itemName: item.name ?? "item"
+                ) {
+                    toggleFavorite(for: item)
                 }
             }
-        } else {
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        playItem(item)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "play.fill")
-                            Text("Play")
-                        }
-                        .font(.system(size: 17, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(.white.opacity(0.95)).interactive(), in: Capsule())
-                    .disabled(playbackManager.isPreparing)
-                    .opacity(playbackManager.isPreparing ? 0.65 : 1)
-                    .accessibilityLabel("Play \(item.name ?? "item")")
-
-                    HeroFavoriteButton(
-                        isFavorite: isFav,
-                        isWide: false,
-                        itemName: item.name ?? "item"
-                    ) {
-                        toggleFavorite(for: item)
-                    }
-                }
-            }
-            .padding(.horizontal, 40)
         }
+        .padding(.horizontal, isWide ? 0 : 40)
     }
 
     /// Prefers the item's transparent title logo from Jellyfin metadata, falling back to its name.
@@ -933,16 +887,6 @@ private struct HeroFavoriteGlassModifier: ViewModifier {
     }
 }
 
-// MARK: - Press Style
-
-private struct HeroCardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
-    }
-}
-
 // MARK: - Page Control
 
 private struct HeroPageControl: UIViewRepresentable {
@@ -1072,7 +1016,7 @@ private struct HeroArtworkView: View {
         self.url = url
         self.isActive = isActive
 
-        if let cachedImage = HeroArtworkLoader.memoryCachedImage(for: url),
+        if let cachedImage = SDWebImageManager.shared.memoryCachedImage(for: url),
            let cachedCenter = HeroArtworkCenterCache.center(for: url) {
             _loadedImage = State(initialValue: cachedImage)
             _loadedURL = State(initialValue: url)
@@ -1133,12 +1077,10 @@ private struct HeroArtworkView: View {
             return
         }
 
-        let image: UIImage?
-        if let cached = HeroArtworkLoader.memoryCachedImage(for: url) {
-            image = cached
-        } else {
-            image = await HeroArtworkLoader.fetchImage(for: url, highPriority: isActive)
-        }
+        let options: SDWebImageOptions = isActive
+            ? [.avoidAutoSetImage, .retryFailed, .highPriority]
+            : [.avoidAutoSetImage, .retryFailed]
+        let image = await SDWebImageManager.shared.loadImageAsync(for: url, options: options)
 
         guard !Task.isCancelled, let image else { return }
 
@@ -1190,106 +1132,6 @@ private enum HeroArtworkCenterCache {
             }
         }
         centers[url] = center
-    }
-}
-
-private enum HeroArtworkLoader {
-    static func memoryCachedImage(for url: URL) -> UIImage? {
-        guard let cacheKey = SDWebImageManager.shared.cacheKey(for: url) else { return nil }
-        return SDImageCache.shared.imageFromMemoryCache(forKey: cacheKey)
-    }
-
-    static func fetchImage(for url: URL, highPriority: Bool = false) async -> UIImage? {
-        if let cached = memoryCachedImage(for: url) {
-            return cached
-        }
-
-        final class StateBox: @unchecked Sendable {
-            private let lock = NSLock()
-            private var continuation: CheckedContinuation<UIImage?, Never>?
-            private var operation: SDWebImageOperation?
-            private var cancelled = false
-
-            func prepare(continuation: CheckedContinuation<UIImage?, Never>) -> Bool {
-                lock.lock()
-                if cancelled {
-                    lock.unlock()
-                    continuation.resume(returning: nil)
-                    return false
-                }
-                self.continuation = continuation
-                lock.unlock()
-                return true
-            }
-
-            func setOperation(_ operation: SDWebImageOperation?) {
-                lock.lock()
-                if cancelled {
-                    let cont = continuation
-                    continuation = nil
-                    lock.unlock()
-                    operation?.cancel()
-                    cont?.resume(returning: nil)
-                    return
-                }
-                if operation == nil {
-                    let cont = continuation
-                    continuation = nil
-                    lock.unlock()
-                    cont?.resume(returning: nil)
-                    return
-                }
-                self.operation = operation
-                lock.unlock()
-            }
-
-            func finish(with image: UIImage?) {
-                lock.lock()
-                let cont = continuation
-                continuation = nil
-                operation = nil
-                lock.unlock()
-                cont?.resume(returning: image)
-            }
-
-            @MainActor
-            func cancel() {
-                lock.lock()
-                cancelled = true
-                let op = operation
-                let cont = continuation
-                continuation = nil
-                operation = nil
-                lock.unlock()
-                op?.cancel()
-                cont?.resume(returning: nil)
-            }
-        }
-
-        let box = StateBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                guard box.prepare(continuation: continuation) else { return }
-                let options: SDWebImageOptions = highPriority
-                    ? [.avoidAutoSetImage, .retryFailed, .highPriority]
-                    : [.avoidAutoSetImage, .retryFailed]
-                let op = SDWebImageManager.shared.loadImage(
-                    with: url,
-                    options: options,
-                    context: nil,
-                    progress: nil
-                ) { image, _, _, _, finished, _ in
-                    if finished {
-                        box.finish(with: image)
-                    }
-                }
-                box.setOperation(op)
-            }
-        } onCancel: {
-            Task { @MainActor in
-                box.cancel()
-            }
-        }
     }
 }
 

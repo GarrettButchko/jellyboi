@@ -34,23 +34,3 @@ struct PlaybackLoadingOverlay: View {
         }
     }
 }
-
-// MARK: - Glass Card Background
-
-/// Shared glass card surface used by full-screen status overlays.
-extension Shape {
-    @ViewBuilder
-    func glassStatusCard() -> some View {
-        if #available(iOS 26.0, *) {
-            self
-                .fill(.regularMaterial)
-                .glassEffect(.clear, in: self)
-                .shadow(color: Color.black.opacity(0.1), radius: 10, x: 0, y: 5)
-        } else {
-            self
-                .fill(.ultraThinMaterial)
-                .clipShape(self)
-                .shadow(color: Color.black.opacity(0.1), radius: 10, x: 0, y: 5)
-        }
-    }
-}

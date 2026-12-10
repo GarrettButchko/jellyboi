@@ -27,8 +27,13 @@ class ServerViewModel {
     var serverName: String?
     var serverVersion: String?
     var isConnected: Bool { client != nil }
+    var isOnline: Bool { client != nil && NetworkMonitor.shared.isConnected }
     private(set) var client: JellyfinClient?
     var currentUser: UserDto?
+
+    func canOrganize(_ item: BaseItemDto?) -> Bool {
+        isOnline && item?.canOrganizeInLibrary == true
+    }
 
     init() {
         isSignedIn = KeychainStore.read(StoredSession.self, for: storedSessionKeychainKey) != nil

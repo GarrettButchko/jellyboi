@@ -214,12 +214,7 @@ struct ContentView: View {
             organizationSheet = sheet
         }
         .sheet(item: $organizationSheet) { sheet in
-            switch sheet {
-            case .collection(let item):
-                AddToCollectionSheet(item: item)
-            case .playlist(let item):
-                AddToPlaylistSheet(item: item)
-            }
+            AddToMediaContainerSheet(sheet: sheet)
         }
     }
 

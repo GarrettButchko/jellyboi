@@ -17,7 +17,7 @@ public enum DownloadPostProcessor {
         rawContainer: String,
         targetAspect: String?,
         itemBytesDownloaded: Int64,
-        onStateChange: @MainActor @Sendable @escaping (DownloadStatus, String?) -> Void,
+        onStateChange: @MainActor @Sendable @escaping (DownloadStatus) -> Void,
         onProgress: @MainActor @Sendable @escaping (Double) -> Void
     ) async throws -> Int64 {
         let fileManager = FileManager.default
@@ -53,10 +53,10 @@ public enum DownloadPostProcessor {
             }
 
             if shouldUseDirect {
-                onStateChange(.finalizing, "Finalizing...")
+                onStateChange(.finalizing)
                 try fileManager.moveItem(at: tempLocation, to: destinationURL)
             } else {
-                onStateChange(.converting, "Converting video...")
+                onStateChange(.converting)
                 AppLogger.info("Processing downloaded container (\(rawContainer.isEmpty ? "unknown" : rawContainer)) to compliant MP4 for '\(itemTitle)'")
 
                 var lastDispatchedTime: TimeInterval = 0

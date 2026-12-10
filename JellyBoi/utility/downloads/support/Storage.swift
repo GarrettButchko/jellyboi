@@ -23,7 +23,7 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
         directory = Self.downloadsDirectoryURL
     }
 
-    public static var downloadsDirectoryURL: URL {
+    public static let downloadsDirectoryURL: URL = {
         let urls = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
         let dir = urls[0].appendingPathComponent("Downloads", isDirectory: true)
         if !FileManager.default.fileExists(atPath: dir.path) {
@@ -34,7 +34,7 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
             try? mutableDir.setResourceValues(resourceValues)
         }
         return dir
-    }
+    }()
 
     public var downloadsDirectory: URL { directory }
     private var indexFileURL: URL { downloadsDirectory.appendingPathComponent(indexFileName) }
@@ -140,9 +140,7 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
                     return nil
                 case .queued, .downloading, .converting, .finalizing:
                     if exists { try? fileManager.removeItem(at: fileURL) }
-                    info.status = .queued
-                    info.errorMessage = nil
-                    info.statusDetail = nil
+                    info.resetForQueue()
                     didHeal = true
                     return DownloadEntry(id: leaf.id, info: info)
                 }
@@ -179,10 +177,6 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
         markMissing(fileName)
     }
 
-    public func deleteFiles(fileNames: [String]) {
-        fileNames.forEach(deleteFile)
-    }
-
     public func deleteAllFiles(for itemID: String) {
         guard let files = try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path) else { return }
         for file in files where file.hasPrefix(itemID) {
@@ -190,6 +184,14 @@ public nonisolated final class DownloadStorage: @unchecked Sendable {
             markMissing(file)
             AppLogger.info("Deleted download file: \(file)")
         }
+    }
+
+    public func deleteAllDownloadedFiles() {
+        guard let files = try? fileManager.contentsOfDirectory(atPath: downloadsDirectory.path) else { return }
+        for file in files where file != indexFileName && !file.hasPrefix(".") {
+            try? fileManager.removeItem(at: downloadsDirectory.appendingPathComponent(file))
+        }
+        primeExistenceCache(knownExistingFileNames: [])
     }
 
     public func cleanupOrphanedFiles(validFileNames: Set<String>) {

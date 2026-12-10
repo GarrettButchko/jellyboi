@@ -114,16 +114,6 @@ class LibraryViewModel {
             }
     }
 
-    var topWatchedMovieIDs: [String] {
-        Array(
-            inProgressMovieIDs.sorted {
-                let a = self[$0]?.resumePlaybackTicks ?? 0
-                let b = self[$1]?.resumePlaybackTicks ?? 0
-                return a > b
-            }.prefix(6)
-        )
-    }
-    
     var favoriteIDs: [String] {
         let favMovies = movieIDs.filter { self[$0]?.isFavorite == true }
         let favShows = tvShowIDs.filter { self[$0]?.isFavorite == true }
@@ -256,23 +246,19 @@ class LibraryViewModel {
     }
 
     func registerCollection(_ item: BaseItemDto) {
-        guard let id = item.id, !id.isEmpty else { return }
-        itemsByID[id] = item
-        if !collectionIDs.contains(id) {
-            collectionIDs.append(id)
-            collectionIDs.sort {
-                (itemsByID[$0]?.sortName ?? itemsByID[$0]?.name ?? "")
-                    .localizedStandardCompare(itemsByID[$1]?.sortName ?? itemsByID[$1]?.name ?? "") == .orderedAscending
-            }
-        }
+        registerContainer(item, into: &collectionIDs)
     }
 
     func registerPlaylist(_ item: BaseItemDto) {
+        registerContainer(item, into: &playlistIDs)
+    }
+
+    private func registerContainer(_ item: BaseItemDto, into list: inout [String]) {
         guard let id = item.id, !id.isEmpty else { return }
         itemsByID[id] = item
-        if !playlistIDs.contains(id) {
-            playlistIDs.append(id)
-            playlistIDs.sort {
+        if !list.contains(id) {
+            list.append(id)
+            list.sort {
                 (itemsByID[$0]?.sortName ?? itemsByID[$0]?.name ?? "")
                     .localizedStandardCompare(itemsByID[$1]?.sortName ?? itemsByID[$1]?.name ?? "") == .orderedAscending
             }
@@ -553,9 +539,7 @@ class LibraryViewModel {
         var urls: [URL] = []
         for idx in neighbors {
             guard let item = self[targetIDs[idx]] else { continue }
-            if let cardURL = item.heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
-                ?? item.thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
-                ?? item.posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95)) {
+            if let cardURL = item.heroCardArtworkURL(client: client) {
                 urls.append(cardURL)
             }
             if let logoURL = item.logoURL(client: client, maxWidth: 1600, quality: 100) {
@@ -585,10 +569,7 @@ class LibraryViewModel {
     func prefetchArtwork(client: JellyfinClient) {
         var backdropURLs: [URL] = []
         for id in trailerHeroItemIDs.prefix(10) {
-            guard let item = self[id] else { continue }
-            if let cardURL = item.heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
-                ?? item.thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
-                ?? item.posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95)) {
+            if let cardURL = self[id]?.heroCardArtworkURL(client: client) {
                 backdropURLs.append(cardURL)
             }
         }

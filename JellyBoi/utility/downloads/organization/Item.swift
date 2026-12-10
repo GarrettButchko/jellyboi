@@ -15,7 +15,6 @@ public nonisolated struct DownloadInfo: Codable, Sendable, Equatable {
     public var dateAdded: Date
     public var dateCompleted: Date?
     public var errorMessage: String?
-    public var statusDetail: String?
 
     public init(
         fileName: String,
@@ -23,8 +22,7 @@ public nonisolated struct DownloadInfo: Codable, Sendable, Equatable {
         totalBytes: Int64 = 0,
         dateAdded: Date = Date(),
         dateCompleted: Date? = nil,
-        errorMessage: String? = nil,
-        statusDetail: String? = nil
+        errorMessage: String? = nil
     ) {
         self.fileName = fileName
         self.status = status
@@ -32,7 +30,11 @@ public nonisolated struct DownloadInfo: Codable, Sendable, Equatable {
         self.dateAdded = dateAdded
         self.dateCompleted = dateCompleted
         self.errorMessage = errorMessage
-        self.statusDetail = statusDetail
+    }
+
+    mutating func resetForQueue(status: DownloadStatus = .queued) {
+        self.status = status
+        errorMessage = nil
     }
 }
 
@@ -62,7 +64,6 @@ public nonisolated struct DownloadEntry: Codable, Identifiable, Sendable, Equata
     public var dateAdded: Date { info?.dateAdded ?? leaves.map(\.dateAdded).min() ?? .distantPast }
     public var dateCompleted: Date? { info?.dateCompleted }
     public var errorMessage: String? { info?.errorMessage }
-    public var statusDetail: String? { info?.statusDetail }
 
     public static func formattedRemainingTime(from seconds: TimeInterval?) -> String? {
         guard let seconds, seconds.isFinite, seconds > 0 else { return nil }

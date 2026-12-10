@@ -38,19 +38,9 @@ extension MediaDetailViewModel {
         420_000
     ]
 
-    static let fallbackBitratePresets: [Int] = [
-        20_000_000,
-        10_000_000,
-        8_000_000,
-        6_000_000,
-        4_000_000,
-        3_000_000,
-        2_000_000,
-        1_500_000,
-        1_000_000,
-        720_000,
-        420_000
-    ]
+    static let fallbackBitratePresets: [Int] = standardBitratePresets.filter {
+        $0 <= 20_000_000 && $0 != 15_000_000
+    }
 
     // MARK: - Movie Files / Media Sources
 
@@ -198,11 +188,12 @@ extension MediaDetailViewModel {
             }
         }
 
-        let matching = availableAudioStreams.filter { ($0.localizedLanguage ?? $0.language ?? $0.displayTitle ?? "Audio") == language }
-        if matching.count > 1, let index = matching.firstIndex(where: { $0.index == stream.index }) {
-            return "\(language) (\(index + 1))"
-        }
-        return language
+        return disambiguatedStreamLabel(
+            language: language,
+            matchingStreams: availableAudioStreams,
+            fallbackTitle: "Audio",
+            stream: stream
+        )
     }
 
     var selectedAudioStreamLabel: String {
@@ -239,7 +230,23 @@ extension MediaDetailViewModel {
             return "\(language) (\(suffixes.joined(separator: ", ")))"
         }
 
-        let matching = availableSubtitleStreams.filter { ($0.localizedLanguage ?? $0.language ?? $0.displayTitle ?? "Subtitle") == language }
+        return disambiguatedStreamLabel(
+            language: language,
+            matchingStreams: availableSubtitleStreams,
+            fallbackTitle: "Subtitle",
+            stream: stream
+        )
+    }
+
+    private func disambiguatedStreamLabel(
+        language: String,
+        matchingStreams: [MediaStream],
+        fallbackTitle: String,
+        stream: MediaStream
+    ) -> String {
+        let matching = matchingStreams.filter {
+            ($0.localizedLanguage ?? $0.language ?? $0.displayTitle ?? fallbackTitle) == language
+        }
         if matching.count > 1, let index = matching.firstIndex(where: { $0.index == stream.index }) {
             return "\(language) (\(index + 1))"
         }
@@ -258,20 +265,17 @@ extension MediaDetailViewModel {
 
     // MARK: - Native Playback DTO Bundle
 
-    var defaultPlaybackInfo: PlaybackInfoDto {
-        PlaybackInfoDto(userID: serverViewModel?.currentUser?.id)
-    }
-
     var currentPlaybackInfo: PlaybackInfoDto {
+        let userID = serverViewModel?.currentUser?.id
         guard hasCustomPlaybackOptions else {
-            return defaultPlaybackInfo
+            return PlaybackInfoDto(userID: userID)
         }
         return PlaybackInfoDto(
             audioStreamIndex: selectedAudioStreamIndex,
             maxStreamingBitrate: selectedMaxBitrate,
             mediaSourceID: selectedMediaSourceID,
             subtitleStreamIndex: (selectedSubtitleStreamIndex == nil || selectedSubtitleStreamIndex == -1) ? nil : selectedSubtitleStreamIndex,
-            userID: serverViewModel?.currentUser?.id
+            userID: userID
         )
     }
 
@@ -300,16 +304,6 @@ extension MediaDetailViewModel {
         }
 
         isLoadingPlaybackOptions = false
-    }
-
-    func loadPlaybackOptions(for item: BaseItemDto) async {
-        if let itemSources = item.mediaSources, !itemSources.isEmpty {
-            self.mediaSources = itemSources
-            configureInitialStreamSelection()
-        }
-
-        guard let itemID = item.id else { return }
-        await loadPlaybackOptions(itemID: itemID)
     }
 
     // MARK: - Selection Actions

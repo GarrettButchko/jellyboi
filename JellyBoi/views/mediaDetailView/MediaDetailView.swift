@@ -75,15 +75,11 @@ struct MediaDetailView: View {
     /// whole detail screen fades in at once instead of filling in section by section.
     private var isDetailReady: Bool {
         guard detailVM.hasResolvedItemDetails else { return false }
-        guard isResolved(detailVM.secondaryStatus) else { return false }
-        if displayItem.type == .series, !isResolved(detailVM.episodesStatus) { return false }
-        if displayItem.type == .boxSet, !isResolved(detailVM.collectionStatus) { return false }
-        if displayItem.type == .playlist, !isResolved(detailVM.playlistStatus) { return false }
+        guard detailVM.secondaryStatus.isResolved else { return false }
+        if displayItem.type == .series, !detailVM.episodesStatus.isResolved { return false }
+        if displayItem.type == .boxSet, !detailVM.collectionStatus.isResolved { return false }
+        if displayItem.type == .playlist, !detailVM.playlistStatus.isResolved { return false }
         return true
-    }
-
-    private func isResolved(_ status: DetailSectionStatus) -> Bool {
-        status.isLoaded || status.isEmpty
     }
 
     var body: some View {
@@ -223,20 +219,9 @@ struct MediaDetailView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            Self.shouldUseWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
+            AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
         } action: { _, newValue in
             isWideLayout = newValue
         }
-    }
-
-    private static func shouldUseWideLayout(
-        for size: CGSize,
-        horizontalSizeClass: UserInterfaceSizeClass?
-    ) -> Bool {
-        let isWideEnough = size.width >= 700 && size.height >= 500 && size.width > size.height
-        if let horizontalSizeClass {
-            return horizontalSizeClass == .regular && isWideEnough
-        }
-        return isWideEnough
     }
 }

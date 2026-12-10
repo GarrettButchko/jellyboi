@@ -32,10 +32,6 @@ struct MediaGrid: View {
         self.onSelect = onSelect
     }
 
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: sizeClass == .regular ? 160 : 110), spacing: 16)]
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
@@ -45,7 +41,7 @@ struct MediaGrid: View {
                     .padding(.horizontal, 16)
             }
 
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: sizeClass), spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
                     if let fallbackItem = fallbackItemsByID[itemID],
                        LibraryViewModel.shared.item(for: itemID) == nil {

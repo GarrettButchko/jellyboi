@@ -125,28 +125,14 @@ struct PlaybackMenuContent: View {
 
     var body: some View {
         Section {
-            if isInProgress {
-                if let onContinueWatching {
+            if isInProgress || isWatched {
+                if isInProgress, let onContinueWatching {
                     Button(action: onContinueWatching) {
                         Label("Continue Watching", systemImage: "play.fill")
                             .tint(Color.mainOpp)
                     }
                 }
 
-                if let onStartFromBeginning {
-                    Button(action: onStartFromBeginning) {
-                        Label("Start from Beginning", systemImage: "arrow.counterclockwise")
-                            .tint(Color.mainOpp)
-                    }
-                }
-
-                if let onResetProgress {
-                    Button(role: .destructive, action: onResetProgress) {
-                        Label("Reset Progress", systemImage: "xmark.circle")
-                            .tint(Color.red)
-                    }
-                }
-            } else if isWatched {
                 if let onStartFromBeginning {
                     Button(action: onStartFromBeginning) {
                         Label("Start from Beginning", systemImage: "arrow.counterclockwise")
@@ -233,40 +219,9 @@ enum MediaCardActions {
             break
         }
     }
-
-    @ViewBuilder
-    static func cardContextMenu(
-        for item: BaseItemDto,
-        isInProgress: Bool,
-        isWatched: Bool,
-        isFavorite: Bool,
-        serverViewModel: ServerViewModel?,
-        onContinueWatching: @escaping () -> Void,
-        onStartFromBeginning: @escaping () -> Void,
-        onStart: @escaping () -> Void,
-        onResetProgress: @escaping () -> Void,
-        onToggleFavorite: @escaping () -> Void,
-        removeFromParentTitle: String? = nil,
-        onRemoveFromParent: (() -> Void)? = nil
-    ) -> some View {
-        CardContextMenuView(
-            item: item,
-            isInProgress: isInProgress,
-            isWatched: isWatched,
-            isFavorite: isFavorite,
-            serverViewModel: serverViewModel,
-            onContinueWatching: onContinueWatching,
-            onStartFromBeginning: onStartFromBeginning,
-            onStart: onStart,
-            onResetProgress: onResetProgress,
-            onToggleFavorite: onToggleFavorite,
-            removeFromParentTitle: removeFromParentTitle,
-            onRemoveFromParent: onRemoveFromParent
-        )
-    }
 }
 
-private struct CardContextMenuView: View {
+struct CardContextMenuView: View {
     let item: BaseItemDto
     let isInProgress: Bool
     let isWatched: Bool
@@ -277,14 +232,14 @@ private struct CardContextMenuView: View {
     let onStart: () -> Void
     let onResetProgress: () -> Void
     let onToggleFavorite: () -> Void
-    let removeFromParentTitle: String?
-    let onRemoveFromParent: (() -> Void)?
+    var removeFromParentTitle: String? = nil
+    var onRemoveFromParent: (() -> Void)? = nil
 
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     var body: some View {
-        let isOnline = serverViewModel?.client != nil && NetworkMonitor.shared.isConnected
-        let canOrganize = isOnline && item.canOrganizeInLibrary
+        let isOnline = serverViewModel?.isOnline == true
+        let canOrganize = serverViewModel?.canOrganize(item) == true
         let downloadAction = DownloadManager.shared.downloadMenuAction(for: item, isOnline: isOnline)
 
         PlaybackMenuContent(

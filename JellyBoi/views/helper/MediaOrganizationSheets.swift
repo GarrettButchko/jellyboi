@@ -25,36 +25,78 @@ enum MediaOrganizationSheet: Identifiable {
             return "playlist-\(item.id ?? "")"
         }
     }
+
+    var item: BaseItemDto {
+        switch self {
+        case .collection(let item), .playlist(let item):
+            return item
+        }
+    }
 }
 
 extension EnvironmentValues {
     @Entry var presentMediaOrganizationSheet: (MediaOrganizationSheet) -> Void = { _ in }
 }
 
-// MARK: - Add to Collection Sheet
+// MARK: - Add to Collection / Playlist Sheet
 
-struct AddToCollectionSheet: View {
-    let item: BaseItemDto
+struct AddToMediaContainerSheet: View {
+    let sheet: MediaOrganizationSheet
 
     @Environment(\.dismiss) private var dismiss
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
 
-    @State private var collections: [BaseItemDto] = []
-    @State private var selectedCollectionID: String? = nil // nil == "New..."
+    @State private var containers: [BaseItemDto] = []
+    @State private var selectedContainerID: String? = nil // nil == "New..."
     @State private var newName: String = ""
-    @State private var searchInternetMetadata: Bool = true
+    @State private var optionToggleValue: Bool
     @State private var isLoadingList: Bool = false
     @State private var isSubmitting: Bool = false
     @State private var errorMessage: String? = nil
 
-    private var isCreatingNew: Bool {
-        selectedCollectionID == nil
+    init(sheet: MediaOrganizationSheet) {
+        self.sheet = sheet
+        switch sheet {
+        case .collection:
+            _optionToggleValue = State(initialValue: true)
+        case .playlist:
+            _optionToggleValue = State(initialValue: false)
+        }
     }
 
-    private var selectedCollectionTitle: String {
-        guard let selectedCollectionID else { return "New..." }
-        return collections.first(where: { $0.id == selectedCollectionID })?.name ?? "Collection"
+    private var isCollection: Bool {
+        if case .collection = sheet { return true }
+        return false
+    }
+
+    private var isCreatingNew: Bool {
+        selectedContainerID == nil
+    }
+
+    private var sheetTitle: String {
+        isCollection ? "Add to Collection" : "Add to Playlist"
+    }
+
+    private var fieldLabel: String {
+        isCollection ? "Collection" : "Playlist"
+    }
+
+    private var fieldIcon: String {
+        isCollection ? "square.stack.3d.up" : "music.note.list"
+    }
+
+    private var namePlaceholder: String {
+        isCollection ? "Example: Star Wars Collection" : "Enter playlist name"
+    }
+
+    private var submitTitle: String {
+        isCollection ? "OK" : "Add"
+    }
+
+    private var selectedContainerTitle: String {
+        guard let selectedContainerID else { return "New..." }
+        return containers.first(where: { $0.id == selectedContainerID })?.name ?? fieldLabel
     }
 
     private var canSubmit: Bool {
@@ -62,42 +104,44 @@ struct AddToCollectionSheet: View {
         if isCreatingNew {
             return !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return selectedCollectionID != nil
+        return selectedContainerID != nil
     }
 
     var body: some View {
-        OrganizationSheetContainer(title: "Add to Collection") {
-            Text("Collections allow you to create personalized groupings of movies and other library content.")
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(Color.mainOpp.opacity(0.7))
-                .fixedSize(horizontal: false, vertical: true)
+        OrganizationSheetContainer(title: sheetTitle) {
+            if isCollection {
+                Text("Collections allow you to create personalized groupings of movies and other library content.")
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(Color.mainOpp.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             OrganizationDropdownField(
-                label: "Collection",
-                icon: "square.stack.3d.up",
-                value: selectedCollectionTitle
+                label: fieldLabel,
+                icon: fieldIcon,
+                value: selectedContainerTitle
             ) {
                 Button {
-                    selectedCollectionID = nil
+                    selectedContainerID = nil
                     errorMessage = nil
                 } label: {
-                    if selectedCollectionID == nil {
+                    if selectedContainerID == nil {
                         Label("New...", systemImage: "checkmark")
                     } else {
                         Text("New...")
                     }
                 }
 
-                if !collections.isEmpty {
+                if !containers.isEmpty {
                     Divider()
-                    ForEach(collections, id: \.id) { collection in
-                        if let id = collection.id {
-                            let title = collection.name ?? "Collection"
+                    ForEach(containers, id: \.id) { container in
+                        if let id = container.id {
+                            let title = container.name ?? fieldLabel
                             Button {
-                                selectedCollectionID = id
+                                selectedContainerID = id
                                 errorMessage = nil
                             } label: {
-                                if selectedCollectionID == id {
+                                if selectedContainerID == id {
                                     Label(title, systemImage: "checkmark")
                                 } else {
                                     Text(title)
@@ -111,19 +155,24 @@ struct AddToCollectionSheet: View {
             if isCreatingNew {
                 OrganizationTextField(
                     label: "Name",
-                    placeholder: "Example: Star Wars Collection",
+                    placeholder: namePlaceholder,
                     text: $newName
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
 
                 OrganizationToggleRow(
-                    title: "Search the internet for artwork and metadata",
-                    isOn: $searchInternetMetadata
+                    title: isCollection
+                        ? "Search the internet for artwork and metadata"
+                        : "Allow public access",
+                    caption: isCollection
+                        ? nil
+                        : "Allow this playlist to be viewed by any logged in user.",
+                    isOn: $optionToggleValue
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if isLoadingList && collections.isEmpty {
+            if isLoadingList && containers.isEmpty {
                 ProgressView()
                     .tint(Color.appAccent)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -137,7 +186,7 @@ struct AddToCollectionSheet: View {
             }
 
             OrganizationSubmitButton(
-                title: "OK",
+                title: submitTitle,
                 isLoading: isSubmitting,
                 isEnabled: canSubmit,
                 action: submit
@@ -145,189 +194,33 @@ struct AddToCollectionSheet: View {
         }
         .animation(.smooth(duration: 0.2), value: isCreatingNew)
         .task {
-            collections = libraryViewModel.collectionIDs.compactMap { libraryViewModel.item(for: $0) }
+            let cachedIDs = isCollection ? libraryViewModel.collectionIDs : libraryViewModel.playlistIDs
+            containers = cachedIDs.compactMap { libraryViewModel.item(for: $0) }
             guard let client = serverViewModel.client else { return }
             isLoadingList = true
             defer { isLoadingList = false }
-            if let fetched = try? await client.fetchCollections(userID: serverViewModel.currentUser?.id) {
-                collections = fetched.sorted {
+            let userID = serverViewModel.currentUser?.id
+            let fetched: [BaseItemDto]? = isCollection
+                ? (try? await client.fetchCollections(userID: userID))
+                : (try? await client.fetchPlaylists(userID: userID))
+            if let fetched {
+                containers = fetched.sorted {
                     ($0.sortName ?? $0.name ?? "").localizedStandardCompare($1.sortName ?? $1.name ?? "") == .orderedAscending
                 }
-                for col in fetched {
-                    libraryViewModel.registerCollection(col)
-                }
-            }
-        }
-    }
-
-    private func submit() {
-        guard let client = serverViewModel.client, let itemID = item.id, !itemID.isEmpty else {
-            errorMessage = "Unable to connect to Jellyfin server."
-            return
-        }
-        isSubmitting = true
-        errorMessage = nil
-        let userID = serverViewModel.currentUser?.id
-
-        Task {
-            defer { isSubmitting = false }
-            do {
-                let targetID: String
-                if let existingID = selectedCollectionID {
-                    try await client.addItemsToCollection(collectionID: existingID, itemIDs: [itemID])
-                    targetID = existingID
-                } else {
-                    let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let created = try await client.createCollection(
-                        name: trimmedName,
-                        itemIDs: [itemID],
-                        searchInternetMetadata: searchInternetMetadata
-                    )
-                    targetID = created.id ?? ""
-                    if !targetID.isEmpty {
-                        let fetched = await client.fetchItemOrNil(itemID: targetID, userID: userID)
-                        let dto = fetched ?? BaseItemDto(id: targetID, name: trimmedName, type: .boxSet)
-                        libraryViewModel.registerCollection(dto)
-                    }
-                }
-                if !targetID.isEmpty {
-                    NotificationCenter.default.post(name: .mediaContainerContentsChanged, object: targetID)
-                }
-                dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-}
-
-// MARK: - Add to Playlist Sheet
-
-struct AddToPlaylistSheet: View {
-    let item: BaseItemDto
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(LibraryViewModel.self) private var libraryViewModel
-
-    @State private var playlists: [BaseItemDto] = []
-    @State private var selectedPlaylistID: String? = nil // nil == "New..."
-    @State private var newName: String = ""
-    @State private var allowPublicAccess: Bool = false
-    @State private var isLoadingList: Bool = false
-    @State private var isSubmitting: Bool = false
-    @State private var errorMessage: String? = nil
-
-    private var isCreatingNew: Bool {
-        selectedPlaylistID == nil
-    }
-
-    private var selectedPlaylistTitle: String {
-        guard let selectedPlaylistID else { return "New..." }
-        return playlists.first(where: { $0.id == selectedPlaylistID })?.name ?? "Playlist"
-    }
-
-    private var canSubmit: Bool {
-        guard !isSubmitting else { return false }
-        if isCreatingNew {
-            return !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        return selectedPlaylistID != nil
-    }
-
-    var body: some View {
-        OrganizationSheetContainer(title: "Add to Playlist") {
-            OrganizationDropdownField(
-                label: "Playlist",
-                icon: "music.note.list",
-                value: selectedPlaylistTitle
-            ) {
-                Button {
-                    selectedPlaylistID = nil
-                    errorMessage = nil
-                } label: {
-                    if selectedPlaylistID == nil {
-                        Label("New...", systemImage: "checkmark")
+                for entry in fetched {
+                    if isCollection {
+                        libraryViewModel.registerCollection(entry)
                     } else {
-                        Text("New...")
+                        libraryViewModel.registerPlaylist(entry)
                     }
-                }
-
-                if !playlists.isEmpty {
-                    Divider()
-                    ForEach(playlists, id: \.id) { playlist in
-                        if let id = playlist.id {
-                            let title = playlist.name ?? "Playlist"
-                            Button {
-                                selectedPlaylistID = id
-                                errorMessage = nil
-                            } label: {
-                                if selectedPlaylistID == id {
-                                    Label(title, systemImage: "checkmark")
-                                } else {
-                                    Text(title)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if isCreatingNew {
-                OrganizationTextField(
-                    label: "Name",
-                    placeholder: "Enter playlist name",
-                    text: $newName
-                )
-                .transition(.opacity.combined(with: .move(edge: .top)))
-
-                OrganizationToggleRow(
-                    title: "Allow public access",
-                    caption: "Allow this playlist to be viewed by any logged in user.",
-                    isOn: $allowPublicAccess
-                )
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if isLoadingList && playlists.isEmpty {
-                ProgressView()
-                    .tint(Color.appAccent)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(.footnote, design: .rounded, weight: .medium))
-                    .foregroundStyle(Color.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            OrganizationSubmitButton(
-                title: "Add",
-                isLoading: isSubmitting,
-                isEnabled: canSubmit,
-                action: submit
-            )
-        }
-        .animation(.smooth(duration: 0.2), value: isCreatingNew)
-        .task {
-            playlists = libraryViewModel.playlistIDs.compactMap { libraryViewModel.item(for: $0) }
-            guard let client = serverViewModel.client else { return }
-            isLoadingList = true
-            defer { isLoadingList = false }
-            if let fetched = try? await client.fetchPlaylists(userID: serverViewModel.currentUser?.id) {
-                playlists = fetched.sorted {
-                    ($0.sortName ?? $0.name ?? "").localizedStandardCompare($1.sortName ?? $1.name ?? "") == .orderedAscending
-                }
-                for playlist in fetched {
-                    libraryViewModel.registerPlaylist(playlist)
                 }
             }
         }
     }
 
     private func submit() {
-        guard let client = serverViewModel.client, let itemID = item.id, !itemID.isEmpty else {
+        let targetItem = sheet.item
+        guard let client = serverViewModel.client, let itemID = targetItem.id, !itemID.isEmpty else {
             errorMessage = "Unable to connect to Jellyfin server."
             return
         }
@@ -339,27 +232,43 @@ struct AddToPlaylistSheet: View {
             defer { isSubmitting = false }
             do {
                 let targetID: String
-                if let existingID = selectedPlaylistID {
-                    try await client.addItemsToPlaylist(
-                        playlistID: existingID,
-                        itemIDs: [itemID],
-                        userID: userID
-                    )
+                if let existingID = selectedContainerID {
+                    if isCollection {
+                        try await client.addItemsToCollection(collectionID: existingID, itemIDs: [itemID])
+                    } else {
+                        try await client.addItemsToPlaylist(playlistID: existingID, itemIDs: [itemID], userID: userID)
+                    }
                     targetID = existingID
                 } else {
                     let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let created = try await client.createPlaylist(
-                        name: trimmedName,
-                        itemIDs: [itemID],
-                        userID: userID,
-                        isPublic: allowPublicAccess,
-                        mediaType: .video
-                    )
-                    targetID = created.id ?? ""
+                    let createdID: String?
+                    let fallbackKind: BaseItemKind
+                    if isCollection {
+                        createdID = try await client.createCollection(
+                            name: trimmedName,
+                            itemIDs: [itemID],
+                            searchInternetMetadata: optionToggleValue
+                        ).id
+                        fallbackKind = .boxSet
+                    } else {
+                        createdID = try await client.createPlaylist(
+                            name: trimmedName,
+                            itemIDs: [itemID],
+                            userID: userID,
+                            isPublic: optionToggleValue,
+                            mediaType: .video
+                        ).id
+                        fallbackKind = .playlist
+                    }
+                    targetID = createdID ?? ""
                     if !targetID.isEmpty {
                         let fetched = await client.fetchItemOrNil(itemID: targetID, userID: userID)
-                        let dto = fetched ?? BaseItemDto(id: targetID, name: trimmedName, type: .playlist)
-                        libraryViewModel.registerPlaylist(dto)
+                        let dto = fetched ?? BaseItemDto(id: targetID, name: trimmedName, type: fallbackKind)
+                        if isCollection {
+                            libraryViewModel.registerCollection(dto)
+                        } else {
+                            libraryViewModel.registerPlaylist(dto)
+                        }
                     }
                 }
                 if !targetID.isEmpty {

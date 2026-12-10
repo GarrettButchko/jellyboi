@@ -103,9 +103,6 @@ extension MediaDetailViewModel {
     }
 
     func downloadAlertItemName() -> String {
-        if isContainerDownloadType {
-            return displayItem?.name ?? "this item"
-        }
-        return playableItem().name ?? "this item"
+        detailDownloadTarget?.name ?? "this item"
     }
 }

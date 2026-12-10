@@ -97,7 +97,7 @@ struct DownloadsSheet: View {
             raw = groupEntry.leaves
         } else {
             raw = downloadManager.allLeaves.filter {
-                library[$0.id]?.seriesID == groupID || library[$0.id]?.parentBackdropItemID == groupID
+                library[$0.id]?.resolvedSeriesID == groupID
             }
         }
         return raw.sorted { a, b in
@@ -267,18 +267,11 @@ struct DownloadsSheet: View {
         VStack(spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 if canNavigateBack {
-                    Button {
+                    squareActionButton("chevron.left", font: .system(size: 15, weight: .bold)) {
                         withAnimation(Self.sheetAnimation) {
                             selectedGroupID = nil
                         }
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
                     .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 }
 
@@ -289,7 +282,7 @@ struct DownloadsSheet: View {
                         .lineLimit(1)
                         .contentTransition(.opacity)
 
-                    if isDisplayingGroup ? !groupLeaves.isEmpty : !activeLeaves.isEmpty {
+                    if !(isDisplayingGroup ? groupLeaves : activeLeaves).isEmpty {
                         Text(subtitleText)
                             .font(.system(size: 13, weight: .medium, design: .rounded))
                             .monospacedDigit()
@@ -302,14 +295,9 @@ struct DownloadsSheet: View {
                 Spacer()
 
                 if hasActiveItems {
-                    Button { activeAlert = .cancelAll } label: {
-                        Image(systemName: "square.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                    squareActionButton("square.fill") {
+                        activeAlert = .cancelAll
                     }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
                     .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 }
             }
@@ -385,27 +373,7 @@ struct DownloadsSheet: View {
                             .tint(Color.accentColor)
                             .animation(Self.progressAnimation, value: groupProgress)
 
-                        HStack {
-                            HStack(spacing: 4) {
-                                Image(systemName: status.icon)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .contentTransition(.symbolEffect(.replace))
-                                Text(subtitle)
-                                    .contentTransition(.opacity)
-                            }
-                            .font(.system(size: 12, design: .rounded))
-                            .foregroundStyle(Color.mainOpp.opacity(0.6))
-                            .animation(Self.progressAnimation, value: subtitle)
-
-                            Spacer()
-
-                            Text("\(groupPercent)%")
-                                .font(.system(size: 12, weight: .medium, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(Color.mainOpp.opacity(0.8))
-                                .contentTransition(.numericText())
-                                .animation(Self.progressAnimation, value: groupPercent)
-                        }
+                        statusProgressRow(statusIcon: status.icon, statusText: subtitle, percentage: groupPercent)
                     }
                 }
                 .contentShape(Rectangle())
@@ -413,14 +381,9 @@ struct DownloadsSheet: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 6) {
-                Button { activeAlert = .cancelGroup(entry) } label: {
-                    Image(systemName: "square.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.mainOpp)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                squareActionButton("square.fill") {
+                    activeAlert = .cancelGroup(entry)
                 }
-                .buttonStyle(DownloadsSquareActionButtonStyle())
 
                 Button {
                     withAnimation(Self.sheetAnimation) {
@@ -487,30 +450,11 @@ struct DownloadsSheet: View {
                         .tint(Color.accentColor)
                         .animation(Self.progressAnimation, value: itemProgress.fraction)
 
-                    HStack {
-                        HStack(spacing: 4) {
-                            Image(systemName: leaf.status.icon)
-                                .font(.system(size: 11, weight: .medium))
-                                .contentTransition(.symbolEffect(.replace))
-                            Text(statusText)
-                                .contentTransition(.opacity)
-                        }
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(Color.mainOpp.opacity(0.6))
-                        .animation(Self.progressAnimation, value: statusText)
-
-                        Spacer()
-
-                        if leaf.status != .queued {
-                            Text("\(itemPercent)%")
-                                .font(.system(size: 12, weight: .medium, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(Color.mainOpp.opacity(0.8))
-                                .contentTransition(.numericText())
-                                .animation(Self.progressAnimation, value: itemPercent)
-                                .transition(.opacity)
-                        }
-                    }
+                    statusProgressRow(
+                        statusIcon: leaf.status.icon,
+                        statusText: statusText,
+                        percentage: leaf.status == .queued ? nil : itemPercent
+                    )
                     .transition(.opacity)
                 }
             }
@@ -518,40 +462,30 @@ struct DownloadsSheet: View {
 
             HStack(spacing: 4) {
                 if isCompleted {
-                    Button { activeAlert = .deleteLeaf(leaf) } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.red)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                    squareActionButton(
+                        "trash",
+                        font: .system(size: 14, weight: .semibold),
+                        tint: .red
+                    ) {
+                        activeAlert = .deleteLeaf(leaf)
                     }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
                     .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 } else {
                     if isFailed {
-                        Button {
+                        squareActionButton(
+                            "arrow.clockwise",
+                            font: .system(size: 14, weight: .bold)
+                        ) {
                             withAnimation(Self.sheetAnimation) {
                                 downloadManager.resumeDownload(id: leaf.id, client: serverViewModel.client)
                             }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(Color.mainOpp)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(DownloadsSquareActionButtonStyle())
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))
                     }
 
-                    Button { activeAlert = .cancelLeaf(leaf) } label: {
-                        Image(systemName: "square.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color.mainOpp)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                    squareActionButton("square.fill") {
+                        activeAlert = .cancelLeaf(leaf)
                     }
-                    .buttonStyle(DownloadsSquareActionButtonStyle())
                     .transition(.opacity.combined(with: .scale(scale: 0.85)))
                 }
             }
@@ -559,6 +493,55 @@ struct DownloadsSheet: View {
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .animation(Self.sheetAnimation, value: leaf.status)
+    }
+
+    private func statusProgressRow(statusIcon: String, statusText: String, percentage: Int?) -> some View {
+        HStack {
+            HStack(spacing: 4) {
+                Image(systemName: statusIcon)
+                    .font(.system(size: 11, weight: .medium))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(statusText)
+                    .contentTransition(.opacity)
+            }
+            .font(.system(size: 12, design: .rounded))
+            .foregroundStyle(Color.mainOpp.opacity(0.6))
+            .animation(Self.progressAnimation, value: statusText)
+
+            Spacer()
+
+            if let percentage {
+                Text("\(percentage)%")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.mainOpp.opacity(0.8))
+                    .contentTransition(.numericText())
+                    .animation(Self.progressAnimation, value: percentage)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func squareActionButton(
+        _ systemImage: String,
+        font: Font = .system(size: 16, weight: .bold),
+        tint: Color = .mainOpp,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(font)
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(
+            PressFeedbackButtonStyle(
+                scale: 0.78,
+                opacity: 0.65,
+                animation: .spring(response: 0.2, dampingFraction: 0.6)
+            )
+        )
     }
 
     // MARK: - Alerts
@@ -578,11 +561,7 @@ struct DownloadsSheet: View {
                         downloadManager.resumeDownload(id: entry.id, client: serverViewModel.client)
                     }
                 }
-                Button("Acknowledge", role: .cancel) {
-                    withAnimation(Self.sheetAnimation) {
-                        downloadManager.cancelDownload(id: entry.id)
-                    }
-                }
+                Button("Cancel", role: .cancel) {}
             } else {
                 Button("Cancel Download", role: .destructive) {
                     withAnimation(Self.sheetAnimation) {
@@ -636,14 +615,5 @@ struct DownloadsSheet: View {
                 Text("Are you sure you want to cancel all in-progress downloads?")
             }
         }
-    }
-}
-
-private struct DownloadsSquareActionButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.78 : 1.0)
-            .opacity(configuration.isPressed ? 0.65 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }

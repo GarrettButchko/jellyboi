@@ -150,7 +150,6 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .background(Color.bg.ignoresSafeArea())
         }
         .background(Color.bg.ignoresSafeArea())
     }
@@ -165,10 +164,8 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                 itemIDs: viewModel.itemIDs(for: scope, isOffline: isOffline),
                 fallbackItemsByID: viewModel.fallbackItemsByID(for: scope, isOffline: isOffline)
             )
-        case .favorites:
-            favoritesContent
-        case .downloads:
-            downloadsContent
+        case .favorites, .downloads:
+            sectionedContent(for: scope)
         }
     }
 
@@ -191,7 +188,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
                     }
                 } else {
                     EmptyStateView(
-                        icon: scope.emptyIcon,
+                        icon: scope.icon,
                         title: scope.emptyTitle(isOffline: isOffline),
                         message: scope.emptyMessage(isOffline: isOffline),
                         buttonTitle: (!isOffline && onRefresh != nil) ? "Refresh" : nil
@@ -209,27 +206,11 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
     }
 
     @ViewBuilder
-    private var favoritesContent: some View {
-        let sections = viewModel.sections(for: .favorites, isOffline: isOffline)
-        Group {
-            if sections.isEmpty {
-                EmptyStateView(
-                    icon: scope.emptyIcon,
-                    title: scope.emptyTitle(isOffline: isOffline),
-                    message: scope.emptyMessage(isOffline: isOffline)
-                )
-            } else {
-                sectionsView(sections)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var downloadsContent: some View {
-        let sections = viewModel.sections(for: .downloads, isOffline: isOffline)
+    private func sectionedContent(for scope: MediaScope) -> some View {
+        let sections = viewModel.sections(for: scope, isOffline: isOffline)
         if sections.isEmpty {
             EmptyStateView(
-                icon: scope.emptyIcon,
+                icon: scope.icon,
                 title: scope.emptyTitle(isOffline: isOffline),
                 message: scope.emptyMessage(isOffline: isOffline)
             )

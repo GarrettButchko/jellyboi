@@ -32,7 +32,6 @@ public final class DebugSettings {
     public var hideMediaMovies = false
     public var hideMediaShows = false
     public var hideMediaFavorites = false
-    public var simulateMediaError = false
 
     // MARK: - Search Tab
     public var simulateSearchEmptyLibrary = false
@@ -42,7 +41,6 @@ public final class DebugSettings {
 
     // MARK: - Media Detail
     public var hideOverview = false
-    public var hideBackdrop = false
     public var hidePoster = false
     public var hideCastAndCrew = false
     public var hideEpisodes = false
@@ -51,8 +49,6 @@ public final class DebugSettings {
     public var hideSimilarItems = false
 
     // MARK: - Cast & Crew
-    public var hidePersonMedia = false
-    public var hidePersonBiography = false
     public var hidePersonImage = false
 
     // MARK: - Downloads & Offline Playback
@@ -82,7 +78,6 @@ public final class DebugSettings {
         if hideMediaMovies { count += 1 }
         if hideMediaShows { count += 1 }
         if hideMediaFavorites { count += 1 }
-        if simulateMediaError { count += 1 }
         // Search
         if simulateSearchEmptyLibrary { count += 1 }
         if hideSearchGenres { count += 1 }
@@ -90,7 +85,6 @@ public final class DebugSettings {
         if hideGenreResults { count += 1 }
         // Media Detail
         if hideOverview { count += 1 }
-        if hideBackdrop { count += 1 }
         if hidePoster { count += 1 }
         if hideCastAndCrew { count += 1 }
         if hideEpisodes { count += 1 }
@@ -98,8 +92,6 @@ public final class DebugSettings {
         if hideTags { count += 1 }
         if hideSimilarItems { count += 1 }
         // Cast & Crew
-        if hidePersonMedia { count += 1 }
-        if hidePersonBiography { count += 1 }
         if hidePersonImage { count += 1 }
         // Downloads & Playback
         if showPlaybackDebugOverlay { count += 1 }
@@ -131,7 +123,6 @@ public final class DebugSettings {
         hideMediaMovies = false
         hideMediaShows = false
         hideMediaFavorites = false
-        simulateMediaError = false
 
         simulateSearchEmptyLibrary = false
         hideSearchGenres = false
@@ -139,7 +130,6 @@ public final class DebugSettings {
         hideGenreResults = false
 
         hideOverview = false
-        hideBackdrop = false
         hidePoster = false
         hideCastAndCrew = false
         hideEpisodes = false
@@ -147,8 +137,6 @@ public final class DebugSettings {
         hideTags = false
         hideSimilarItems = false
 
-        hidePersonMedia = false
-        hidePersonBiography = false
         hidePersonImage = false
 
         showPlaybackDebugOverlay = false
@@ -163,7 +151,6 @@ public final class DebugSettings {
 
 public struct DebugSettingsView: View {
     @Bindable var debugSettings = DebugSettings.shared
-    @Environment(\.dismiss) private var dismiss
 
     public var body: some View {
         List {
@@ -216,14 +203,13 @@ public struct DebugSettingsView: View {
             // MARK: - Media Tab
             Section {
                 Toggle("Simulate Empty Library", isOn: $debugSettings.simulateMediaEmptyLibrary)
-                Toggle("Simulate Library Error", isOn: $debugSettings.simulateMediaError)
                 Toggle("Hide Movies Tab", isOn: $debugSettings.hideMediaMovies)
                 Toggle("Hide TV Shows Tab", isOn: $debugSettings.hideMediaShows)
                 Toggle("Hide Favorites Filter", isOn: $debugSettings.hideMediaFavorites)
             } header: {
                 Label("Media Tab", systemImage: "play.rectangle.on.rectangle")
             } footer: {
-                Text("Simulates empty library grids, missing category items, or library fetch failures.")
+                Text("Simulates empty library grids or missing category items.")
             }
 
             // MARK: - Search Tab
@@ -243,7 +229,6 @@ public struct DebugSettingsView: View {
             // MARK: - Media Detail View
             Section {
                 Toggle("Hide Overview / Summary", isOn: $debugSettings.hideOverview)
-                Toggle("Hide Backdrop Image", isOn: $debugSettings.hideBackdrop)
                 Toggle("Hide Poster Image", isOn: $debugSettings.hidePoster)
                 Toggle("Hide Cast & Crew", isOn: $debugSettings.hideCastAndCrew)
                 Toggle("Hide Episodes", isOn: $debugSettings.hideEpisodes)
@@ -258,13 +243,11 @@ public struct DebugSettingsView: View {
 
             // MARK: - Cast & Crew View
             Section {
-                Toggle("Hide Person Media", isOn: $debugSettings.hidePersonMedia)
-                Toggle("Hide Person Biography", isOn: $debugSettings.hidePersonBiography)
                 Toggle("Hide Person Photo", isOn: $debugSettings.hidePersonImage)
             } header: {
                 Label("Cast & Crew Detail", systemImage: "person.2")
             } footer: {
-                Text("Tests person profiles with missing biographies, placeholder avatar, or empty media credits.")
+                Text("Tests person profiles with a placeholder avatar.")
             }
 
             // MARK: - Downloads & Offline Playback
