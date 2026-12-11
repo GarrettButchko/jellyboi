@@ -270,7 +270,27 @@ struct CustomPlayerView: View {
 
     private var bottomSection: some View {
         VStack(alignment: .trailing, spacing: 14) {
-            trackMenu
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.currentItem?.playbackTitle ?? "Now Playing")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+
+                    if let subtitle = viewModel.currentItem?.playbackSubtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.title3.bold())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .shadow(color: .black.opacity(0.4), radius: 2)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                trackMenu
+            }
 
             // Scrubber capsule
             HStack(spacing: 14) {

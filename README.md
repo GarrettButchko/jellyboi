@@ -2,7 +2,7 @@
 
 # JellyBoi
 
-**A sleek, high-performance, native Jellyfin client crafted in SwiftUI for Apple devices.**
+**A sleek, native Jellyfin client crafted in SwiftUI for Apple devices.**
 
 [![Platform](https://img.shields.io/badge/Platform-iOS%20%7C%20iPadOS%20%7C%20macOS%20%7C%20tvOS%20%7C%20visionOS-000000?style=for-the-badge&logo=apple&logoColor=white)](https://developer.apple.com/)
 [![Swift](https://img.shields.io/badge/Swift-5.10%20%2F%206.0-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
@@ -24,32 +24,35 @@
 ---
 
 ### Player, Search & Deep Metadata
-| Native Video Player | Ranked Search | Cast & Crew Credits |
+| libVLC Video Player | Ranked Search | Cast & Crew Credits |
 | :---: | :---: | :---: |
-| <img src="docs/assets/screenshots/player-view.png" width="240" alt="Native Video Player"/> | <img src="docs/assets/screenshots/search-view.png" width="240" alt="Ranked Search"/> | <img src="docs/assets/screenshots/cast-crew-view.png" width="240" alt="Cast & Crew Credits"/> |
+| <img src="docs/assets/screenshots/player-view.png" width="240" alt="libVLC Video Player"/> | <img src="docs/assets/screenshots/search-view.png" width="240" alt="Ranked Search"/> | <img src="docs/assets/screenshots/cast-crew-view.png" width="240" alt="Cast & Crew Credits"/> |
 
 ---
 
 ## Overview
 
-**JellyBoi** is a premium, native Apple client engineered specifically for [Jellyfin](https://jellyfin.org) personal media servers. Designed from the ground up utilizing modern **SwiftUI**, Swift Concurrency, and Apple's AVFoundation media pipelines, JellyBoi delivers a deeply integrated streaming and offline experience across iOS, iPadOS, macOS, tvOS, and visionOS.
+**JellyBoi** is a premium, native Apple client engineered specifically for [Jellyfin](https://jellyfin.org) personal media servers. Designed from the ground up with modern **SwiftUI** and Swift Concurrency, JellyBoi pairs a polished Liquid Glass interface with a **libVLC-backed playback engine** that opens the original media file instead of transcoding it on device.
 
-Equipped with an on-device FFmpeg remuxing engine, background URLSession download pipeline, ActivityKit Live Activities, and a weighted multi-attribute search ranker, JellyBoi provides a blazing fast and visually stunning media experience.
+JellyBoi advertises its real codec capabilities to Jellyfin, so the server delivers MKV, AV1, VP9, HEVC, DTS, TrueHD, PGS, and ASS content as-is. The app also includes a background `URLSession` download pipeline, ActivityKit Live Activities, and a weighted multi-attribute search ranker.
 
 ---
 
 ## Key Features
 
-### Native Playback Engine
-- **Hardware-Accelerated Streaming**: Built on AVFoundation and AVKit with direct streaming and server-driven adaptive HLS fallback.
-- **Smart Orientation Management**: Smooth orientation handling and aspect-ratio preservation across all device sizes.
+### libVLC Playback Engine
+- **Broad Direct Play**: `VLCKit`/libVLC opens MKV, MP4/MOV, AVI, TS/M2TS, WebM, and FLV containers with H.264, HEVC, AV1, VP9/VP8, MPEG-2/4, VC-1, and ProRes video, plus AAC, AC-3/E-AC-3, DTS, TrueHD, FLAC, Opus, Vorbis audio.
+- **Full Subtitle Support**: PGS, ASS/SSA, SubRip, WebVTT, and embedded text tracks render natively — no server burn-in required.
+- **Server-Aware Direct Play**: The Jellyfin device profile advertises libVLC's capabilities so the server only transcodes when the user chooses a bitrate cap.
+- **Custom SwiftUI Player**: Glass transport controls, custom scrubber, volume capsule, subtitle/audio track menus, animated buffering state, and auto-hiding chrome.
+- **Smart Orientation Management**: Smooth orientation handling and aspect-ratio preservation across device sizes.
 - **Real-Time Playback Synchronization**: Live watch-percentage, resume timestamps, and playback state reporting synced back to the Jellyfin server.
-- **On-Screen Audio & Subtitle Control**: Switch audio streams and embedded/external subtitle tracks dynamically with zero playback stall.
-- **Diagnostics Overlay**: Real-time bitrates, audio channels, dropped frames, and stream container specs for power users.
+- **Diagnostics Overlay**: Real-time stream, buffer, and container telemetry for power users.
+- **No On-Device Transcoding**: Downloaded media keeps its original container and plays directly through libVLC.
 
-### Offline Media Pipeline & On-Device Remuxing
+### Offline Media Pipeline
 - **Resilient Background Transfers**: Native `URLSessionDownloadTask` background management with auto-resume, battery-conscious queuing, and network handoff.
-- **On-Device FFmpeg Remuxing (`LocalMediaRemuxer`)**: Fast, lossless container remuxing (MKV/WebM to MP4) using low-level `Libavformat` and `Libavcodec` on background utility threads to ensure native Apple hardware decoder compatibility.
+- **Instant Original-Container Downloads**: Completed files are moved into the downloads vault as-is (MKV stays MKV), so no post-download remux or re-encode step is required.
 - **Live Activities & Dynamic Island**: Real-time download progress tracking, percentage meters, and thumbnail previews via ActivityKit.
 - **Offline Storage Management**: Dedicated downloads vault with offline playback, storage cleanup, and grouped media browsing.
 
@@ -79,7 +82,7 @@ graph TD
         HOME["HomeView & Hero Carousels"]
         LIB["Library & Collection Views"]
         DETAIL["MediaDetailView & Cast Crew"]
-        PLAYER["PlayerView & AVKit Controls"]
+        PLAYER["PlayerView & libVLC Controls"]
         SEARCH["Search & Ranked Results"]
     end
 
@@ -92,14 +95,14 @@ graph TD
     end
 
     subgraph Processing ["Core Media & Background Pipelines"]
-        PSR["PlaybackStreamResolver"]
+        PSR["Playback URL & Stream Resolution"]
+        ENG["VLCPlaybackEngine"]
         MSR["MediaSearchRanker"]
-        LMR["LocalMediaRemuxer (Libavformat / FFmpeg)"]
         AC["DownloadActivityCoordinator (ActivityKit)"]
     end
 
-    subgraph Hardware ["Apple Media & System Frameworks"]
-        AVP["AVFoundation / AVPlayer Engine"]
+    subgraph Runtime ["Apple Media & System Frameworks"]
+        VLC["VLCKit / libVLC Engine"]
         BG["URLSession Background Transfers"]
         KC["KeychainStore (Security Framework)"]
     end
@@ -120,11 +123,11 @@ graph TD
     MSR --> JF
 
     PVM --> PSR
-    PSR --> AVP
-    PSR --> JF
+    PSR --> ENG
+    ENG --> VLC
+    ENG --> JF
 
     DM --> BG
-    DM --> LMR
     DM --> AC
     BG --> JF
 
@@ -139,25 +142,27 @@ graph TD
 | Component | Framework / Library | Role |
 | :--- | :--- | :--- |
 | **Presentation** | `SwiftUI`, `BaseColors`, `Liquid Glass` | Modern declarative UI, materials, and themes |
-| **Animation & Headers** | `ScalingHeaderScrollView`, `MarqueeText`, `SkeletonUI` | Fluid parallax scrolling and animated placeholders |
+| **Animation & Headers** | `ScalingHeaderScrollView`, `MarqueeText` | Fluid parallax scrolling and animated titles |
 | **State & Concurrency** | Swift Observation (`@Observable`, `@State`), Swift Concurrency | Modern, Combine-free reactive state and async tasks |
-| **Media Playback** | `AVKit`, `AVFoundation` | Native hardware-accelerated video decoding |
-| **Remuxing Pipeline** | `FFmpegKit`, `Libavformat`, `Libavcodec`, `Libavutil` | On-device container remuxing for Apple compatibility |
+| **Media Playback** | `VLCKit` (libVLC), `VideoToolbox` | Broad direct-play engine with hardware-accelerated decoding |
+| **Media Delivery** | Jellyfin direct play / HLS fallback | Serves the original file unless a bitrate cap is requested |
 | **Networking & API** | `JellyfinAPI`, `Get`, `URLSession` Background Tasks | Type-safe REST communication and background downloads |
 | **Live Activities** | `ActivityKit` | Dynamic Island and Lock Screen download progress |
 | **Image Pipeline** | `SDWebImageSwiftUI`, `SDWebImage` | Asynchronous image decoding, memory caching, and disk caching |
 | **Security** | `KeychainStore` (`Security.framework`) | Encrypted credential and token persistence |
 | **Logging & Overlay** | `LoggingKit` (`AppLogger`), `StatusOverlayKit` | Unified structured diagnostics and HUD indicators |
 
+> **Playback licensing**: Video playback is powered by [VLCKit](https://code.videolan.org/videolan/VLCKit), which is distributed under the **LGPLv2.1 or later**. JellyBoi links VLCKit as a dynamic framework and ships its license and attribution notices.
+
 ---
 
 ## Requirements
 
-- **iOS / iPadOS**: 18.0 or later
-- **macOS**: 15.0 or later *(Designed for iPad / Mac Catalyst)*
-- **tvOS**: 18.0 or later
+- **iOS / iPadOS**: 26.5 or later
+- **macOS**: 26.5 or later *(Designed for iPad / Mac Catalyst)*
+- **tvOS**: 26.5 or later
 - **visionOS**: 1.0 or later
-- **Xcode**: 16.0 or later
+- **Xcode**: 27.2 or later
 - **Jellyfin Server**: v10.8.0+ (v10.9+ recommended)
 
 ---
@@ -177,11 +182,11 @@ cd jellyboi
 open JellyBoi.xcodeproj
 ```
 
-Xcode will automatically resolve all Swift Package dependencies.
+Xcode will automatically resolve all Swift Package dependencies, including VLCKit.
 
 ### 3. Build & Run
 
-1. Select your target device (e.g., iPhone 16 Pro Simulator or physical iOS device).
+1. Select your target device (e.g., iPhone 18 Pro Simulator or physical iOS device).
 2. Choose the **JellyBoi** scheme.
 3. Press `Cmd + R` to compile and launch.
 4. Input your Jellyfin server address and sign in or use Quick Connect.
@@ -193,11 +198,11 @@ Xcode will automatically resolve all Swift Package dependencies.
 Use these values when configuring your GitHub repository settings:
 
 ### Description
-> Sleek, high-performance native Jellyfin client crafted in SwiftUI for iOS, iPadOS, macOS, tvOS, and visionOS with on-device remuxing, offline downloads, and Live Activities.
+> Sleek, native Jellyfin client crafted in SwiftUI for iOS, iPadOS, macOS, tvOS, and visionOS with libVLC direct play, offline downloads, and Live Activities.
 
 ### Topics / Tags
 ```text
-jellyfin, jellyfin-client, swift, swiftui, ios, ipados, macos, tvos, visionos, avplayer, avfoundation, ffmpeg, ffmpegkit, remuxing, offline-downloads, live-activities, dynamic-island, media-player, video-streaming, entertainment
+jellyfin, jellyfin-client, swift, swiftui, ios, ipados, macos, tvos, visionos, vlckit, libvlc, direct-play, mkv, av1, codec-support, offline-downloads, live-activities, dynamic-island, media-player, video-streaming, entertainment
 ```
 
 ---

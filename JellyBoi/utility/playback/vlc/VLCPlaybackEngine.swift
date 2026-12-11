@@ -39,12 +39,7 @@ final class VLCPlaybackEngine: NSObject {
     private(set) var volume: Float = 1.0
 
     /// The view libVLC renders into.
-    let surfaceView: UIView = {
-        let view = UIView()
-        view.backgroundColor = .black
-        view.clipsToBounds = true
-        return view
-    }()
+    let surfaceView = VLCSurfaceView()
 
     // MARK: - Callbacks
 
@@ -64,6 +59,8 @@ final class VLCPlaybackEngine: NSObject {
     @ObservationIgnored private var lastTrackRefresh: Date = .distantPast
     @ObservationIgnored private var lastKnownTime: Double = 0
     @ObservationIgnored private var isTearingDown = false
+    @ObservationIgnored private var isSurfaceAttached = false
+    @ObservationIgnored private var pendingLoad: (url: URL, startAt: Double, options: [String: Any])?
     @ObservationIgnored private static var didConfigureLibrary = false
 
     override init() {
@@ -73,17 +70,44 @@ final class VLCPlaybackEngine: NSObject {
         Self.configureLibraryIfNeeded()
 
         player.delegate = self
-        player.drawable = surfaceView
         player.videoFitMode = .smaller
         player.minimalTimePeriod = 500_000
         player.timeChangeUpdateInterval = 0.5
         player.audio?.volume = 100
         volume = 1.0
+
+        surfaceView.backgroundColor = .black
+        surfaceView.clipsToBounds = true
+        surfaceView.onAttachedToWindow = { [weak self] view in
+            self?.attachSurface(view)
+        }
     }
 
     // MARK: - Loading
 
     func load(url: URL, startAt seconds: Double, options: [String: Any] = [:]) {
+        guard isSurfaceAttached else {
+            AppLogger.info("[VLC] Deferring load until the drawable is on screen: \(url.lastPathComponent)")
+            pendingLoad = (url, seconds, options)
+            resetForNewMedia()
+            return
+        }
+        performLoad(url: url, startAt: seconds, options: options)
+    }
+
+    private func attachSurface(_ view: UIView) {
+        guard !isSurfaceAttached else { return }
+        isSurfaceAttached = true
+        AppLogger.info("[VLC] Drawable attached to window")
+        player.drawable = view
+
+        if let pending = pendingLoad {
+            pendingLoad = nil
+            performLoad(url: pending.url, startAt: pending.startAt, options: pending.options)
+        }
+    }
+
+    private func performLoad(url: URL, startAt seconds: Double, options: [String: Any]) {
         AppLogger.info("[VLC] Loading media: \(url.absoluteString) (start: \(String(format: "%.2f", seconds))s)")
         resetForNewMedia()
 
@@ -205,6 +229,8 @@ final class VLCPlaybackEngine: NSObject {
     func teardown() {
         AppLogger.info("[VLC] Tearing down engine")
         isTearingDown = true
+        isSurfaceAttached = false
+        pendingLoad = nil
         player.delegate = nil
         player.pause()
         player.stop()
@@ -318,6 +344,11 @@ final class VLCPlaybackEngine: NSObject {
         didConfigureLibrary = true
 
         let library = VLCLibrary.shared()
+        #if DEBUG
+        let logger = VLCConsoleLogger()
+        logger.level = .error
+        library.loggers = [logger]
+        #endif
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         library.setHumanReadableName("JellyBoi", withHTTPUserAgent: "JellyBoi/\(version)")
         AppLogger.info("[VLC] libVLC \(library.version) configured")
@@ -367,6 +398,20 @@ extension VLCPlaybackEngine: @preconcurrency VLCMediaPlayerDelegate {
     ) {
         Task { @MainActor [weak self] in
             self?.refreshTracks()
+        }
+    }
+}
+
+
+/// UIView subclass that reports when it is attached to a window so libVLC's
+/// drawable is created only after the surface has a real backing window.
+final class VLCSurfaceView: UIView {
+    var onAttachedToWindow: ((UIView) -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            onAttachedToWindow?(self)
         }
     }
 }
