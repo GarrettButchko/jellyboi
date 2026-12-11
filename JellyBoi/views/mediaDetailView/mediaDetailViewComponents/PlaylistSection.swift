@@ -43,7 +43,7 @@ extension MediaDetailView {
 
             LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: horizontalSizeClass), spacing: 16) {
                 ForEach(rows, id: \.key) { row in
-                    let resolvedEntry = row.entry.id.flatMap { LibraryViewModel.shared[$0] } ?? row.entry
+                    let resolvedEntry = row.entry.id.flatMap { libraryViewModel[$0] } ?? row.entry
                     let zoomID = resolvedEntry.zoomTransitionID(
                         rowKey: "playlist-\(row.entry.playlistItemID ?? "\(row.offset)")"
                     )

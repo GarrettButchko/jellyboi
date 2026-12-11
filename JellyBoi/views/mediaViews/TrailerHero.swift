@@ -94,6 +94,10 @@ struct TrailerHero: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(HomeTabViewModel.self) private var viewModel
     @Environment(PlaybackManager.self) private var playbackManager
+    @Environment(AppDependencies.self) private var dependencies
+    #if DEBUG
+    @Environment(DebugSettings.self) private var debugSettings
+    #endif
     @Environment(\.selectedTab) private var selectedTab
     @Environment(\.scenePhase) private var scenePhase
 
@@ -161,7 +165,7 @@ struct TrailerHero: View {
 
     private var hideIndicator: Bool {
         #if DEBUG
-        return DebugSettings.shared.hideTrailerIndicator
+        return debugSettings.hideTrailerIndicator
         #else
         return false
         #endif
@@ -169,7 +173,7 @@ struct TrailerHero: View {
 
     private var disableTimerAnimation: Bool {
         #if DEBUG
-        return DebugSettings.shared.disableTrailerTimer
+        return debugSettings.disableTrailerTimer
         #else
         return false
         #endif
@@ -468,8 +472,12 @@ struct TrailerHero: View {
     private func wideBackdropLayer(for item: BaseItemDto, isActive: Bool) -> some View {
         ZStack {
             if let url = cardArtworkURL(for: item) {
-                HeroArtworkView(url: url, isActive: isActive)
-                    .id(item.id)
+                HeroArtworkView(
+                    url: url,
+                    isActive: isActive,
+                    artworkCache: dependencies.artworkCache
+                )
+                .id(item.id)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -567,8 +575,12 @@ struct TrailerHero: View {
             placeholderLayer
 
             if let url = cardArtworkURL(for: item) {
-                HeroArtworkView(url: url, isActive: isActive)
-                    .id(item.id)
+                HeroArtworkView(
+                    url: url,
+                    isActive: isActive,
+                    artworkCache: dependencies.artworkCache
+                )
+                .id(item.id)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1048,17 +1060,19 @@ private struct HeroPageControl: UIViewRepresentable {
 private struct HeroArtworkView: View {
     let url: URL
     let isActive: Bool
+    let artworkCache: any ArtworkCacheServiceProtocol
 
     @State private var loadedImage: UIImage?
     @State private var loadedURL: URL?
     @State private var focalCenter: CGPoint
     @State private var imageOpacity: Double
 
-    init(url: URL, isActive: Bool) {
+    init(url: URL, isActive: Bool, artworkCache: any ArtworkCacheServiceProtocol) {
         self.url = url
         self.isActive = isActive
+        self.artworkCache = artworkCache
 
-        if let cachedImage = SDWebImageManager.shared.memoryCachedImage(for: url),
+        if let cachedImage = artworkCache.memoryCachedImage(for: url),
            let cachedCenter = HeroArtworkCenterCache.center(for: url) {
             _loadedImage = State(initialValue: cachedImage)
             _loadedURL = State(initialValue: url)
@@ -1122,7 +1136,7 @@ private struct HeroArtworkView: View {
         let options: SDWebImageOptions = isActive
             ? [.avoidAutoSetImage, .retryFailed, .highPriority]
             : [.avoidAutoSetImage, .retryFailed]
-        let image = await SDWebImageManager.shared.loadImageAsync(for: url, options: options)
+        let image = await artworkCache.loadImage(for: url, options: options, context: nil)
 
         guard !Task.isCancelled, let image else { return }
 

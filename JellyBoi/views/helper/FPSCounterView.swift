@@ -12,7 +12,7 @@ import QuartzCore
 @MainActor
 @Observable
 public final class FPSMonitor {
-    public static let shared = FPSMonitor()
+    public init() {}
 
     public private(set) var currentFPS: Int = 0
     public private(set) var minFPS: Int = 120
@@ -99,7 +99,7 @@ private final class DisplayLinkTarget: NSObject {
 }
 
 public struct FPSOverlayView: View {
-    @State private var monitor = FPSMonitor.shared
+    @Environment(FPSMonitor.self) private var monitor
     @State private var dragOffset: CGSize = .zero
     @State private var position: CGPoint = CGPoint(x: 100, y: 70)
 

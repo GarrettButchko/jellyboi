@@ -103,10 +103,9 @@ extension MediaDetailViewModel {
     }
 
     private func configurePlaybackManagerClient() {
-        let svm = self.serverViewModel ?? ServerViewModel.shared
         if playbackManager.client == nil {
-            playbackManager.client = self.client ?? svm.client
-            playbackManager.userID = svm.currentUser?.id
+            playbackManager.client = self.client ?? serverViewModel?.client
+            playbackManager.userID = serverViewModel?.currentUser?.id
         }
     }
 
@@ -180,10 +179,9 @@ extension MediaDetailViewModel {
     }
 
     /// Resets watch state on the server. Nothing is cleared locally: the server's response is
-    /// broadcast through `.mediaUserDataChanged` and applied by `applyUserData`.
+    /// broadcast through `MediaEventBus` and applied by `applyUserData`.
     func resetProgress() {
-        guard let item = displayItem else { return }
-        let svm = self.serverViewModel ?? ServerViewModel.shared
+        guard let item = displayItem, let svm = self.serverViewModel else { return }
         Task {
             let epItems = episodes.compactMap { library[$0] }
             await svm.resetProgress(for: item, episodes: epItems)
@@ -192,10 +190,10 @@ extension MediaDetailViewModel {
 
     func startSeriesFromBeginning() {
         let pm = self.playbackManager
-        let svm = self.serverViewModel ?? ServerViewModel.shared
+        let svm = self.serverViewModel
         Task {
             let epItems = episodes.compactMap { library[$0] }
-            if let item = displayItem {
+            if let item = displayItem, let svm {
                 await svm.resetProgress(for: item, episodes: epItems)
             }
 

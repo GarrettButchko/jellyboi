@@ -19,6 +19,8 @@ struct HeroBackdropView: View {
     var gradientColors: [Color] = [.black, .black.opacity(0.5), .clear]
     var ignoresSafeAreaEdges: Edge.Set = .all
 
+    @Environment(AppDependencies.self) private var dependencies: AppDependencies?
+
     @State private var imageA: UIImage? = nil
     @State private var imageB: UIImage? = nil
     @State private var bOpacity: Double = 0.0
@@ -134,6 +136,10 @@ struct HeroBackdropView: View {
     private func fetchImage(for url: URL) async -> UIImage? {
         let transformer = blurRadius > 0 ? SDImageBlurTransformer(radius: blurRadius) : nil
         let context: [SDWebImageContextOption: Any]? = transformer.map { [.imageTransformer: $0] }
-        return await SDWebImageManager.shared.loadImageAsync(for: url, context: context)
+        return await dependencies?.artworkCache.loadImage(
+            for: url,
+            options: [.avoidAutoSetImage, .retryFailed],
+            context: context
+        )
     }
 }

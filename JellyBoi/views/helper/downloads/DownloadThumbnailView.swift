@@ -51,12 +51,13 @@ struct DownloadThumbnailView: View, Equatable {
 
     init(
         entry: DownloadEntry,
+        library: LibraryViewModel,
         client: JellyfinClient?,
         size: DownloadThumbnailSize = .regular
     ) {
         self.init(
-            imageURL: entry.artworkURL(client: client),
-            isEpisode: entry.isEpisode(),
+            imageURL: entry.artworkURL(client: client, library: library),
+            isEpisode: entry.isEpisode(using: library),
             size: size
         )
     }

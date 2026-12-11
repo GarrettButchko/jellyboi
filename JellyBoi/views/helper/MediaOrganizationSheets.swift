@@ -41,75 +41,18 @@ extension EnvironmentValues {
 // MARK: - Add to Collection / Playlist Sheet
 
 struct AddToMediaContainerSheet: View {
-    let sheet: MediaOrganizationSheet
-
     @Environment(\.dismiss) private var dismiss
-    @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(LibraryViewModel.self) private var libraryViewModel
+    @State private var viewModel: MediaOrganizationViewModel
 
-    @State private var containers: [BaseItemDto] = []
-    @State private var selectedContainerID: String? = nil // nil == "New..."
-    @State private var newName: String = ""
-    @State private var optionToggleValue: Bool
-    @State private var isLoadingList: Bool = false
-    @State private var isSubmitting: Bool = false
-    @State private var errorMessage: String? = nil
-
-    init(sheet: MediaOrganizationSheet) {
-        self.sheet = sheet
-        switch sheet {
-        case .collection:
-            _optionToggleValue = State(initialValue: true)
-        case .playlist:
-            _optionToggleValue = State(initialValue: false)
-        }
-    }
-
-    private var isCollection: Bool {
-        if case .collection = sheet { return true }
-        return false
-    }
-
-    private var isCreatingNew: Bool {
-        selectedContainerID == nil
-    }
-
-    private var sheetTitle: String {
-        isCollection ? "Add to Collection" : "Add to Playlist"
-    }
-
-    private var fieldLabel: String {
-        isCollection ? "Collection" : "Playlist"
-    }
-
-    private var fieldIcon: String {
-        isCollection ? "square.stack.3d.up" : "music.note.list"
-    }
-
-    private var namePlaceholder: String {
-        isCollection ? "Example: Star Wars Collection" : "Enter playlist name"
-    }
-
-    private var submitTitle: String {
-        isCollection ? "OK" : "Add"
-    }
-
-    private var selectedContainerTitle: String {
-        guard let selectedContainerID else { return "New..." }
-        return containers.first(where: { $0.id == selectedContainerID })?.name ?? fieldLabel
-    }
-
-    private var canSubmit: Bool {
-        guard !isSubmitting else { return false }
-        if isCreatingNew {
-            return !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        return selectedContainerID != nil
+    init(sheet: MediaOrganizationSheet, dependencies: AppDependencies) {
+        _viewModel = State(initialValue: dependencies.makeMediaOrganizationViewModel(sheet: sheet))
     }
 
     var body: some View {
-        OrganizationSheetContainer(title: sheetTitle) {
-            if isCollection {
+        @Bindable var viewModel = viewModel
+
+        OrganizationSheetContainer(title: viewModel.sheetTitle) {
+            if viewModel.isCollection {
                 Text("Collections allow you to create personalized groupings of movies and other library content.")
                     .font(.system(.subheadline, design: .rounded))
                     .foregroundStyle(Color.mainOpp.opacity(0.7))
@@ -117,31 +60,29 @@ struct AddToMediaContainerSheet: View {
             }
 
             OrganizationDropdownField(
-                label: fieldLabel,
-                icon: fieldIcon,
-                value: selectedContainerTitle
+                label: viewModel.fieldLabel,
+                icon: viewModel.fieldIcon,
+                value: viewModel.selectedContainerTitle
             ) {
                 Button {
-                    selectedContainerID = nil
-                    errorMessage = nil
+                    viewModel.selectContainer(nil)
                 } label: {
-                    if selectedContainerID == nil {
+                    if viewModel.selectedContainerID == nil {
                         Label("New...", systemImage: "checkmark")
                     } else {
                         Text("New...")
                     }
                 }
 
-                if !containers.isEmpty {
+                if !viewModel.containers.isEmpty {
                     Divider()
-                    ForEach(containers, id: \.id) { container in
+                    ForEach(viewModel.containers, id: \.id) { container in
                         if let id = container.id {
-                            let title = container.name ?? fieldLabel
+                            let title = container.name ?? viewModel.fieldLabel
                             Button {
-                                selectedContainerID = id
-                                errorMessage = nil
+                                viewModel.selectContainer(id)
                             } label: {
-                                if selectedContainerID == id {
+                                if viewModel.selectedContainerID == id {
                                     Label(title, systemImage: "checkmark")
                                 } else {
                                     Text(title)
@@ -152,33 +93,33 @@ struct AddToMediaContainerSheet: View {
                 }
             }
 
-            if isCreatingNew {
+            if viewModel.isCreatingNew {
                 OrganizationTextField(
                     label: "Name",
-                    placeholder: namePlaceholder,
-                    text: $newName
+                    placeholder: viewModel.namePlaceholder,
+                    text: $viewModel.newName
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
 
                 OrganizationToggleRow(
-                    title: isCollection
+                    title: viewModel.isCollection
                         ? "Search the internet for artwork and metadata"
                         : "Allow public access",
-                    caption: isCollection
+                    caption: viewModel.isCollection
                         ? nil
                         : "Allow this playlist to be viewed by any logged in user.",
-                    isOn: $optionToggleValue
+                    isOn: $viewModel.optionToggleValue
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if isLoadingList && containers.isEmpty {
+            if viewModel.isLoadingList && viewModel.containers.isEmpty {
                 ProgressView()
                     .tint(Color.appAccent)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            if let errorMessage {
+            if let errorMessage = viewModel.errorMessage {
                 Text(errorMessage)
                     .font(.system(.footnote, design: .rounded, weight: .medium))
                     .foregroundStyle(Color.red)
@@ -186,97 +127,22 @@ struct AddToMediaContainerSheet: View {
             }
 
             OrganizationSubmitButton(
-                title: submitTitle,
-                isLoading: isSubmitting,
-                isEnabled: canSubmit,
+                title: viewModel.submitTitle,
+                isLoading: viewModel.isSubmitting,
+                isEnabled: viewModel.canSubmit,
                 action: submit
             )
         }
-        .animation(.smooth(duration: 0.2), value: isCreatingNew)
+        .animation(.smooth(duration: 0.2), value: viewModel.isCreatingNew)
         .task {
-            let cachedIDs = isCollection ? libraryViewModel.collectionIDs : libraryViewModel.playlistIDs
-            containers = cachedIDs.compactMap { libraryViewModel.item(for: $0) }
-            guard let client = serverViewModel.client else { return }
-            isLoadingList = true
-            defer { isLoadingList = false }
-            let userID = serverViewModel.currentUser?.id
-            let fetched: [BaseItemDto]? = isCollection
-                ? (try? await client.fetchCollections(userID: userID))
-                : (try? await client.fetchPlaylists(userID: userID))
-            if let fetched {
-                containers = fetched.sorted {
-                    ($0.sortName ?? $0.name ?? "").localizedStandardCompare($1.sortName ?? $1.name ?? "") == .orderedAscending
-                }
-                for entry in fetched {
-                    if isCollection {
-                        libraryViewModel.registerCollection(entry)
-                    } else {
-                        libraryViewModel.registerPlaylist(entry)
-                    }
-                }
-            }
+            await viewModel.loadContainers()
         }
     }
 
     private func submit() {
-        let targetItem = sheet.item
-        guard let client = serverViewModel.client, let itemID = targetItem.id, !itemID.isEmpty else {
-            errorMessage = "Unable to connect to Jellyfin server."
-            return
-        }
-        isSubmitting = true
-        errorMessage = nil
-        let userID = serverViewModel.currentUser?.id
-
         Task {
-            defer { isSubmitting = false }
-            do {
-                let targetID: String
-                if let existingID = selectedContainerID {
-                    if isCollection {
-                        try await client.addItemsToCollection(collectionID: existingID, itemIDs: [itemID])
-                    } else {
-                        try await client.addItemsToPlaylist(playlistID: existingID, itemIDs: [itemID], userID: userID)
-                    }
-                    targetID = existingID
-                } else {
-                    let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let createdID: String?
-                    let fallbackKind: BaseItemKind
-                    if isCollection {
-                        createdID = try await client.createCollection(
-                            name: trimmedName,
-                            itemIDs: [itemID],
-                            searchInternetMetadata: optionToggleValue
-                        ).id
-                        fallbackKind = .boxSet
-                    } else {
-                        createdID = try await client.createPlaylist(
-                            name: trimmedName,
-                            itemIDs: [itemID],
-                            userID: userID,
-                            isPublic: optionToggleValue,
-                            mediaType: .video
-                        ).id
-                        fallbackKind = .playlist
-                    }
-                    targetID = createdID ?? ""
-                    if !targetID.isEmpty {
-                        let fetched = await client.fetchItemOrNil(itemID: targetID, userID: userID)
-                        let dto = fetched ?? BaseItemDto(id: targetID, name: trimmedName, type: fallbackKind)
-                        if isCollection {
-                            libraryViewModel.registerCollection(dto)
-                        } else {
-                            libraryViewModel.registerPlaylist(dto)
-                        }
-                    }
-                }
-                if !targetID.isEmpty {
-                    NotificationCenter.default.post(name: .mediaContainerContentsChanged, object: targetID)
-                }
+            if await viewModel.submit() {
                 dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
             }
         }
     }

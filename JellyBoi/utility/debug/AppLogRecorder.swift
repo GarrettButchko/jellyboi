@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Observation
 import SwiftData
 import LoggingKit
 import Darwin
@@ -49,17 +50,19 @@ final class LogEntry {
 ///
 /// `SwiftData` is the single source of truth: SwiftUI observes the store with
 /// `@Query`, so this type only has to write, prune, and export entries.
+@Observable
 @MainActor
 public final class AppLogRecorder {
-    public static let shared = AppLogRecorder()
-
     public let modelContainer: ModelContainer
 
+    @ObservationIgnored
     private let maxEntries = 1000
+    @ObservationIgnored
     private let pruneBatchSize = 50
+    @ObservationIgnored
     private var insertsSincePrune = 0
 
-    private init() {
+    public init() {
         // A new store name avoids a schema mismatch with the earlier
         // `PersistedLogRecord` store, whose files are simply left unreferenced.
         let configuration = ModelConfiguration("DiagnosticsLogsV2")
@@ -78,16 +81,14 @@ public final class AppLogRecorder {
 
     public func start() {
         // AppLogger can log from any thread; SwiftData writes stay on the main actor.
-        AppLogger.logHandler = { level, message in
+        AppLogger.logHandler = { [weak self] level, message in
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
-                    AppLogRecorder.shared.append(level: level, message: message)
+                    self?.append(level: level, message: message)
                 }
             } else {
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        AppLogRecorder.shared.append(level: level, message: message)
-                    }
+                Task { @MainActor [weak self] in
+                    self?.append(level: level, message: message)
                 }
             }
         }

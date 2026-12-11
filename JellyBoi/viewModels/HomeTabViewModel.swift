@@ -14,71 +14,89 @@ import JellyfinAPI
 @MainActor
 final class HomeTabViewModel {
 
-    static let shared = HomeTabViewModel()
-
     private let library: LibraryViewModel
+    private let clientProvider: @MainActor () -> JellyfinClient?
+    #if DEBUG
+    private let debugSettings: DebugSettings?
+    #endif
 
-    init() {
-        self.library = .shared
+    #if DEBUG
+    init(
+        library: LibraryViewModel,
+        debugSettings: DebugSettings? = nil,
+        clientProvider: @escaping @MainActor () -> JellyfinClient?
+    ) {
+        self.library = library
+        self.debugSettings = debugSettings
+        self.clientProvider = clientProvider
     }
+    #else
+    init(
+        library: LibraryViewModel,
+        clientProvider: @escaping @MainActor () -> JellyfinClient?
+    ) {
+        self.library = library
+        self.clientProvider = clientProvider
+    }
+    #endif
 
     var movieIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
+        if debugSettings?.hideAllHomeRows == true { return [] }
         #endif
         return library.movieIDs
     }
     var tvShowIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
+        if debugSettings?.hideAllHomeRows == true { return [] }
         #endif
         return library.tvShowIDs
     }
     var episodeIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
+        if debugSettings?.hideAllHomeRows == true { return [] }
         #endif
         return library.episodeIDs
     }
     var recommendedIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideTopRated { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideTopRated == true { return [] }
         #endif
         return library.recommendedIDs
     }
     var recentlyAddedMovieIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideRecentlyAddedMovies { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideRecentlyAddedMovies == true { return [] }
         #endif
         return library.recentlyAddedMovieIDs
     }
     var recentlyAddedShowIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideRecentlyAddedShows { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideRecentlyAddedShows == true { return [] }
         #endif
         return library.recentlyAddedShowIDs
     }
     var inProgressMovieIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideContinueWatching { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideContinueWatching == true { return [] }
         #endif
         return library.inProgressMovieIDs
     }
     var resumeShowIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideContinueShows { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideContinueShows == true { return [] }
         #endif
         return library.resumeShowIDs
     }
     var favoriteIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
+        if debugSettings?.hideAllHomeRows == true { return [] }
         #endif
         return library.favoriteIDs
     }
     var completedMovieIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows { return [] }
+        if debugSettings?.hideAllHomeRows == true { return [] }
         #endif
         return library.completedMovieIDs
     }
@@ -90,13 +108,13 @@ final class HomeTabViewModel {
 
     var errorMessage: String? {
         #if DEBUG
-        if DebugSettings.shared.simulateLibraryError { return "Debug: Simulated library connection error" }
+        if debugSettings?.simulateLibraryError == true { return "Debug: Simulated library connection error" }
         #endif
         return library.errorMessage
     }
     var isLibraryEmpty: Bool {
         #if DEBUG
-        if DebugSettings.shared.simulateEmptyLibrary { return true }
+        if debugSettings?.simulateEmptyLibrary == true { return true }
         #endif
         return library.isLibraryEmpty
     }
@@ -107,7 +125,7 @@ final class HomeTabViewModel {
     /// LibraryViewModel as a random selection of items with local trailers.
     var trailerHeroItemIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.hideAllHomeRows || DebugSettings.shared.hideTrailerHero { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideTrailerHero == true { return [] }
         #endif
         return library.trailerHeroItemIDs
     }
@@ -122,12 +140,12 @@ final class HomeTabViewModel {
     }
 
     func load(using client: JellyfinClient? = nil) async {
-        guard let client = client ?? ServerViewModel.shared.client else { return }
+        guard let client = client ?? clientProvider() else { return }
         await library.load(using: client)
     }
 
     func refresh(using client: JellyfinClient? = nil) async {
-        guard let client = client ?? ServerViewModel.shared.client else { return }
+        guard let client = client ?? clientProvider() else { return }
         await library.refresh(using: client)
     }
 }

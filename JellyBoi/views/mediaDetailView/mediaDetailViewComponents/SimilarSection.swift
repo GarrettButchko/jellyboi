@@ -34,7 +34,7 @@ extension MediaDetailView {
             scrollKey: detailScrollKey("related"),
             onSelect: { relatedItem, zoomID in
                 relatedZoomID = zoomID
-                selectedRelatedItem = LibraryViewModel.shared[relatedItem]
+                selectedRelatedItem = libraryViewModel[relatedItem]
             },
             posterURL: { relatedItem in
                 relatedItem.posterURL(

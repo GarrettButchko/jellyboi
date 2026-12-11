@@ -10,6 +10,7 @@ import SDWebImageSwiftUI
 import StatusOverlayKit
 
 struct GetStartedView: View {
+    @Environment(AppDependencies.self) private var dependencies
 
     var body: some View {
         ZStack {
@@ -44,7 +45,7 @@ struct GetStartedView: View {
                         .foregroundStyle(.white.opacity(0.60))
 
                     NavigationLink {
-                        LetsConnectView()
+                        LetsConnectView(dependencies: dependencies)
                     } label: {
                         Text("Get Started")
                             .font(.system(size: 17, weight: .semibold, design: .rounded))
@@ -67,7 +68,9 @@ struct GetStartedView: View {
 }
 
 #Preview {
+    let dependencies = AppDependencies(registerActivePreferences: false)
     NavigationStack {
         GetStartedView()
     }
+    .environment(dependencies)
 }

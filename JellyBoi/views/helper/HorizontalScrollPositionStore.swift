@@ -16,8 +16,6 @@ import Observation
 @MainActor
 final class HorizontalScrollPositionStore {
 
-    static let shared = HorizontalScrollPositionStore()
-
     struct EpisodeScrollState: Equatable, Sendable {
         var episodeID: String
         var seasonIndex: Int
@@ -61,7 +59,7 @@ final class HorizontalScrollPositionStore {
 }
 
 extension EnvironmentValues {
-    @Entry var horizontalScrollStore: HorizontalScrollPositionStore = .shared
+    @Entry var horizontalScrollStore = HorizontalScrollPositionStore()
 }
 
 // MARK: - View Modifier

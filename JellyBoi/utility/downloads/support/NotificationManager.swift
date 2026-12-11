@@ -10,9 +10,7 @@ import UserNotifications
 
 @MainActor
 public final class DownloadNotificationManager {
-    public static let shared = DownloadNotificationManager()
-
-    private init() {}
+    public init() {}
 
     /// Requests user authorization for notifications if not yet determined.
     public func requestAuthorizationIfNeeded() {

@@ -10,6 +10,7 @@ import BaseColors
 import JellyfinAPI
 
 struct HomeView: View {
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(HomeTabViewModel.self) private var viewModel
@@ -159,10 +160,10 @@ struct HomeView: View {
                     .navigationDestination(item: $selectedItemID) { itemID in
                         if let item = libraryViewModel.item(for: itemID) {
                             if let zoomSourceID {
-                                MediaDetailView(item: item)
+                                MediaDetailView(item: item, dependencies: dependencies)
                                     .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomTransition))
                             } else {
-                                MediaDetailView(item: item)
+                                MediaDetailView(item: item, dependencies: dependencies)
                             }
                         }
                     }

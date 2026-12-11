@@ -34,6 +34,9 @@ final class PlaybackReporter {
     private let subtitleStreamIndex: Int?
     private let nowPlayingQueue: [QueueItem]?
     private let isEpisode: Bool
+    private let networkMonitor: NetworkMonitor
+    private let eventBus: MediaEventBus
+    private let onRefreshNextUp: @MainActor () async -> Void
 
     private(set) var state: ReportingState = .notReported
     private(set) var lastKnownPositionTicks: Int
@@ -57,7 +60,10 @@ final class PlaybackReporter {
         audioStreamIndex: Int?,
         subtitleStreamIndex: Int?,
         queue: [String],
-        isEpisode: Bool
+        isEpisode: Bool,
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus,
+        onRefreshNextUp: @escaping @MainActor () async -> Void
     ) {
         self.client = client
         self.userID = userID
@@ -72,6 +78,9 @@ final class PlaybackReporter {
         self.subtitleStreamIndex = subtitleStreamIndex
         self.nowPlayingQueue = queue.isEmpty ? nil : queue.map { QueueItem(id: $0) }
         self.isEpisode = isEpisode
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
+        self.onRefreshNextUp = onRefreshNextUp
     }
 
     // MARK: - Playback Lifecycle Events
@@ -83,7 +92,7 @@ final class PlaybackReporter {
         lastServerProgressSentAt = Date()
         lastReportedPaused = isPaused
 
-        guard let client, NetworkMonitor.shared.isConnected else { return }
+        guard let client, networkMonitor.isConnected else { return }
         let payload = makeStateInfo(isPaused: isPaused)
         let itemID = self.itemID
         let method = self.playMethod.rawValue
@@ -128,7 +137,7 @@ final class PlaybackReporter {
         guard state == .reported, !hasMarkedEnded else { return }
         seekDebounceTask?.cancel()
         seekDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.seekDebounceInterval * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(Self.seekDebounceInterval))
             guard !Task.isCancelled, let self, self.state == .reported, !self.hasMarkedEnded else { return }
             self.seekDebounceTask = nil
             self.sendServerProgress(isPaused: self.lastReportedPaused ?? isPaused)
@@ -158,7 +167,7 @@ final class PlaybackReporter {
         let finalTicks = lastKnownPositionTicks
         postLocalProgressUpdate(forcePlayed: forcePlayed)
 
-        guard let client, NetworkMonitor.shared.isConnected else { return }
+        guard let client, networkMonitor.isConnected else { return }
 
         let itemID = self.itemID
         let userID = self.userID
@@ -188,11 +197,11 @@ final class PlaybackReporter {
 
             if let refreshed = try? await client.fetchItem(itemID: itemID, userID: userID),
                let userData = refreshed.userData {
-                ServerViewModel.shared.applyUserData([userData])
+                eventBus.publishUserData([userData])
             }
 
             if isEpisode {
-                await LibraryViewModel.shared.refreshNextUp()
+                await onRefreshNextUp()
             }
         }
     }
@@ -210,7 +219,7 @@ final class PlaybackReporter {
 
     private func sendServerProgress(isPaused: Bool) {
         lastServerProgressSentAt = Date()
-        guard let client, NetworkMonitor.shared.isConnected else { return }
+        guard let client, networkMonitor.isConnected else { return }
 
         let payload = makeStateInfo(isPaused: isPaused)
         let itemID = self.itemID
@@ -240,19 +249,11 @@ final class PlaybackReporter {
     }
 
     private func postLocalProgressUpdate(forcePlayed: Bool) {
-        let total = lastKnownDurationTicks
-        let percent: Double = total > 0 ? (Double(lastKnownPositionTicks) / Double(total)) * 100.0 : 0.0
-        let isPlayed = forcePlayed || percent >= BaseItemDto.playedThresholdPercentage
-
-        NotificationCenter.default.post(
-            name: .mediaProgressUpdated,
-            object: itemID,
-            userInfo: [
-                "positionTicks": lastKnownPositionTicks,
-                "durationTicks": total,
-                "playedPercentage": percent,
-                "isPlayed": isPlayed
-            ]
+        _ = forcePlayed
+        eventBus.publishProgress(
+            itemID: itemID,
+            positionTicks: lastKnownPositionTicks,
+            durationTicks: lastKnownDurationTicks > 0 ? lastKnownDurationTicks : nil
         )
     }
 }

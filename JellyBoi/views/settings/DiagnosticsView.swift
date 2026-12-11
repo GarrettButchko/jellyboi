@@ -19,7 +19,7 @@ struct DiagnosticsView: View {
     @State private var showClearConfirmation: Bool = false
     @Namespace private var glassNamespace
 
-    private var logRecorder: AppLogRecorder { .shared }
+    @Environment(AppLogRecorder.self) private var logRecorder
 
     private var filteredRecords: [LogEntry] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)

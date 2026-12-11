@@ -10,12 +10,17 @@ import BaseColors
 import JellyfinAPI
 
 struct LetsConnectView: View {
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(ServerViewModel.self) private var serverViewModel
-    @State private var viewModel = LetsConnectViewModel()
+    @State private var viewModel: LetsConnectViewModel
     @State private var serverURL = ""
     @State private var navigateToServerSignIn = false
     @FocusState private var urlFieldFocused: Bool
     @ScaledMetric(relativeTo: .body) private var inputHeight: CGFloat = 22
+
+    init(dependencies: AppDependencies) {
+        _viewModel = State(initialValue: dependencies.makeLetsConnectViewModel())
+    }
 
     private var isVerified: Bool {
         if case .verified = viewModel.serverCheckState { return true }
@@ -59,7 +64,7 @@ struct LetsConnectView: View {
                 )
         }
         .navigationDestination(isPresented: $navigateToServerSignIn) {
-            ServerSignInView()
+            ServerSignInView(dependencies: dependencies)
         }
         .onAppear { hideKeyboard() }
         .task { viewModel.startDiscovery() }
@@ -284,8 +289,10 @@ struct LetsConnectView: View {
 }
 
 #Preview {
+    let dependencies = AppDependencies(registerActivePreferences: false)
     NavigationStack {
-        LetsConnectView()
+        LetsConnectView(dependencies: dependencies)
     }
-    .environment(ServerViewModel())
+    .environment(dependencies)
+    .environment(dependencies.serverViewModel)
 }

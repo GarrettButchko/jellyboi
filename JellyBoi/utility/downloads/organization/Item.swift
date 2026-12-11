@@ -105,8 +105,7 @@ public nonisolated struct DownloadEntry: Codable, Identifiable, Sendable, Equata
     }
 
     @MainActor
-    func displayTitle(using library: LibraryViewModel? = nil) -> String {
-        let library = library ?? .shared
+    func displayTitle(using library: LibraryViewModel) -> String {
         let item = library[id]
         if isGroup {
             return item?.name ?? "Downloads"
@@ -125,13 +124,12 @@ public nonisolated struct DownloadEntry: Codable, Identifiable, Sendable, Equata
     }
 
     @MainActor
-    func isEpisode(using library: LibraryViewModel? = nil) -> Bool {
-        !isGroup && (library ?? .shared)[id]?.type == .episode
+    func isEpisode(using library: LibraryViewModel) -> Bool {
+        !isGroup && library[id]?.type == .episode
     }
 
     @MainActor
-    func artworkURL(client: JellyfinClient?, library: LibraryViewModel? = nil) -> URL? {
-        let library = library ?? .shared
+    func artworkURL(client: JellyfinClient?, library: LibraryViewModel) -> URL? {
         guard let client else { return nil }
         if isGroup {
             if let item = library[id] {

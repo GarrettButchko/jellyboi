@@ -361,7 +361,7 @@ struct DownloadsSheet: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    DownloadThumbnailView(entry: entry, client: serverViewModel.client, size: .regular)
+                    DownloadThumbnailView(entry: entry, library: library, client: serverViewModel.client, size: .regular)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(entry.displayTitle(using: library))
@@ -412,7 +412,7 @@ struct DownloadsSheet: View {
         let isFailed = leaf.status == .failed
 
         return HStack(spacing: 12) {
-            DownloadThumbnailView(entry: leaf, client: serverViewModel.client, size: .regular)
+            DownloadThumbnailView(entry: leaf, library: library, client: serverViewModel.client, size: .regular)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {

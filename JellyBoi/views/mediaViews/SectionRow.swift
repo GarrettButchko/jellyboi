@@ -126,6 +126,7 @@ struct SectionRowMediaList: View {
     var onSelect: ((String, AnyHashable) -> Void)? = nil
     var posterURL: ((BaseItemDto) -> URL?)? = nil
 
+    @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var defaultCardWidth: CGFloat { sizeClass == .regular ? 160 : 110 }
@@ -146,7 +147,7 @@ struct SectionRowMediaList: View {
             LazyHStack(spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
                     let zoomID = BaseItemDto.zoomTransitionID(itemID: itemID, rowKey: rowKey)
-                    let item = LibraryViewModel.shared.item(for: itemID)
+                    let item = libraryViewModel.item(for: itemID)
                     MediaCard(
                         itemID: itemID,
                         posterURL: item.flatMap { posterURL?($0) },

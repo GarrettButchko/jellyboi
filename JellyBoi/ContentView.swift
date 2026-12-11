@@ -13,15 +13,16 @@ import LoggingKit
 
 struct ContentView: View {
 
+    @Environment(AppDependencies.self) private var dependencies
+    @Environment(AppSessionCoordinator.self) private var sessionCoordinator
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(PlaybackManager.self) private var playbackManager
-    @Environment(NetworkMonitor.self) private var networkMonitor
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalScrollStore) private var horizontalScrollStore
+    #if DEBUG
+    @Environment(DebugSettings.self) private var debugSettings
+    #endif
 
-    @State private var isOffline: Bool = false
-    @State private var isRestoringSession: Bool = false
     @State private var organizationSheet: MediaOrganizationSheet? = nil
 
     var body: some View {
@@ -43,9 +44,9 @@ struct ContentView: View {
                             TabsView()
                         }
 
-                        if isOffline {
+                        if sessionCoordinator.isOffline {
                             OfflineMediaView(onRetry: {
-                                await handleSessionRestore()
+                                await sessionCoordinator.handleSessionRestore()
                             })
                             .transition(.opacity)
                             .zIndex(1)
@@ -54,11 +55,11 @@ struct ContentView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.smooth(duration: 0.35), value: isOffline)
+            .animation(.smooth(duration: 0.35), value: sessionCoordinator.isOffline)
             .animation(.smooth, value: serverViewModel.isSignedIn)
 
             #if DEBUG
-            if DebugSettings.shared.showFPSCounter {
+            if debugSettings.showFPSCounter {
                 FPSOverlayView()
                     .zIndex(999)
             }
@@ -110,7 +111,7 @@ struct ContentView: View {
                     .statusBarHidden(true)
 
                     #if DEBUG
-                    if DebugSettings.shared.showPlaybackDebugOverlay {
+                    if debugSettings.showPlaybackDebugOverlay {
                         Text(playerVM.playbackDiagnosticSummary)
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(Color.white)
@@ -165,56 +166,23 @@ struct ContentView: View {
         }
         .toggleStyle(SwitchToggleStyle(tint: .green))
         .task {
-            guard serverViewModel.isSignedIn else { return }
-            await handleSessionRestore()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .networkStatusDidChange)) { notification in
-            let connected = notification.userInfo?["isConnected"] as? Bool ?? networkMonitor.isConnected
-            AppLogger.info("ContentView received networkStatusDidChange: connected=\(connected)")
-            if !connected {
-                withAnimation(.smooth(duration: 0.35)) {
-                    isOffline = true
-                }
-            } else if serverViewModel.isSignedIn {
-                Task {
-                    await handleSessionRestore()
-                }
-            }
+            await sessionCoordinator.start()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task {
-                    let connected = await networkMonitor.checkConnection()
-                    if !connected && !isOffline {
-                        withAnimation(.smooth(duration: 0.35)) {
-                            isOffline = true
-                        }
-                    }
-                }
-            }
-        }
-        .onChange(of: networkMonitor.isConnected) { wasConnected, isConnected in
-            if !isConnected {
-                withAnimation(.smooth(duration: 0.35)) {
-                    isOffline = true
-                }
-            } else if serverViewModel.isSignedIn {
-                Task {
-                    await handleSessionRestore()
+                    await sessionCoordinator.handleScenePhaseActive()
                 }
             }
         }
         .onChange(of: serverViewModel.isSignedIn) { _, isSignedIn in
-            if !isSignedIn {
-                RealtimeService.shared.stop()
-                horizontalScrollStore.reset()
-            }
+            sessionCoordinator.handleSignInStateChanged(isSignedIn: isSignedIn)
         }
         .environment(\.presentMediaOrganizationSheet) { sheet in
             organizationSheet = sheet
         }
         .sheet(item: $organizationSheet) { sheet in
-            AddToMediaContainerSheet(sheet: sheet)
+            AddToMediaContainerSheet(sheet: sheet, dependencies: dependencies)
         }
     }
 
@@ -222,60 +190,5 @@ struct ContentView: View {
     /// view can fade in complete instead of filling in piece by piece.
     private var libraryReady: Bool {
         libraryViewModel.hasLoadedOnce || !libraryViewModel.itemsByID.isEmpty
-    }
-
-    /// Keeps the socket pointed at the current server and refreshes the library after a scan.
-    private func startRealtime(client: JellyfinClient, userID: String?) {
-        RealtimeService.shared.onLibraryChanged = { [weak libraryViewModel, weak serverViewModel] in
-            guard let libraryViewModel,
-                  let serverViewModel,
-                  let client = serverViewModel.client
-            else { return }
-
-            Task {
-                await libraryViewModel.refresh(using: client, userID: serverViewModel.currentUser?.id)
-            }
-        }
-        RealtimeService.shared.start(client: client, userID: userID)
-    }
-
-    @discardableResult
-    private func handleSessionRestore() async -> Bool {
-        guard !isRestoringSession else { return !isOffline }
-        isRestoringSession = true
-        defer { isRestoringSession = false }
-
-        let result = await serverViewModel.restoreSession()
-        switch result {
-        case .success:
-            networkMonitor.setConnected(true)
-            if let client = serverViewModel.client {
-                let userID = serverViewModel.currentUser?.id
-                playbackManager.client = client
-                playbackManager.userID = userID
-                DownloadManager.shared.client = client
-                Task {
-                    await libraryViewModel.load(using: client, userID: userID)
-                }
-                startRealtime(client: client, userID: userID)
-            }
-            withAnimation(.smooth(duration: 0.35)) {
-                isOffline = false
-            }
-            return true
-        case .offline:
-            if let client = serverViewModel.client {
-                playbackManager.client = client
-                DownloadManager.shared.client = client
-            }
-            withAnimation(.smooth(duration: 0.35)) {
-                isOffline = true
-            }
-            return false
-        case .unauthenticated:
-            RealtimeService.shared.stop()
-            serverViewModel.signOut()
-            return false
-        }
     }
 }

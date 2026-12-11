@@ -59,7 +59,7 @@ extension MediaDetailView {
                         } else if let sIdx = detailVM.seasonIndex(for: savedState.episodeID) {
                             detailVM.selectedSeasonIndex = sIdx
                         }
-                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        try? await Task.sleep(for: .milliseconds(50))
                         proxy.scrollTo(savedState.episodeID, anchor: .leading)
                     } else if let targetID = detailVM.nextPlayableItem {
                         detailVM.hasInitialEpisodeScrolled = true
@@ -67,7 +67,7 @@ extension MediaDetailView {
                         if let sIdx = detailVM.seasonIndex(for: targetID) {
                             detailVM.selectedSeasonIndex = sIdx
                         }
-                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        try? await Task.sleep(for: .milliseconds(50))
                         proxy.scrollTo(targetID, anchor: .leading)
                     }
                 }
@@ -95,7 +95,7 @@ extension MediaDetailView {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(episodeIDs, id: \.self) { episodeID in
-                    if let episode = LibraryViewModel.shared[episodeID] {
+                    if let episode = libraryViewModel[episodeID] {
                         let cardWidth = episodeCardHeight * episode.imageAspectRatio
                         let zoomID = episode.zoomTransitionID(rowKey: "episode")
 

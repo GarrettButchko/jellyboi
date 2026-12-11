@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -18,6 +19,22 @@ import StatusOverlayKit
 #if os(iOS)
 final class AppDelegate: NSObject, UIApplicationDelegate {
     static var orientationLock: UIInterfaceOrientationMask = .portrait
+
+    weak var downloadManager: DownloadManager? {
+        didSet {
+            guard let downloadManager, !pendingBackgroundEvents.isEmpty else { return }
+            let pending = pendingBackgroundEvents
+            pendingBackgroundEvents.removeAll()
+            for (identifier, completionHandler) in pending {
+                downloadManager.handleEventsForBackgroundURLSession(
+                    identifier: identifier,
+                    completionHandler: completionHandler
+                )
+            }
+        }
+    }
+
+    private var pendingBackgroundEvents: [(String, () -> Void)] = []
 
     func application(
         _ application: UIApplication,
@@ -48,7 +65,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         completionHandler: @escaping () -> Void
     ) {
         AppLogger.info("AppDelegate received handleEventsForBackgroundURLSession: \(identifier)")
-        DownloadManager.shared.handleEventsForBackgroundURLSession(identifier: identifier, completionHandler: completionHandler)
+        if let downloadManager {
+            downloadManager.handleEventsForBackgroundURLSession(
+                identifier: identifier,
+                completionHandler: completionHandler
+            )
+        } else {
+            pendingBackgroundEvents.append((identifier, completionHandler))
+        }
     }
 }
 
@@ -98,32 +122,53 @@ struct JellyBoiApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     #endif
 
-    @State private var serverViewModel = ServerViewModel.shared
-    @State private var libraryViewModel = LibraryViewModel.shared
-    @State private var playbackManager = PlaybackManager.shared
-    @State private var downloadManager = DownloadManager.shared
-    @State private var networkMonitor = NetworkMonitor.shared
-    @State private var preferences = AppPreferences.shared
-    @State private var horizontalScrollStore = HorizontalScrollPositionStore.shared
+    @State private var dependencies: AppDependencies
 
     init() {
         #if os(iOS)
         UISwitch.appearance().onTintColor = .systemGreen
         #endif
-        AppLogRecorder.shared.start()
+        let dependencies = AppDependencies()
+        dependencies.logRecorder.start()
+        _dependencies = State(initialValue: dependencies)
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environment(serverViewModel)
-                .environment(libraryViewModel)
-                .environment(playbackManager)
-                .environment(downloadManager)
-                .environment(networkMonitor)
-                .environment(preferences)
-                .environment(\.horizontalScrollStore, horizontalScrollStore)
-                .toggleStyle(SwitchToggleStyle(tint: .green))
+            injectedRootView
+                #if os(iOS)
+                .onAppear {
+                    appDelegate.downloadManager = dependencies.downloadManager
+                }
+                #endif
         }
+    }
+
+    @ViewBuilder
+    private var injectedRootView: some View {
+        let baseView = ContentView()
+            .environment(dependencies)
+            .environment(dependencies.sessionCoordinator)
+            .environment(dependencies.serverViewModel)
+            .environment(dependencies.libraryViewModel)
+            .environment(dependencies.playbackManager)
+            .environment(dependencies.downloadManager)
+            .environment(dependencies.networkMonitor)
+            .environment(dependencies.preferences)
+            .environment(dependencies.logRecorder)
+            .environment(dependencies.homeTabViewModel)
+            .environment(dependencies.mediaTabViewModel)
+            .environment(dependencies.searchTabViewModel)
+            .environment(\.horizontalScrollStore, dependencies.horizontalScrollStore)
+            .modelContainer(dependencies.logRecorder.modelContainer)
+            .toggleStyle(SwitchToggleStyle(tint: .green))
+
+        #if DEBUG
+        baseView
+            .environment(dependencies.debugSettings)
+            .environment(dependencies.fpsMonitor)
+        #else
+        baseView
+        #endif
     }
 }

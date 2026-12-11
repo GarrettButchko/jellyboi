@@ -60,7 +60,7 @@ public enum AppAccentColor: String, CaseIterable, Identifiable, Sendable {
 /// Centralized user preferences backed by UserDefaults.
 @Observable
 public final class AppPreferences: @unchecked Sendable {
-    public static let shared = AppPreferences()
+    private(set) static weak var active: AppPreferences?
 
     private enum Keys {
         static let showHomeTrailerHero = "app_pref_show_home_trailer_hero"
@@ -90,7 +90,7 @@ public final class AppPreferences: @unchecked Sendable {
         accentColorChoice.color
     }
 
-    public init() {
+    public init(registerAsActive: Bool = true) {
         let defaults = UserDefaults.standard
 
         if defaults.object(forKey: Keys.showHomeTrailerHero) == nil {
@@ -111,6 +111,10 @@ public final class AppPreferences: @unchecked Sendable {
         } else {
             self.accentColorChoice = .indigo
         }
+
+        if registerAsActive {
+            Self.active = self
+        }
     }
 
     public func resetToDefaults() {
@@ -123,6 +127,6 @@ public final class AppPreferences: @unchecked Sendable {
 extension Color {
     /// App-wide dynamic accent color based on user preferences.
     public static var appAccent: Color {
-        AppPreferences.shared.accentColorChoice.color
+        AppPreferences.active?.accentColorChoice.color ?? .indigo
     }
 }

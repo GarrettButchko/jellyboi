@@ -23,12 +23,12 @@ extension DownloadManager {
         userID: String?
     ) {
         guard item.canDownloadInLibrary, let itemID = item.id else { return }
-        DownloadNotificationManager.shared.requestAuthorizationIfNeeded()
+        notificationManager.requestAuthorizationIfNeeded()
         self.client = client
 
         let isContainer = item.type == .series || item.type == .boxSet || item.type == .playlist
         guard isContainer else {
-            LibraryViewModel.shared.cacheOfflineItems([item])
+            library.cacheOfflineItems([item])
             enqueueItems([item], groupID: nil, client: client)
             return
         }
@@ -41,7 +41,7 @@ extension DownloadManager {
                 return !self.isDownloaded(id: childID) && !self.isDownloading(id: childID)
             }
             guard !uncompleted.isEmpty else { return }
-            LibraryViewModel.shared.cacheOfflineItems([item] + uncompleted)
+            self.library.cacheOfflineItems([item] + uncompleted)
             self.enqueueItems(uncompleted, groupID: itemID, client: client)
         }
 
@@ -51,7 +51,7 @@ extension DownloadManager {
         }
 
         if item.type == .series {
-            let cachedEpisodes = LibraryViewModel.shared.episodes(forSeriesID: itemID)
+            let cachedEpisodes = library.episodes(forSeriesID: itemID)
             if !cachedEpisodes.isEmpty {
                 handleChildren(cachedEpisodes)
                 return
@@ -72,7 +72,7 @@ extension DownloadManager {
             }
             for child in fetched {
                 if let childID = child.id {
-                    LibraryViewModel.shared[childID] = child
+                    self.library[childID] = child
                 }
             }
             handleChildren(fetched)
@@ -112,10 +112,10 @@ extension DownloadManager {
                 } else {
                     queue.append(DownloadEntry(id: groupID, children: addedLeaves))
                 }
-                if let groupItem = LibraryViewModel.shared[groupID],
+                if let groupItem = library[groupID],
                    let groupURL = groupItem.posterURL(client: client, parameters: .poster(tag: groupItem.imageTags?["Primary"])) {
                     Task { @MainActor in
-                        _ = await SDWebImageManager.shared.loadImageAsync(
+                        _ = await self.artworkCache.loadImage(
                             for: groupURL,
                             options: [.continueInBackground, .lowPriority]
                         )
@@ -138,7 +138,7 @@ extension DownloadManager {
         }
         if let detailPosterURL = client.itemImageURL(itemID: itemID, parameters: .detailPoster(tag: primaryTag)) {
             Task { @MainActor in
-                _ = await SDWebImageManager.shared.loadImageAsync(
+                _ = await self.artworkCache.loadImage(
                     for: detailPosterURL,
                     options: [.continueInBackground, .lowPriority]
                 )
@@ -200,7 +200,7 @@ extension DownloadManager {
         mutateLeaf(id: itemID) { $0.info?.resetForQueue(status: .downloading) }
         saveIndex()
         task.resume()
-        AppLogger.info("\(action) sequential download for '\(leaf.displayTitle())' (ID: \(itemID))")
+        AppLogger.info("\(action) sequential download for '\(leaf.displayTitle(using: library))' (ID: \(itemID))")
         updateLiveActivity(force: true)
     }
 
@@ -230,7 +230,6 @@ extension DownloadManager {
     public func cancelDownloads(for item: BaseItemDto) {
         guard let itemID = item.id else { return }
         if item.type == .series || item.type == .boxSet || item.type == .playlist {
-            let library = LibraryViewModel.shared
             let ids = queue.flatMap { entry -> [String] in
                 if entry.id == itemID { return entry.activeLeaves.map(\.id) }
                 return entry.activeLeaves.filter {
@@ -247,7 +246,6 @@ extension DownloadManager {
         guard let itemID = item.id else { return }
         if item.type == .series || item.type == .boxSet || item.type == .playlist {
             let childSet = Set(childIDs)
-            let library = LibraryViewModel.shared
             let ids = queue.flatMap { entry -> [String] in
                 if entry.id == itemID { return entry.completedLeaves.map(\.id) }
                 return entry.completedLeaves.filter { leaf in
@@ -275,12 +273,12 @@ extension DownloadManager {
 
         removeEntries(matching: idSet)
         let keptIDs = Set(queue.flatMap { [$0.id] + $0.leaves.map(\.id) })
-        LibraryViewModel.shared.pruneOfflineCache(keepingIDs: keptIDs)
+        library.pruneOfflineCache(keepingIDs: keptIDs)
 
         saveIndex()
         processQueue()
         if activeLeaves.isEmpty {
-            DownloadActivityCoordinator.shared.cancel()
+            activityCoordinator.cancel()
         } else {
             updateLiveActivity(force: true)
         }
@@ -312,9 +310,9 @@ extension DownloadManager {
         storage.deleteAllDownloadedFiles()
 
         queue.removeAll()
-        LibraryViewModel.shared.pruneOfflineCache(keepingIDs: [])
+        library.pruneOfflineCache(keepingIDs: [])
         saveIndex()
-        DownloadActivityCoordinator.shared.cancel()
+        activityCoordinator.cancel()
         AppLogger.info("Deleted all downloads and files")
     }
 
@@ -380,14 +378,21 @@ extension DownloadManager {
         }
 
         let destinationURL = storage.downloadsDirectory.appendingPathComponent(leaf.fileName)
-        let libraryItem = LibraryViewModel.shared[itemID]
+        let libraryItem = library[itemID]
         let rawContainer = libraryItem?.container?.lowercased() ?? ""
         let isRawNative = ApplePlayableContainer.supports(rawContainer)
-        let itemTitle = leaf.displayTitle()
+        let itemTitle = leaf.displayTitle(using: library)
         let itemBytesDownloaded = progress[itemID]?.bytesWritten ?? 0
         let targetAspect = libraryItem?.mediaStreams?.first(where: { $0.type == .video })?.aspectRatio
             ?? libraryItem?.mediaSources?.compactMap(\.mediaStreams).flatMap { $0 }.first(where: { $0.type == .video })?.aspectRatio
             ?? libraryItem?.aspectRatio
+        let simulateRemuxFailure: Bool = {
+            #if DEBUG
+            return debugSettings?.simulateRemuxFailure == true
+            #else
+            return false
+            #endif
+        }()
 
         mutateLeaf(id: itemID) { entry in
             entry.info?.status = isRawNative ? .finalizing : .converting
@@ -428,6 +433,7 @@ extension DownloadManager {
                     rawContainer: rawContainer,
                     targetAspect: targetAspect,
                     itemBytesDownloaded: itemBytesDownloaded,
+                    simulateRemuxFailure: simulateRemuxFailure,
                     onStateChange: { status in
                         Task { @MainActor [weak self] in
                             self?.updateState(itemID: itemID, status: status)
@@ -496,12 +502,12 @@ extension DownloadManager {
             isWaitingForRetry = true
             mutateLeaf(id: itemID) { $0.info?.status = .downloading }
             saveIndex()
-            let title = leaf.displayTitle()
+            let title = leaf.displayTitle(using: library)
             AppLogger.warning("Transient network error for '\(title)' (\(error.localizedDescription)). Retrying in \(attempts + 1)s (attempt \(attempts + 1)/5)...")
 
             let delay = Double(min(attempts + 1, 10))
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                try? await Task.sleep(for: .seconds(delay))
                 guard let self else { return }
                 self.isWaitingForRetry = false
                 guard self.leafEntry(for: itemID) != nil else { return }
@@ -562,9 +568,9 @@ extension DownloadManager {
 
         let remaining = activeLeaves
         let isLast = remaining.isEmpty
-        let title = leaf.displayTitle()
-        let seriesName = LibraryViewModel.shared[itemID]?.seriesName
-        DownloadNotificationManager.shared.notifyItemCompleted(
+        let title = leaf.displayTitle(using: library)
+        let seriesName = library[itemID]?.seriesName
+        notificationManager.notifyItemCompleted(
             title: title,
             seriesName: seriesName,
             isLastItem: isLast,
@@ -572,7 +578,7 @@ extension DownloadManager {
         )
 
         if isLast {
-            DownloadActivityCoordinator.shared.finishAll(finalTitle: title)
+            activityCoordinator.finishAll(finalTitle: title)
         } else {
             updateLiveActivity(force: true)
         }
@@ -592,8 +598,8 @@ extension DownloadManager {
         storage.deleteAllFiles(for: itemID)
         saveIndex()
 
-        let title = leaf.displayTitle()
-        DownloadNotificationManager.shared.notifyItemFailed(title: title, error: message)
+        let title = leaf.displayTitle(using: library)
+        notificationManager.notifyItemFailed(title: title, error: message)
         updateLiveActivity(force: true)
         AppLogger.error("Failed to \(context) '\(title)': \(error.localizedDescription)", error)
         processQueue()

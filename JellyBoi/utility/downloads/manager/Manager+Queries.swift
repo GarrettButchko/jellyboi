@@ -67,7 +67,6 @@ extension DownloadManager {
         }
 
         let entries = activeEntries
-        let library = LibraryViewModel.shared
 
         if entries.count == 1, let single = entries.first {
             let isGroup = single.isGroup
@@ -138,7 +137,7 @@ extension DownloadManager {
 
 extension DownloadManager {
     private var completedLibraryItems: [BaseItemDto] {
-        completedLeaves.compactMap { LibraryViewModel.shared[$0.id] }
+        completedLeaves.compactMap { library[$0.id] }
     }
 
     public var downloadedMovies: [BaseItemDto] {
@@ -160,7 +159,7 @@ extension DownloadManager {
         for episode in completedItems where episode.type == .episode || episode.seriesName != nil {
             guard let seriesID = episode.resolvedSeriesID,
                   seenIDs.insert(seriesID).inserted else { continue }
-            let series = LibraryViewModel.shared[seriesID] ?? BaseItemDto(
+            let series = library[seriesID] ?? BaseItemDto(
                 id: seriesID,
                 name: episode.seriesName,
                 type: .series
@@ -189,7 +188,7 @@ extension DownloadManager {
         for entry in queue where entry.isGroup {
             let hasCompletedChild = entry.leaves.contains { completedItemIDs.contains($0.id) }
             guard hasCompletedChild,
-                  let item = LibraryViewModel.shared[entry.id],
+                  let item = library[entry.id],
                   item.type == kind,
                   seenIDs.insert(entry.id).inserted else { continue }
             items.append(item)
@@ -227,7 +226,7 @@ extension DownloadManager {
 
     public func playableLocalFileURL(for id: String) -> URL? {
         #if DEBUG
-        if DebugSettings.shared.forceStreamFallback { return nil }
+        if debugSettings?.forceStreamFallback == true { return nil }
         #endif
         guard let leaf = leafEntry(for: id)?.entry,
               leaf.status == .completed,
@@ -244,7 +243,6 @@ extension DownloadManager {
             return childIDs.allSatisfy(isDownloaded(id:))
         }
 
-        let library = LibraryViewModel.shared
         if item.type == .series {
             let total = item.recursiveItemCount ?? library[itemID]?.recursiveItemCount
             if let total, total > 0 {

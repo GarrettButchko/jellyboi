@@ -34,7 +34,7 @@ extension MediaDetailView {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(featureIDs, id: \.self) { featureID in
-                    if let feature = LibraryViewModel.shared[featureID] {
+                    if let feature = libraryViewModel[featureID] {
                         let ratio = feature.imageAspectRatio
                         let cardWidth = specialFeatureCardHeight * ratio
                         let zoomID = feature.zoomTransitionID(rowKey: "specialFeature")

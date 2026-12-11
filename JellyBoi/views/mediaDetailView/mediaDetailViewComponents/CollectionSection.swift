@@ -45,10 +45,10 @@ extension MediaDetailView {
             )
             .padding(.top, 20)
         } else {
-            let canOrganize = serverViewModel.client != nil && NetworkMonitor.shared.isConnected
+            let canOrganize = serverViewModel.client != nil && networkMonitor.isConnected
             LazyVGrid(columns: collectionColumns, spacing: 16) {
                 ForEach(detailVM.collectionItems, id: \.self) { itemID in
-                    let item = LibraryViewModel.shared[itemID]
+                    let item = libraryViewModel[itemID]
                     let zoomID = item?.zoomTransitionID(rowKey: "collection") ?? AnyHashable(itemID)
                     MediaCard(
                         itemID: itemID,

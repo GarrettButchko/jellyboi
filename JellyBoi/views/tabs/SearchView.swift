@@ -4,6 +4,7 @@ import SDWebImageSwiftUI
 import JellyfinAPI
 
 struct SearchView: View {
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(SearchTabViewModel.self) private var viewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -31,7 +32,7 @@ struct SearchView: View {
             .animation(.smooth(duration: 0.25), value: viewModel.searchText.isEmpty)
             .navigationDestination(item: $selectedItemID) { itemID in
                 if let item = libraryViewModel.item(for: itemID) {
-                    MediaDetailView(item: item)
+                    MediaDetailView(item: item, dependencies: dependencies)
                         .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
                 }
             }

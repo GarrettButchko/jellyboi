@@ -18,6 +18,8 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
     var onRefresh: (() async -> Void)? = nil
     @ViewBuilder var bottomOverlay: () -> BottomOverlay
 
+    @Environment(AppDependencies.self) private var dependencies
+
     @State private var selectedItemID: String?
     @State private var scrollPosition = ScrollPosition()
     @State private var isHeaderCollapsed: Bool = false
@@ -125,7 +127,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
             }
             .navigationDestination(item: $selectedItemID) { itemID in
                 if let item = viewModel.item(for: itemID, isOffline: isOffline) {
-                    MediaDetailView(item: item)
+                    MediaDetailView(item: item, dependencies: dependencies)
                         .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
                 }
             }

@@ -16,6 +16,7 @@ struct CastCrewView: View {
     @State private var viewModel: CastCrewViewModel
 
     @Environment(ServerViewModel.self) private var serverViewModel
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
 
@@ -24,8 +25,8 @@ struct CastCrewView: View {
     @State private var scrollOffset: CGFloat = 0
     @Namespace private var mediaZoomTransition
 
-    init(person: BaseItemPerson) {
-        _viewModel = State(initialValue: CastCrewViewModel(person: person))
+    init(person: BaseItemPerson, dependencies: AppDependencies) {
+        _viewModel = State(initialValue: dependencies.makeCastCrewViewModel(person: person))
     }
 
     private var columns: [GridItem] {
@@ -129,7 +130,7 @@ struct CastCrewView: View {
         }
         .background(Color.bg.ignoresSafeArea())
         .navigationDestination(item: $selectedMediaItem) { item in
-            MediaDetailView(item: item)
+            MediaDetailView(item: item, dependencies: dependencies)
                 .navigationTransition(.zoom(
                     sourceID: item.zoomTransitionID(),
                     in: mediaZoomTransition
@@ -254,7 +255,12 @@ struct CastCrewView: View {
 }
 
 #Preview {
-    CastCrewView(person: BaseItemPerson(name: "Sample Person", role: "Actor"))
-        .environment(ServerViewModel())
-        .environment(LibraryViewModel())
+    let dependencies = AppDependencies(registerActivePreferences: false)
+    CastCrewView(
+        person: BaseItemPerson(name: "Sample Person", role: "Actor"),
+        dependencies: dependencies
+    )
+    .environment(dependencies)
+    .environment(dependencies.serverViewModel)
+    .environment(dependencies.libraryViewModel)
 }

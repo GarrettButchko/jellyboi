@@ -13,14 +13,11 @@ import LoggingKit
 /// Owns the app's single Jellyfin WebSocket connection.
 ///
 /// The socket is a push channel: `UserDataChanged` and `LibraryChanged` arrive without any
-/// subscription. Views never touch the socket. Decoded user data is handed to `ServerViewModel`,
-/// which republishes it through `.mediaUserDataChanged` so every local copy applies the same
-/// server snapshot.
+/// subscription. Views never touch the socket. Decoded user data is forwarded via `onUserDataReceived`,
+/// which republishes it through the domain event bus so every local copy applies the same server snapshot.
 @Observable
 @MainActor
 final class RealtimeService {
-
-    static let shared = RealtimeService()
 
     /// State of the underlying connection, for status UI.
     enum State: Equatable {
@@ -31,6 +28,10 @@ final class RealtimeService {
     }
 
     private(set) var state: State = .idle
+
+    /// Called when user item data updates arrive from the socket.
+    @ObservationIgnored
+    var onUserDataReceived: (@MainActor ([UserItemDataDto]) -> Void)?
 
     /// Called once a burst of library changes settles.
     @ObservationIgnored
@@ -51,7 +52,7 @@ final class RealtimeService {
     @ObservationIgnored
     private var currentAccessToken: String?
 
-    private init() {}
+    init() {}
 
     // MARK: - Lifecycle
 
@@ -137,7 +138,7 @@ final class RealtimeService {
             // The server can carry updates for other users; ignore everyone but the signed-in one.
             if let targetUserID = data.userID, let userID, targetUserID != userID { return }
 
-            ServerViewModel.shared.applyUserData(data.userDataList)
+            onUserDataReceived?(data.userDataList)
 
         case .libraryChangedMessage:
             scheduleLibraryRefresh()

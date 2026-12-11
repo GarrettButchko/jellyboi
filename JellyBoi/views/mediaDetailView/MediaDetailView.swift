@@ -17,8 +17,15 @@ struct MediaDetailView: View {
 
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(ServerViewModel.self) var serverViewModel
+    @Environment(LibraryViewModel.self) var libraryViewModel
     @Environment(PlaybackManager.self) var playbackManager
+    @Environment(NetworkMonitor.self) var networkMonitor
+    @Environment(AppPreferences.self) var preferences
+    @Environment(AppDependencies.self) var dependencies
     @Environment(\.horizontalScrollStore) var horizontalScrollStore
+    #if DEBUG
+    @Environment(DebugSettings.self) var debugSettings
+    #endif
 
     @State var detailVM: MediaDetailViewModel
     
@@ -54,12 +61,19 @@ struct MediaDetailView: View {
     @State var collectionZoomID: AnyHashable?
     @State var playlistZoomID: AnyHashable?
 
-    init(item: BaseItemDto, itemType: ItemType? = nil) {
-        _detailVM = State(initialValue: MediaDetailViewModel(item: item.id ?? "", itemType: itemType, fallbackItem: item))
+    init(item: BaseItemDto, itemType: ItemType? = nil, dependencies: AppDependencies) {
+        _detailVM = State(initialValue: dependencies.makeMediaDetailViewModel(
+            itemID: item.id ?? "",
+            itemType: itemType,
+            fallbackItem: item
+        ))
     }
 
-    init(itemID: String, itemType: ItemType? = nil) {
-        _detailVM = State(initialValue: MediaDetailViewModel(item: itemID, itemType: itemType))
+    init(itemID: String, itemType: ItemType? = nil, dependencies: AppDependencies) {
+        _detailVM = State(initialValue: dependencies.makeMediaDetailViewModel(
+            itemID: itemID,
+            itemType: itemType
+        ))
     }
 
     var displayItem: BaseItemDto {
@@ -156,46 +170,34 @@ struct MediaDetailView: View {
             }
         }
         .navigationDestination(item: $selectedPerson) { person in
-            CastCrewView(person: person)
+            CastCrewView(person: person, dependencies: dependencies)
         }
         .navigationDestination(item: $selectedSeries) { series in
-            MediaDetailView(item: series)
+            MediaDetailView(item: series, dependencies: dependencies)
         }
         .navigationDestination(item: $selectedEpisode) { ep in
-            MediaDetailView(item: ep, itemType: .episodeWithShow)
+            MediaDetailView(item: ep, itemType: .episodeWithShow, dependencies: dependencies)
                 .navigationTransition(.zoom(sourceID: episodeZoomID ?? AnyHashable(ep), in: episodeTransition))
         }
         .navigationDestination(item: $selectedSpecialFeature) { feat in
-            MediaDetailView(item: feat)
+            MediaDetailView(item: feat, dependencies: dependencies)
                 .navigationTransition(.zoom(sourceID: specialFeatureZoomID ?? AnyHashable(feat), in: specialFeatureTransition))
         }
         .navigationDestination(item: $selectedRelatedItem) { rel in
-            MediaDetailView(item: rel)
+            MediaDetailView(item: rel, dependencies: dependencies)
                 .navigationTransition(.zoom(sourceID: relatedZoomID ?? AnyHashable(rel), in: relatedTransition))
         }
         .navigationDestination(item: $selectedCollectionItem) { col in
-            MediaDetailView(item: col)
+            MediaDetailView(item: col, dependencies: dependencies)
                 .navigationTransition(.zoom(sourceID: collectionZoomID ?? AnyHashable(col), in: collectionTransition))
         }
         .navigationDestination(item: $selectedPlaylistItem) { playlistEntry in
             MediaDetailView(
                 item: playlistEntry,
-                itemType: playlistEntry.type == .episode ? .episodeWithoutShow : nil
+                itemType: playlistEntry.type == .episode ? .episodeWithoutShow : nil,
+                dependencies: dependencies
             )
                 .navigationTransition(.zoom(sourceID: playlistZoomID ?? AnyHashable(playlistEntry), in: playlistTransition))
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .mediaContainerContentsChanged)) { notification in
-            guard let changedID = notification.object as? String,
-                  changedID == displayItem.id,
-                  let client = serverViewModel.client else { return }
-            let userID = serverViewModel.currentUser?.id
-            Task {
-                if displayItem.type == .boxSet {
-                    await detailVM.loadCollectionItems(client: client, userID: userID)
-                } else if displayItem.type == .playlist {
-                    await detailVM.loadPlaylistItems(client: client, userID: userID)
-                }
-            }
         }
         .onAppear {
             viewAppearDate = Date()

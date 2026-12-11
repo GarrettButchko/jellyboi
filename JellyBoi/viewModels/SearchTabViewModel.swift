@@ -28,16 +28,24 @@ public struct GenreCount: Identifiable, Hashable, Sendable {
 @MainActor
 final class SearchTabViewModel {
 
-    static let shared = SearchTabViewModel()
-
     private let library: LibraryViewModel
+    #if DEBUG
+    private let debugSettings: DebugSettings?
+    #endif
     var searchText = ""
 
     private let ranker = MediaSearchRanker()
 
-    init(library: LibraryViewModel? = nil) {
-        self.library = library ?? .shared
+    #if DEBUG
+    init(library: LibraryViewModel, debugSettings: DebugSettings? = nil) {
+        self.library = library
+        self.debugSettings = debugSettings
     }
+    #else
+    init(library: LibraryViewModel) {
+        self.library = library
+    }
+    #endif
 
     // MARK: Derived state
 
@@ -53,7 +61,7 @@ final class SearchTabViewModel {
     /// Item IDs matching the current search text, ordered by relevance score descending.
     var resultIDs: [String] {
         #if DEBUG
-        if DebugSettings.shared.simulateSearchEmptyLibrary || DebugSettings.shared.hideSearchResults { return [] }
+        if debugSettings?.simulateSearchEmptyLibrary == true || debugSettings?.hideSearchResults == true { return [] }
         #endif
         return ranker.results(for: searchText, in: searchPool).compactMap(\.id)
     }
@@ -61,7 +69,7 @@ final class SearchTabViewModel {
     /// Unique genres derived from movies + shows, sorted by frequency descending then alphabetically.
     var genres: [GenreCount] {
         #if DEBUG
-        if DebugSettings.shared.simulateSearchEmptyLibrary || DebugSettings.shared.hideSearchGenres { return [] }
+        if debugSettings?.simulateSearchEmptyLibrary == true || debugSettings?.hideSearchGenres == true { return [] }
         #endif
         return library.genres
     }
@@ -69,7 +77,7 @@ final class SearchTabViewModel {
     /// All item IDs (from the movies+shows pool) that belong to a given genre, sorted A–Z.
     func itemIDs(inGenre name: String) -> [String] {
         #if DEBUG
-        if DebugSettings.shared.simulateSearchEmptyLibrary || DebugSettings.shared.hideGenreResults { return [] }
+        if debugSettings?.simulateSearchEmptyLibrary == true || debugSettings?.hideGenreResults == true { return [] }
         #endif
         return poolIDs
             .filter { library.item(for: $0)?.genres?.contains(name) == true }

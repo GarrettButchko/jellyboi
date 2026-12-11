@@ -46,11 +46,12 @@ struct MediaDetailActionsMenu: View {
     let detailVM: MediaDetailViewModel
 
     @Environment(ServerViewModel.self) private var serverViewModel
+    @Environment(NetworkMonitor.self) private var networkMonitor
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     var body: some View {
         let currentItem = detailVM.displayItem
-        let isOnline = serverViewModel.client != nil && NetworkMonitor.shared.isConnected
+        let isOnline = serverViewModel.client != nil && networkMonitor.isConnected
         let canOrganize = isOnline && currentItem?.canOrganizeInLibrary == true
         let downloadAction = detailVM.detailDownloadMenuAction(isOnline: isOnline)
 
@@ -68,7 +69,9 @@ struct MediaDetailActionsMenu: View {
                 }
             } : nil,
             onToggleFavorite: isOnline ? {
-                detailVM.toggleFavorite()
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+                    detailVM.toggleFavorite()
+                }
             } : nil,
             onDownloadAction: downloadAction != nil ? {
                 detailVM.handleDownloadTap()

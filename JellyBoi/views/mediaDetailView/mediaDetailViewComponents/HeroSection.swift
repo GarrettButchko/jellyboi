@@ -17,7 +17,7 @@ extension MediaDetailView {
     /// Widescreen poster with title (Thumb artwork) used on wide layouts for non-episode items.
     private var wideTitlePosterURL: URL? {
         #if DEBUG
-        if DebugSettings.shared.hidePoster { return nil }
+        if debugSettings.hidePoster { return nil }
         #endif
         guard usesWideLayout, displayItem.type != .episode else { return nil }
         return displayItem.imageWithTitleURL(
@@ -33,7 +33,7 @@ extension MediaDetailView {
 
     private var heroPosterURL: URL? {
         #if DEBUG
-        if DebugSettings.shared.hidePoster { return nil }
+        if debugSettings.hidePoster { return nil }
         #endif
         if let wideURL = wideTitlePosterURL {
             return wideURL
@@ -49,7 +49,7 @@ extension MediaDetailView {
     /// The exact image URL loaded by the source card (cached in memory for instant display during transitions).
     private var cardPosterURL: URL? {
         #if DEBUG
-        if DebugSettings.shared.hidePoster { return nil }
+        if debugSettings.hidePoster { return nil }
         #endif
         guard !isUsingWideTitlePoster else { return nil }
         return displayItem.detailPosterURL(
@@ -61,7 +61,7 @@ extension MediaDetailView {
     /// Low-resolution thumbnail for backdrop blur (saves 94% GPU/memory overhead).
     private var heroBackdropURL: URL? {
         #if DEBUG
-        if DebugSettings.shared.hidePoster { return nil }
+        if debugSettings.hidePoster { return nil }
         #endif
         if usesWideLayout, displayItem.type != .episode,
            let wideBackdropURL = displayItem.imageWithTitleURL(
@@ -82,7 +82,7 @@ extension MediaDetailView {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
-            if AppPreferences.shared.showDetailBlurredBackdrop {
+            if preferences.showDetailBlurredBackdrop {
                 HeroBackdropView(
                     url: heroBackdropURL,
                     itemID: displayItem.id,
@@ -119,7 +119,9 @@ extension MediaDetailView {
                         }
                     }
                     .onSuccess { image, _, _ in
-                        detailVM.updateHeroAspectRatio(from: image.size, forWideTitlePoster: isUsingWideTitlePoster)
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+                            detailVM.updateHeroAspectRatio(from: image.size, forWideTitlePoster: isUsingWideTitlePoster)
+                        }
                     }
                     .id(url)
                 }

@@ -16,7 +16,11 @@ import JellyfinAPI
 struct SettingsView: View {
     var onSignOut: () -> Void = {}
 
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(ServerViewModel.self) private var serverViewModel
+    #if DEBUG
+    @Environment(DebugSettings.self) private var debugSettings
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -63,7 +67,7 @@ struct SettingsView: View {
                 Section {
                     // Storage & Cache
                     NavigationLink {
-                        StorageSettingsView()
+                        StorageSettingsView(dependencies: dependencies)
                     } label: {
                         settingsRow(
                             icon: "internaldrive.fill",
@@ -88,7 +92,6 @@ struct SettingsView: View {
                     // Diagnostics & Logs
                     NavigationLink {
                         DiagnosticsView()
-                            .modelContainer(AppLogRecorder.shared.modelContainer)
                     } label: {
                         settingsRow(
                             icon: "stethoscope",
@@ -120,7 +123,7 @@ struct SettingsView: View {
                             color: .orange,
                             title: "Debug & Empty States",
                             subtitle: "Test missing fields and empty rows",
-                            trailingBadge: DebugSettings.shared.isAnyActive ? "\(DebugSettings.shared.activeOverrideCount) active" : nil
+                            trailingBadge: debugSettings.isAnyActive ? "\(debugSettings.activeOverrideCount) active" : nil
                         )
                     }
                     #endif
@@ -236,7 +239,7 @@ struct SignOutSection: View {
     var onSignOut: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(ServerViewModel.self) private var serverViewModel
+    @Environment(AppSessionCoordinator.self) private var sessionCoordinator
 
     var body: some View {
         Section {
@@ -247,7 +250,7 @@ struct SignOutSection: View {
                     icon: "rectangle.portrait.and.arrow.right",
                     tint: .blue
                 )
-                serverViewModel.signOut()
+                sessionCoordinator.signOut()
                 onSignOut()
                 dismiss()
             } label: {

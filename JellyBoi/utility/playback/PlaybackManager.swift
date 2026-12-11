@@ -115,7 +115,7 @@ final class PlayerViewModel: Identifiable {
     private(set) var container: String
 
     var currentItem: BaseItemDto? {
-        LibraryViewModel.shared[itemID]
+        library[itemID]
     }
 
     var timeObserverToken: Any? = nil
@@ -136,6 +136,11 @@ final class PlayerViewModel: Identifiable {
     var lastLoggedBufferSecond: Int = -1
     var reporter: PlaybackReporter
 
+    @ObservationIgnored private let library: LibraryViewModel
+    @ObservationIgnored private weak var playbackManager: PlaybackManager?
+    @ObservationIgnored private let networkMonitor: NetworkMonitor
+    @ObservationIgnored private let eventBus: MediaEventBus
+
     init(
         itemID: String,
         playbackInfo: PlaybackInfoDto,
@@ -155,7 +160,11 @@ final class PlayerViewModel: Identifiable {
         resolvedMediaSourceID: String? = nil,
         initialPositionTicks: Int = 0,
         initialDurationTicks: Int = 0,
-        isEpisode: Bool = false
+        isEpisode: Bool = false,
+        library: LibraryViewModel,
+        playbackManager: PlaybackManager,
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus
     ) {
         self.itemID = itemID
         self.playbackInfo = playbackInfo
@@ -169,6 +178,10 @@ final class PlayerViewModel: Identifiable {
         self.playSessionID = playSessionID
         self.playMethod = playMethod
         self.container = container
+        self.library = library
+        self.playbackManager = playbackManager
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
         self.reporter = PlaybackReporter(
             client: client,
             userID: userID,
@@ -181,7 +194,12 @@ final class PlayerViewModel: Identifiable {
             audioStreamIndex: playbackInfo.audioStreamIndex,
             subtitleStreamIndex: playbackInfo.subtitleStreamIndex,
             queue: queue,
-            isEpisode: isEpisode
+            isEpisode: isEpisode,
+            networkMonitor: networkMonitor,
+            eventBus: eventBus,
+            onRefreshNextUp: { [weak library] in
+                await library?.refreshNextUp()
+            }
         )
         AppLogger.debug("PlayerViewModel initialized for itemID: '\(itemID)', queue count: \(queue.count)")
         resolveNextItem()
@@ -203,7 +221,7 @@ final class PlayerViewModel: Identifiable {
             return
         }
         let nextID = queue[currentIndex + 1]
-        self.nextItem = LibraryViewModel.shared[nextID]
+        self.nextItem = library[nextID]
         AppLogger.debug("Resolved next item in queue: '\(self.nextItem?.name ?? nextID)' (\(nextID))")
     }
 
@@ -245,7 +263,7 @@ final class PlayerViewModel: Identifiable {
         let nextIndex = currentIndex + 1
         let nextID = queue[nextIndex]
         AppLogger.info("Advancing playback to next queued item: '\(nextID)' (index \(nextIndex))")
-        PlaybackManager.shared.play(
+        playbackManager?.play(
             itemID: nextID,
             playbackInfo: PlaybackInfoDto(),
             fromBeginning: true,
@@ -341,7 +359,12 @@ final class PlayerViewModel: Identifiable {
             audioStreamIndex: playbackInfo.audioStreamIndex,
             subtitleStreamIndex: playbackInfo.subtitleStreamIndex,
             queue: queue,
-            isEpisode: isEpisode
+            isEpisode: isEpisode,
+            networkMonitor: networkMonitor,
+            eventBus: eventBus,
+            onRefreshNextUp: { [weak library] in
+                await library?.refreshNextUp()
+            }
         )
 
         resolveNextItem()
@@ -373,8 +396,6 @@ final class PlayerViewModel: Identifiable {
 @MainActor
 @Observable
 final class PlaybackManager {
-    static let shared = PlaybackManager()
-
     // MARK: - State
 
     var isPreparing: Bool = false
@@ -385,10 +406,23 @@ final class PlaybackManager {
     weak var client: JellyfinClient?
     var userID: String?
 
+    @ObservationIgnored private let library: LibraryViewModel
+    @ObservationIgnored private let downloadManager: DownloadManager
+    @ObservationIgnored private let networkMonitor: NetworkMonitor
+    @ObservationIgnored private let eventBus: MediaEventBus
     private var preparationTask: Task<Void, Never>?
 
-    init() {
-        AppLogger.debug("PlaybackManager singleton initialized")
+    init(
+        library: LibraryViewModel,
+        downloadManager: DownloadManager,
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus
+    ) {
+        self.library = library
+        self.downloadManager = downloadManager
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
+        AppLogger.debug("PlaybackManager initialized")
     }
 
     // MARK: - Stream URL Construction
@@ -396,7 +430,7 @@ final class PlaybackManager {
     /// Builds a direct static stream URL for an item.
     /// Returns the local file URL if the media is downloaded locally, or the direct static Jellyfin stream URL.
     public func directPlayURL(itemID: String, container: String? = nil, mediaSourceID: String? = nil) -> URL? {
-        if let localURL = DownloadManager.shared.localFileURL(for: itemID) {
+        if let localURL = downloadManager.localFileURL(for: itemID) {
             AppLogger.debug("directPlayURL resolved to local file for item '\(itemID)': \(localURL.path)")
             return localURL
         }
@@ -517,14 +551,14 @@ final class PlaybackManager {
         playSessionID: String? = nil
     ) -> URL? {
         // If downloaded locally, always use the local file URL (direct play)
-        if let localURL = DownloadManager.shared.localFileURL(for: itemID) {
+        if let localURL = downloadManager.localFileURL(for: itemID) {
             AppLogger.debug("streamURL resolved to local file for item '\(itemID)': \(localURL.path)")
             return localURL
         }
 
         // Check if transcoding is explicitly requested or required (bitrate cap, non-compatible subtitle, or disabled direct play)
         let hasBitrateCap = (playbackInfo.maxStreamingBitrate != nil && playbackInfo.maxStreamingBitrate! > 0)
-        let item = LibraryViewModel.shared[itemID]
+        let item = library[itemID]
         let selectedSubtitleStream = item?.mediaStreams?.first(where: { $0.type == .subtitle && $0.index == playbackInfo.subtitleStreamIndex })
         let requiresSubtitleTranscode = (selectedSubtitleStream != nil && !ApplePlayableSubtitle.isCompatible(selectedSubtitleStream))
         let forcesTranscoding = playbackInfo.enableTranscoding == true && playbackInfo.enableDirectPlay == false
@@ -559,7 +593,7 @@ final class PlaybackManager {
         activePlayerViewModel?.prepareForItemTransition()
 
         let resumeTicks: Int? = fromBeginning ? 0 : {
-            let item = LibraryViewModel.shared[itemID]
+            let item = library[itemID]
             let ticks = item?.resumePlaybackTicks ?? 0
             return ticks > 0 ? ticks : nil
         }()
@@ -572,7 +606,7 @@ final class PlaybackManager {
         }
 
         // 1. Instant check for local download (offline direct play)
-        if let localURL = DownloadManager.shared.localFileURL(for: itemID) {
+        if let localURL = downloadManager.localFileURL(for: itemID) {
             AppLogger.info("Item '\(itemID)' is available locally at '\(localURL.path)'. Initiating local playback.")
             isPreparing = false
 
@@ -583,7 +617,7 @@ final class PlaybackManager {
             let playerItem = AVPlayerItem(url: localURL)
             var fallbackItem = BaseItemDto()
             fallbackItem.id = itemID
-            let item = LibraryViewModel.shared[itemID] ?? fallbackItem
+            let item = library[itemID] ?? fallbackItem
             playerItem.configureMetadata(for: item, client: client)
 
             Task { [weak playerItem] in
@@ -670,7 +704,11 @@ final class PlaybackManager {
                 resolvedMediaSourceID: playbackInfo.mediaSourceID,
                 initialPositionTicks: resumeTicks ?? 0,
                 initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
-                isEpisode: item.type == .episode
+                isEpisode: item.type == .episode,
+                library: self.library,
+                playbackManager: self,
+                networkMonitor: self.networkMonitor,
+                eventBus: self.eventBus
             )
             vm.playbackDiagnosticSummary = diagnosticSummary
             self.activePlayerViewModel = vm
@@ -797,7 +835,7 @@ final class PlaybackManager {
                         ) {
                             negotiatedURL = hlsURL
                             let hasBitrateCap = (playbackInfo.maxStreamingBitrate ?? 0) > 0
-                            let item = LibraryViewModel.shared[itemID]
+                            let item = self.library[itemID]
                             let selectedSubtitleStream = item?.mediaStreams?.first(where: { $0.type == .subtitle && $0.index == playbackInfo.subtitleStreamIndex })
                             let requiresSubtitleTranscode = (selectedSubtitleStream != nil && !ApplePlayableSubtitle.isCompatible(selectedSubtitleStream))
                             resolvedPlayMethod = (hasBitrateCap || requiresSubtitleTranscode) ? .transcode : .directStream
@@ -882,7 +920,7 @@ final class PlaybackManager {
 
             var fallbackItem = BaseItemDto()
             fallbackItem.id = itemID
-            let item = LibraryViewModel.shared[itemID] ?? fallbackItem
+            let item = self.library[itemID] ?? fallbackItem
             playerItem.configureMetadata(for: item, client: client)
 
             let prepElapsed = Date().timeIntervalSince(preparationStartedAt)
@@ -966,7 +1004,11 @@ final class PlaybackManager {
                 resolvedMediaSourceID: resolvedMediaSourceID,
                 initialPositionTicks: resumeTicks ?? 0,
                 initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
-                isEpisode: item.type == .episode
+                isEpisode: item.type == .episode,
+                library: self.library,
+                playbackManager: self,
+                networkMonitor: self.networkMonitor,
+                eventBus: self.eventBus
             )
             vm.playbackDiagnosticSummary = diagnosticSummary
             self.activePlayerViewModel = vm
@@ -1017,7 +1059,7 @@ final class PlaybackManager {
             AppLogger.error("Cannot play item without ID: '\(item.name ?? "Unknown")'")
             return
         }
-        LibraryViewModel.shared[itemID] = item
+        library[itemID] = item
         AppLogger.info("Compatibility play invoked for item '\(item.name ?? itemID)' (ID: \(itemID))")
         if let client { self.client = client }
         if let userID { self.userID = userID }
@@ -1079,7 +1121,7 @@ final class PlaybackManager {
 
             for child in rawItems {
                 if let id = child.id {
-                    LibraryViewModel.shared[id] = child
+                    self.library[id] = child
                 }
             }
 
@@ -1097,12 +1139,12 @@ final class PlaybackManager {
             let targetIndex = queueIDs.firstIndex(of: targetID) ?? 0
             var resolvedPlayableID = targetID
 
-            if LibraryViewModel.shared[targetID]?.type == .series {
+            if self.library[targetID]?.type == .series {
                 let episodes = await activeClient.fetchEpisodesOrEmpty(seriesID: targetID, userID: effectiveUserID)
                     .sortedBySeasonAndEpisode()
                 for ep in episodes {
                     if let epID = ep.id {
-                        LibraryViewModel.shared[epID] = ep
+                        self.library[epID] = ep
                     }
                 }
                 if let epID = episodes.nextPlayableID(fromBeginning: fromBeginning) {

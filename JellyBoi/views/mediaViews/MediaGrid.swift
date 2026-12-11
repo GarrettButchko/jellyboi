@@ -10,6 +10,7 @@ import BaseColors
 import JellyfinAPI
 
 struct MediaGrid: View {
+    @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     let itemIDs: [String]
@@ -44,7 +45,7 @@ struct MediaGrid: View {
             LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: sizeClass), spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
                     if let fallbackItem = fallbackItemsByID[itemID],
-                       LibraryViewModel.shared.item(for: itemID) == nil {
+                       libraryViewModel.item(for: itemID) == nil {
                         MediaCard(
                             item: fallbackItem,
                             namespace: namespace,

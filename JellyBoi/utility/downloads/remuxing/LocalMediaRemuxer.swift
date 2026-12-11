@@ -26,6 +26,7 @@ public enum LocalMediaRemuxer {
         inputURL: URL,
         outputURL: URL,
         targetAspectRatio: String? = nil,
+        simulateRemuxFailure: Bool = false,
         progressHandler: (@Sendable (Double) -> Void)? = nil
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -35,6 +36,7 @@ public enum LocalMediaRemuxer {
                         inputURL: inputURL,
                         outputURL: outputURL,
                         targetAspectRatio: targetAspectRatio,
+                        simulateRemuxFailure: simulateRemuxFailure,
                         progressHandler: progressHandler
                     )
                     continuation.resume()
@@ -49,13 +51,14 @@ public enum LocalMediaRemuxer {
         inputURL: URL,
         outputURL: URL,
         targetAspectRatio: String? = nil,
+        simulateRemuxFailure: Bool = false,
         progressHandler: (@Sendable (Double) -> Void)? = nil
     ) throws {
         #if DEBUG
         if Thread.isMainThread {
             AppLogger.warning("LocalMediaRemuxer.remuxToMP4 was called directly on the main thread! Use remuxToMP4Async or a background thread to prevent UI freezing.")
         }
-        if DebugSettings.shared.simulateRemuxFailure {
+        if simulateRemuxFailure {
             AppLogger.warning("[DebugSettings] Simulating remux failure")
             throw RemuxError.unsupportedVideoCodec("Simulated failure via DebugSettings")
         }

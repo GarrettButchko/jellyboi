@@ -17,6 +17,7 @@ public enum DownloadPostProcessor {
         rawContainer: String,
         targetAspect: String?,
         itemBytesDownloaded: Int64,
+        simulateRemuxFailure: Bool = false,
         onStateChange: @MainActor @Sendable @escaping (DownloadStatus) -> Void,
         onProgress: @MainActor @Sendable @escaping (Double) -> Void
     ) async throws -> Int64 {
@@ -65,7 +66,8 @@ public enum DownloadPostProcessor {
                 try await LocalMediaRemuxer.remuxToMP4Async(
                     inputURL: tempLocation,
                     outputURL: destinationURL,
-                    targetAspectRatio: targetAspect
+                    targetAspectRatio: targetAspect,
+                    simulateRemuxFailure: simulateRemuxFailure
                 ) { progress in
                     let now = Date().timeIntervalSince1970
                     let pct = Int(progress * 100)

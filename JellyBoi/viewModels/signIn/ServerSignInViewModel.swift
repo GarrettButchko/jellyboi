@@ -33,19 +33,20 @@ class ServerSignInViewModel {
     private(set) var authenticatedUser: UserDto?
     private(set) var savedToken: String?
 
+    private let authRepository: any AuthRepositoryProtocol
     private var quickConnectTask: Task<Void, Never>?
+
+    init(authRepository: any AuthRepositoryProtocol = LiveAuthRepository()) {
+        self.authRepository = authRepository
+    }
 
     // MARK: - Username / Password
 
     func signIn(using client: JellyfinClient) async {
         signInState = .loading
         do {
-            let result = try await client.signIn(username: username, password: password)
-            guard let token = result.accessToken else {
-                signInState = .error("No access token returned")
-                return
-            }
-            savedToken = token
+            let result = try await authRepository.signIn(using: client, username: username, password: password)
+            savedToken = result.token
             authenticatedUser = result.user
             didAuthenticate = true
         } catch {
@@ -61,14 +62,13 @@ class ServerSignInViewModel {
 
         quickConnectTask = Task {
             do {
-                for try await event in client.quickConnect.connect() {
+                for try await event in authRepository.quickConnectEvents(using: client) {
                     switch event {
                     case .polling(let code):
                         quickConnectState = .polling(code: code)
                     case .authenticated(let secret):
-                        let result = try await client.signIn(quickConnectSecret: secret)
-                        guard let token = result.accessToken else { return }
-                        savedToken = token
+                        let result = try await authRepository.signIn(using: client, quickConnectSecret: secret)
+                        savedToken = result.token
                         authenticatedUser = result.user
                         didAuthenticate = true
                     }

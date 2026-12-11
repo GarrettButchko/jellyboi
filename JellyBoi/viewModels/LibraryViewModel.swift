@@ -18,8 +18,6 @@ import SDWebImage
 @MainActor
 class LibraryViewModel {
 
-    static let shared = LibraryViewModel()
-
     // MARK: - Normalized store (Single Source of Truth)
 
     private(set) var itemsByID: [String: BaseItemDto] = [:]
@@ -155,13 +153,20 @@ class LibraryViewModel {
     // MARK: - Lifecycle & State
 
     @ObservationIgnored
+    private let repository: any LibraryRepositoryProtocol
+    @ObservationIgnored
+    private let cacheStore: OfflineLibraryCacheStore
+    @ObservationIgnored
+    private let artworkCache: any ArtworkCacheServiceProtocol
+    @ObservationIgnored
+    private let eventBus: MediaEventBus
+
+    @ObservationIgnored
     private var currentUserID: String?
     @ObservationIgnored
     private var currentClient: JellyfinClient?
     @ObservationIgnored
-    private var userDataTask: Task<Void, Never>?
-    @ObservationIgnored
-    private var progressUpdateTask: Task<Void, Never>?
+    private var eventTask: Task<Void, Never>?
     @ObservationIgnored
     private var offlineCache: [String: BaseItemDto] = [:]
     @ObservationIgnored
@@ -169,39 +174,40 @@ class LibraryViewModel {
     @ObservationIgnored
     private var offlineCacheSavePending = false
 
-    private static var offlineCacheURL: URL {
-        DownloadStorage.downloadsDirectoryURL.appendingPathComponent(".offline_library.json")
-    }
+    init(
+        repository: any LibraryRepositoryProtocol = LiveLibraryRepository(),
+        cacheStore: OfflineLibraryCacheStore = OfflineLibraryCacheStore(),
+        artworkCache: any ArtworkCacheServiceProtocol = LiveArtworkCacheService(),
+        eventBus: MediaEventBus
+    ) {
+        self.repository = repository
+        self.cacheStore = cacheStore
+        self.artworkCache = artworkCache
+        self.eventBus = eventBus
 
-    init() {
-        if let data = try? Data(contentsOf: Self.offlineCacheURL),
-           let cached = try? JSONDecoder().decode([String: BaseItemDto].self, from: data) {
+        let cached = OfflineLibraryCacheStore.loadInitial(from: cacheStore.fileURL)
+        if !cached.isEmpty {
             self.offlineCache = cached
             self.itemsByID = cached
         }
 
-        userDataTask = Task { @MainActor [weak self] in
-            for await notification in NotificationCenter.default.notifications(named: .mediaUserDataChanged) {
+        eventTask = Task { @MainActor [weak self, eventBus] in
+            for await event in eventBus.events() {
                 guard let self else { break }
-                guard let dtos = notification.userInfo?["userData"] as? [UserItemDataDto] else { continue }
-                self.applyUserData(dtos)
-            }
-        }
-
-        progressUpdateTask = Task { @MainActor [weak self] in
-            for await notification in NotificationCenter.default.notifications(named: .mediaProgressUpdated) {
-                guard let self else { break }
-                guard let itemID = notification.object as? String,
-                      let positionTicks = notification.userInfo?["positionTicks"] as? Int else { continue }
-                let totalTicks = notification.userInfo?["durationTicks"] as? Int
-                self.updateProgress(for: itemID, positionTicks: positionTicks, totalTicks: totalTicks)
+                switch event {
+                case .userDataChanged(let dtos):
+                    self.applyUserData(dtos)
+                case .progressUpdated(let itemID, let positionTicks, let durationTicks):
+                    self.updateProgress(for: itemID, positionTicks: positionTicks, totalTicks: durationTicks)
+                case .containerContentsChanged:
+                    break
+                }
             }
         }
     }
 
     deinit {
-        userDataTask?.cancel()
-        progressUpdateTask?.cancel()
+        eventTask?.cancel()
     }
 
     private(set) var isLoading = false
@@ -210,6 +216,27 @@ class LibraryViewModel {
     var errorMessage: String?
 
     var isLibraryEmpty: Bool { movieIDs.isEmpty && tvShowIDs.isEmpty && episodeIDs.isEmpty }
+
+    func clearSessionData() {
+        currentUserID = nil
+        currentClient = nil
+        itemsByID = offlineCache
+        movieIDs = []
+        tvShowIDs = []
+        episodeIDs = []
+        collectionIDs = []
+        playlistIDs = []
+        recommendedIDs = []
+        recentlyAddedMovieIDs = []
+        recentlyAddedShowIDs = []
+        recentlyAddedIDs = []
+        resumeShowIDs = []
+        trailerHeroItemIDs = []
+        genres = []
+        episodesBySeriesID = [:]
+        errorMessage = nil
+        hasLoadedOnce = false
+    }
 
     func load(using client: JellyfinClient, userID: String? = nil) async {
         self.currentClient = client
@@ -236,12 +263,14 @@ class LibraryViewModel {
         let effectiveUserID = userID ?? currentUserID
 
         do {
-            let snapshot = try await Self.fetchLibraryData(using: client, userID: effectiveUserID)
+            let snapshot = try await repository.fetchLibrarySnapshot(using: client, userID: effectiveUserID)
             apply(snapshot)
             errorMessage = nil
             scheduleTrailerHeroPreparation()
+        } catch is CancellationError {
+            return
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppErrorMapper.userMessage(for: error)
         }
     }
 
@@ -332,9 +361,7 @@ class LibraryViewModel {
     /// Refreshes the "Next Up" / continue-watching episode queue from the server.
     func refreshNextUp() async {
         guard let client = currentClient else { return }
-        let params = Paths.GetNextUpParameters.standard(userID: currentUserID, limit: 20)
-        guard let response = try? await client.send(Paths.getNextUp(parameters: params)) else { return }
-        let nextUpItems = response.value.items ?? []
+        guard let nextUpItems = await repository.fetchNextUp(using: client, userID: currentUserID, limit: 20) else { return }
 
         for nextUpItem in nextUpItems {
             guard let id = nextUpItem.id else { continue }
@@ -358,68 +385,9 @@ class LibraryViewModel {
         }
     }
 
-    // MARK: - Internal Data Fetching & Processing Pipeline
+    // MARK: - Internal Data Processing Pipeline
 
-    private struct FetchedLibraryData: Sendable {
-        let movies: [BaseItemDto]
-        let tvShows: [BaseItemDto]
-        let episodes: [BaseItemDto]
-        let collections: [BaseItemDto]
-        let playlists: [BaseItemDto]
-        let recommendedIDs: [String]
-        let recentMovieIDs: [String]
-        let recentShowIDs: [String]
-        let nextUpIDs: [String]
-    }
-
-    private nonisolated static func fetchLibraryData(
-        using client: JellyfinClient,
-        userID: String?
-    ) async throws -> FetchedLibraryData {
-        let moviesParams = Paths.GetItemsParameters.movies(userID: userID)
-        let showsParams = Paths.GetItemsParameters.tvShows(userID: userID)
-        let episodesParams = Paths.GetItemsParameters.episodes(userID: userID)
-        let collectionsParams = Paths.GetItemsParameters.collections(userID: userID)
-        let playlistsParams = Paths.GetItemsParameters.playlists(userID: userID)
-        let recommendedParams = Paths.GetItemsParameters.recommended(userID: userID)
-        let recentMoviesParams = Paths.GetItemsParameters.recentMovies(userID: userID)
-        let recentShowsParams = Paths.GetItemsParameters.recentShows(userID: userID)
-        let nextUpParams = Paths.GetNextUpParameters.standard(userID: userID, limit: 20)
-
-        async let moviesResponse       = client.send(Paths.getItems(parameters: moviesParams))
-        async let showsResponse        = client.send(Paths.getItems(parameters: showsParams))
-        async let episodesResponse     = try? client.send(Paths.getItems(parameters: episodesParams))
-        async let collectionsResponse  = try? client.send(Paths.getItems(parameters: collectionsParams))
-        async let playlistsResponse    = try? client.send(Paths.getItems(parameters: playlistsParams))
-        async let recommendedResponse  = try? client.send(Paths.getItems(parameters: recommendedParams))
-        async let recentMoviesResponse = try? client.send(Paths.getItems(parameters: recentMoviesParams))
-        async let recentShowsResponse  = try? client.send(Paths.getItems(parameters: recentShowsParams))
-        async let nextUpResponse       = try? client.send(Paths.getNextUp(parameters: nextUpParams))
-
-        let fetchedMovies        = (try await moviesResponse).value.items ?? []
-        let fetchedShows         = (try await showsResponse).value.items ?? []
-        let fetchedEpisodes      = (await episodesResponse)?.value.items ?? []
-        let fetchedCollections   = (await collectionsResponse)?.value.items ?? []
-        let fetchedPlaylists     = (await playlistsResponse)?.value.items ?? []
-        let fetchedRecommendedIDs = (await recommendedResponse)?.value.items?.compactMap(\.id) ?? []
-        let fetchedRecentMovieIDs = (await recentMoviesResponse)?.value.items?.compactMap(\.id) ?? []
-        let fetchedRecentShowIDs  = (await recentShowsResponse)?.value.items?.compactMap(\.id) ?? []
-        let fetchedNextUpIDs      = (await nextUpResponse)?.value.items?.compactMap(\.id) ?? []
-
-        return FetchedLibraryData(
-            movies: fetchedMovies,
-            tvShows: fetchedShows,
-            episodes: fetchedEpisodes,
-            collections: fetchedCollections,
-            playlists: fetchedPlaylists,
-            recommendedIDs: fetchedRecommendedIDs,
-            recentMovieIDs: fetchedRecentMovieIDs,
-            recentShowIDs: fetchedRecentShowIDs,
-            nextUpIDs: fetchedNextUpIDs,
-        )
-    }
-    
-    private func apply(_ snapshot: FetchedLibraryData) {
+    private func apply(_ snapshot: LibrarySnapshot) {
         var newItemsByID: [String: BaseItemDto] = [:]
 
         func record(_ items: [BaseItemDto]) -> [String] {
@@ -547,7 +515,7 @@ class LibraryViewModel {
             }
         }
         if !urls.isEmpty {
-            SDWebImagePrefetcher.shared.prefetchURLs(urls)
+            artworkCache.prefetchURLs(urls)
         }
     }
 
@@ -563,7 +531,7 @@ class LibraryViewModel {
         let urls: [URL] = neighbors.compactMap { idx -> URL? in
             self[targetIDs[idx]]?.posterURL(client: client)
         }
-        SDWebImagePrefetcher.shared.prefetchURLs(urls)
+        artworkCache.prefetchURLs(urls)
     }
 
     func prefetchArtwork(client: JellyfinClient) {
@@ -574,7 +542,7 @@ class LibraryViewModel {
             }
         }
         if !backdropURLs.isEmpty {
-            SDWebImagePrefetcher.shared.prefetchURLs(backdropURLs)
+            artworkCache.prefetchURLs(backdropURLs)
         }
 
         var posterURLs: [URL] = []
@@ -585,7 +553,7 @@ class LibraryViewModel {
             }
         }
         if !posterURLs.isEmpty {
-            SDWebImagePrefetcher.shared.prefetchURLs(posterURLs)
+            artworkCache.prefetchURLs(posterURLs)
         }
     }
 
@@ -631,12 +599,11 @@ class LibraryViewModel {
         }
         isSavingOfflineCache = true
         let snapshot = offlineCache
-        let url = Self.offlineCacheURL
-        Task.detached(priority: .utility) {
-            if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
-            }
+        let cacheStore = self.cacheStore
+        Task.detached(priority: .utility) { [weak self] in
+            await cacheStore.save(snapshot)
             await MainActor.run {
+                guard let self else { return }
                 self.isSavingOfflineCache = false
                 if self.offlineCacheSavePending {
                     self.offlineCacheSavePending = false

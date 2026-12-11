@@ -12,8 +12,8 @@ struct OfflineMediaView: View {
     var onRetry: (() async -> Bool)? = nil
 
     @Environment(NetworkMonitor.self) private var networkMonitor
+    @Environment(MediaTabViewModel.self) private var viewModel
 
-    @State private var viewModel = MediaTabViewModel.shared
     @State private var isCheckingConnection: Bool = false
     @State private var checkStatus: CheckStatus = .idle
 
@@ -23,18 +23,20 @@ struct OfflineMediaView: View {
     }
 
     var body: some View {
+        @Bindable var bindableViewModel = viewModel
+
         MediaScopeBrowserView(
             viewModel: viewModel,
-            scope: $viewModel.offlineScope,
+            scope: $bindableViewModel.offlineScope,
             isOffline: true,
             bottomInset: 100
         ) {
             bottomRetryButton
         }
-        .onReceive(NotificationCenter.default.publisher(for: .networkStatusDidChange)) { notification in
-            let connected = notification.userInfo?["isConnected"] as? Bool ?? networkMonitor.isConnected
-            if connected && !isCheckingConnection {
-                Task {
+        .task {
+            for await connected in networkMonitor.connectivityStream() {
+                guard !Task.isCancelled else { break }
+                if connected && !isCheckingConnection {
                     await performRetry()
                 }
             }
@@ -121,7 +123,7 @@ struct OfflineMediaView: View {
         }
 
         guard !success else { return }
-        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        try? await Task.sleep(for: .seconds(2))
         withAnimation(.smooth(duration: 0.25)) {
             checkStatus = .idle
         }

@@ -28,9 +28,14 @@ class LetsConnectViewModel {
     private var discoveryTask: Task<Void, Never>?
     private var checkTask: Task<Void, Never>?
 
+    private let repository: any ServerDiscoveryRepositoryProtocol
     private let isMock: Bool
 
-    init(mockServers: [JellyfinClient.PublicServer] = []) {
+    init(
+        repository: any ServerDiscoveryRepositoryProtocol = LiveServerDiscoveryRepository(),
+        mockServers: [JellyfinClient.PublicServer] = []
+    ) {
+        self.repository = repository
         discoveredServers = mockServers
         isMock = !mockServers.isEmpty
     }
@@ -45,7 +50,7 @@ class LetsConnectViewModel {
 
         discoveryTask = Task {
             do {
-                for try await server in JellyfinClient.discover(duration: .seconds(5)) {
+                for try await server in repository.discoverServers(duration: .seconds(5)) {
                     if !discoveredServers.contains(server) {
                         discoveredServers.append(server)
                     }
@@ -84,25 +89,11 @@ class LetsConnectViewModel {
         }
     }
 
-    private struct PublicInfoResponse: Decodable {
-        let serverName: String?
-        enum CodingKeys: String, CodingKey {
-            case serverName = "ServerName"
-        }
-    }
-
     private func checkServer(url: URL) async {
-        let endpoint = url.appendingPathComponent("/System/Info/Public")
         do {
-            let (data, response) = try await URLSession.shared.data(from: endpoint)
+            let serverName = try await repository.verifyServer(at: url)
             guard !Task.isCancelled else { return }
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                serverCheckState = .failed("Couldn't reach a Jellyfin server at this URL")
-                verifiedURL = nil
-                return
-            }
-            let info = try JSONDecoder().decode(PublicInfoResponse.self, from: data)
-            serverCheckState = .verified(name: info.serverName ?? url.host ?? "Jellyfin Server")
+            serverCheckState = .verified(name: serverName)
             verifiedURL = url
         } catch {
             guard !Task.isCancelled else { return }

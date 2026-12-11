@@ -11,8 +11,9 @@ import Observation
 import BaseColors
 
 @Observable
+@MainActor
 public final class DebugSettings {
-    public static let shared = DebugSettings()
+    public init() {}
 
     // MARK: - Home Tab
     public var simulateEmptyLibrary = false
@@ -150,9 +151,12 @@ public final class DebugSettings {
 // MARK: - Debug Settings View
 
 public struct DebugSettingsView: View {
-    @Bindable var debugSettings = DebugSettings.shared
+    @Environment(DebugSettings.self) private var debugSettings
+
+    public init() {}
 
     public var body: some View {
+        @Bindable var debugSettings = debugSettings
         List {
             // Header banner
             Section {

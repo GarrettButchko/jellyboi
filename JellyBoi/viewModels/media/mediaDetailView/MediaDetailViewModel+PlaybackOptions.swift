@@ -282,8 +282,8 @@ extension MediaDetailViewModel {
     // MARK: - Playback Options Loading (ID-Only)
 
     func loadPlaybackOptions(itemID: String) async {
-        let activeClient = self.client ?? serverViewModel?.client ?? ServerViewModel.shared.client
-        let activeUserID = serverViewModel?.currentUser?.id ?? ServerViewModel.shared.currentUser?.id
+        let activeClient = self.client ?? serverViewModel?.client
+        let activeUserID = serverViewModel?.currentUser?.id
         if mediaSources.isEmpty {
             isLoadingPlaybackOptions = true
         }
@@ -294,7 +294,7 @@ extension MediaDetailViewModel {
         }
 
         do {
-            let response = try await activeClient.fetchPlaybackInfo(itemID: itemID, userID: activeUserID)
+            let response = try await repository.fetchPlaybackInfo(itemID: itemID, client: activeClient, userID: activeUserID)
             if let sources = response.mediaSources, !sources.isEmpty {
                 self.mediaSources = sources
                 configureInitialStreamSelection()

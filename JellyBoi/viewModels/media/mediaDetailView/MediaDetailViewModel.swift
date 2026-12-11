@@ -5,10 +5,11 @@
 //  Created by Garrett Butchko on 8/19/26.
 //
 
-import SwiftUI
-import SDWebImageSwiftUI
-import JellyfinAPI
+import CoreGraphics
+import Foundation
 import Get
+import JellyfinAPI
+import Observation
 
 // MARK: - MediaDetailViewModel
 
@@ -45,7 +46,7 @@ class MediaDetailViewModel {
     var episodesStatus: DetailSectionStatus = .idle
     var primaryDetailsStatus: DetailSectionStatus = .idle
     var secondaryStatus: DetailSectionStatus = .idle
-    
+
     var collectionItems: [String] = []
     var playlistEntries: [BaseItemDto] = []
     var episodes: [String] = []
@@ -53,13 +54,13 @@ class MediaDetailViewModel {
     var specialFeatures: [String] = []
     var similarItems: [String] = []
     var seasons: [BaseItemDto] = []
-    
+
     var selectedSeasonIndex: Int = 0
     var scrolledEpisodeID: String?
     var hasInitialEpisodeScrolled: Bool = false
     @ObservationIgnored
     var hasUserScrolledEpisodes: Bool = false
-    
+
     var heroAspectRatio: CGFloat = MediaAspectRatio.poster
     var hasDetectedBitmapRatio = false
     var isUsingWideTitlePoster = false
@@ -81,21 +82,25 @@ class MediaDetailViewModel {
         primaryDetailsStatus.isResolved
     }
 
-    // MARK: - Dependencies (Stored Once)
+    // MARK: - Dependencies (Injected)
 
     let library: LibraryViewModel
     let downloadManager: DownloadManager
     let playbackManager: PlaybackManager
+    let networkMonitor: NetworkMonitor
+    let eventBus: MediaEventBus
+    let repository: any MediaDetailRepositoryProtocol
     weak var client: JellyfinClient?
     weak var serverViewModel: ServerViewModel?
+    #if DEBUG
+    private let debugSettings: DebugSettings?
+    #endif
 
     // MARK: - Server User Data
 
-    /// Applies server-reported user data so this screen never keeps its own idea of watch state.
+    /// Applies server-reported user data and domain events so this screen stays synchronized without NotificationCenter.
     @ObservationIgnored
-    private var userDataTask: Task<Void, Never>?
-    @ObservationIgnored
-    private var progressUpdateTask: Task<Void, Never>?
+    private var eventTask: Task<Void, Never>?
 
     // MARK: - Playback Options Sheet State
     var selectedMaxBitrate: Int?
@@ -108,14 +113,63 @@ class MediaDetailViewModel {
 
     // MARK: - Initialization
 
+    #if DEBUG
     init(
         item: String,
         itemType: ItemType? = nil,
-        fallbackItem: BaseItemDto? = nil
+        fallbackItem: BaseItemDto? = nil,
+        library: LibraryViewModel,
+        downloadManager: DownloadManager,
+        playbackManager: PlaybackManager,
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus,
+        repository: any MediaDetailRepositoryProtocol = LiveMediaDetailRepository(),
+        serverViewModel: ServerViewModel? = nil,
+        debugSettings: DebugSettings? = nil
     ) {
-        self.library = .shared
-        self.downloadManager = .shared
-        self.playbackManager = .shared
+        self.library = library
+        self.downloadManager = downloadManager
+        self.playbackManager = playbackManager
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
+        self.repository = repository
+        self.serverViewModel = serverViewModel
+        self.client = serverViewModel?.client
+        self.debugSettings = debugSettings
+        configureInitialState(item: item, itemType: itemType, fallbackItem: fallbackItem)
+        startEventSubscription()
+    }
+    #else
+    init(
+        item: String,
+        itemType: ItemType? = nil,
+        fallbackItem: BaseItemDto? = nil,
+        library: LibraryViewModel,
+        downloadManager: DownloadManager,
+        playbackManager: PlaybackManager,
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus,
+        repository: any MediaDetailRepositoryProtocol = LiveMediaDetailRepository(),
+        serverViewModel: ServerViewModel? = nil
+    ) {
+        self.library = library
+        self.downloadManager = downloadManager
+        self.playbackManager = playbackManager
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
+        self.repository = repository
+        self.serverViewModel = serverViewModel
+        self.client = serverViewModel?.client
+        configureInitialState(item: item, itemType: itemType, fallbackItem: fallbackItem)
+        startEventSubscription()
+    }
+    #endif
+
+    deinit {
+        eventTask?.cancel()
+    }
+
+    private func configureInitialState(item: String, itemType: ItemType?, fallbackItem: BaseItemDto?) {
         self.sourceItemId = item
         if let item = self.library[item] ?? fallbackItem {
             self.sourceItem = item
@@ -126,7 +180,7 @@ class MediaDetailViewModel {
             } else {
                 self.itemType = .from(dtoKind: item.type)
             }
-            
+
             let actors = (item.people ?? []).filter { $0.type == .actor }
             self.cast = (item.type != .boxSet && item.type != .playlist) ? actors : []
 
@@ -173,29 +227,34 @@ class MediaDetailViewModel {
                 configureInitialStreamSelection()
             }
         }
+    }
 
-        userDataTask = Task { @MainActor [weak self] in
-            for await notification in NotificationCenter.default.notifications(named: .mediaUserDataChanged) {
+    private func startEventSubscription() {
+        let bus = eventBus
+        eventTask = Task { @MainActor [weak self, bus] in
+            for await event in bus.events() {
                 guard let self else { break }
-                guard let dtos = notification.userInfo?["userData"] as? [UserItemDataDto] else { continue }
-                self.applyUserData(dtos)
-            }
-        }
-
-        progressUpdateTask = Task { @MainActor [weak self] in
-            for await notification in NotificationCenter.default.notifications(named: .mediaProgressUpdated) {
-                guard let self else { break }
-                guard let itemID = notification.object as? String,
-                      let positionTicks = notification.userInfo?["positionTicks"] as? Int else { continue }
-                let totalTicks = notification.userInfo?["durationTicks"] as? Int
-                self.handleProgressUpdated(itemID: itemID, positionTicks: positionTicks, totalTicks: totalTicks)
+                switch event {
+                case .userDataChanged(let dtos):
+                    self.applyUserData(dtos)
+                case .progressUpdated(let itemID, let positionTicks, let durationTicks):
+                    self.handleProgressUpdated(itemID: itemID, positionTicks: positionTicks, totalTicks: durationTicks)
+                case .containerContentsChanged(let containerID):
+                    await self.handleContainerContentsChanged(containerID: containerID)
+                }
             }
         }
     }
 
-    deinit {
-        userDataTask?.cancel()
-        progressUpdateTask?.cancel()
+    private func handleContainerContentsChanged(containerID: String) async {
+        guard containerID == displayItem?.id,
+              let activeClient = self.client ?? serverViewModel?.client else { return }
+        let userID = serverViewModel?.currentUser?.id
+        if displayItem?.type == .boxSet {
+            await loadCollectionItems(client: activeClient, userID: userID)
+        } else if displayItem?.type == .playlist {
+            await loadPlaylistItems(client: activeClient, userID: userID)
+        }
     }
 
     /// Writes server-reported user data into every item this screen is holding.
@@ -211,13 +270,11 @@ class MediaDetailViewModel {
 
     func mutateMatchingItems(itemID: String, includeDisplayMismatch: Bool = true, mutation: (inout BaseItemDto) -> Void) {
         if includeDisplayMismatch || itemID == displayItem?.id {
-            if detailedItem?.id == itemID {
-                var item = detailedItem!
+            if detailedItem?.id == itemID, var item = detailedItem {
                 mutation(&item)
                 detailedItem = item
             }
-            if sourceItem?.id == itemID {
-                var item = sourceItem!
+            if sourceItem?.id == itemID, var item = sourceItem {
                 mutation(&item)
                 sourceItem = item
             }
@@ -288,27 +345,24 @@ class MediaDetailViewModel {
     }
 
     func toggleFavorite() {
-        let svm = self.serverViewModel ?? ServerViewModel.shared
-        guard let itemID = displayItem?.id else { return }
+        guard let serverViewModel, let itemID = displayItem?.id else { return }
         let isFavorite = !(displayItem?.isFavorite ?? false)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
-            detailedItem?.isFavorite = isFavorite
-            sourceItem?.isFavorite = isFavorite
-        }
+        detailedItem?.isFavorite = isFavorite
+        sourceItem?.isFavorite = isFavorite
         Task {
-            _ = await svm.setFavorite(isFavorite, forItemID: itemID)
+            _ = await serverViewModel.setFavorite(isFavorite, forItemID: itemID)
         }
     }
 
     // MARK: - Debug Visibility Flags
 
     #if DEBUG
-    var isOverviewHidden: Bool { DebugSettings.shared.hideOverview }
-    var isCastHidden: Bool { DebugSettings.shared.hideCastAndCrew }
-    var isEpisodesHidden: Bool { DebugSettings.shared.hideEpisodes }
-    var areTagsHidden: Bool { DebugSettings.shared.hideTags }
-    var areSimilarItemsHidden: Bool { DebugSettings.shared.hideSimilarItems }
-    var isSpecialFeaturesHidden: Bool { DebugSettings.shared.hideSpecialFeatures }
+    var isOverviewHidden: Bool { debugSettings?.hideOverview ?? false }
+    var isCastHidden: Bool { debugSettings?.hideCastAndCrew ?? false }
+    var isEpisodesHidden: Bool { debugSettings?.hideEpisodes ?? false }
+    var areTagsHidden: Bool { debugSettings?.hideTags ?? false }
+    var areSimilarItemsHidden: Bool { debugSettings?.hideSimilarItems ?? false }
+    var isSpecialFeaturesHidden: Bool { debugSettings?.hideSpecialFeatures ?? false }
     #else
     var isOverviewHidden: Bool { false }
     var isCastHidden: Bool { false }
@@ -327,9 +381,7 @@ class MediaDetailViewModel {
         lastDetectedWideTitlePoster = forWideTitlePoster
         hasDetectedBitmapRatio = true
         if abs(heroAspectRatio - ratio) > 0.005 {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                heroAspectRatio = ratio
-            }
+            heroAspectRatio = ratio
         }
     }
 
@@ -359,7 +411,9 @@ class MediaDetailViewModel {
         serverViewModel: ServerViewModel? = nil
     ) async {
         self.client = client
-        self.serverViewModel = serverViewModel
+        if let serverViewModel {
+            self.serverViewModel = serverViewModel
+        }
 
         let baseItem = sourceItem ?? BaseItemDto()
         let itemID = baseItem.id ?? (sourceItemId ?? "")
@@ -375,7 +429,7 @@ class MediaDetailViewModel {
         let isPlaylist = currentItem.type == .playlist
         let isEpisode = currentItem.type == .episode
 
-        if !NetworkMonitor.shared.isConnected {
+        if !networkMonitor.isConnected {
             self.detailedItem = currentItem
             self.primaryDetailsStatus = .loaded
             self.cast = (currentItem.people ?? []).filter { $0.type == .actor }
@@ -428,7 +482,7 @@ class MediaDetailViewModel {
 
         async let fetchedItemTask: BaseItemDto? = {
             guard !hasCompleteDetails else { return nil }
-            return await client.fetchItemOrNil(itemID: itemID, userID: userID)
+            return await repository.fetchItem(itemID: itemID, client: client, userID: userID)
         }()
 
         async let seriesOrCollectionTask: Void = { @MainActor in
@@ -498,13 +552,13 @@ class MediaDetailViewModel {
     // MARK: - Similar Items & Special Features
 
     func loadSimilarItems(itemID: String, client: JellyfinClient, userID: String?) async -> [String] {
-        let result = await client.fetchSimilarItems(itemID: itemID, userID: userID)
+        let result = await repository.fetchSimilarItems(itemID: itemID, client: client, userID: userID)
         cacheItems(result, overwriteExisting: false)
         return result.compactMap(\.id)
     }
 
     func loadSpecialFeatures(itemID: String, client: JellyfinClient, userID: String?) async -> [String] {
-        let result = await client.fetchSpecialFeatures(itemID: itemID, userID: userID)
+        let result = await repository.fetchSpecialFeatures(itemID: itemID, client: client, userID: userID)
         cacheItems(result)
         return result.compactMap(\.id)
     }
@@ -516,7 +570,7 @@ class MediaDetailViewModel {
         if library[seriesID] != nil {
             return
         }
-        if let fetched = await client.fetchItemOrNil(itemID: seriesID, userID: userID) {
+        if let fetched = await repository.fetchItem(itemID: seriesID, client: client, userID: userID) {
             guard !Task.isCancelled else { return }
             library[seriesID] = fetched
         }

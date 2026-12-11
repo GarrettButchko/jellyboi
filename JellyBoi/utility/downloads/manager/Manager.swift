@@ -19,8 +19,6 @@ import UIKit
 @Observable
 @MainActor
 public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
-    public static let shared = DownloadManager()
-
     /// Single source of truth for all downloads (groups and standalone items), processed sequentially.
     public internal(set) var queue: [DownloadEntry] = []
 
@@ -45,6 +43,14 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    @ObservationIgnored let library: LibraryViewModel
+    @ObservationIgnored let artworkCache: any ArtworkCacheServiceProtocol
+    @ObservationIgnored let activityCoordinator: DownloadActivityCoordinator
+    @ObservationIgnored let notificationManager: DownloadNotificationManager
+    #if DEBUG
+    @ObservationIgnored let debugSettings: DebugSettings?
+    #endif
+
     @ObservationIgnored let storage = DownloadStorage()
     @ObservationIgnored let progressTracker = DownloadProgressTracker()
     @ObservationIgnored var activeDownloadingID: String?
@@ -60,8 +66,39 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     @ObservationIgnored var isRestoringDownloads = false
     @ObservationIgnored private var restoreWaiters: [CheckedContinuation<Void, Never>] = []
 
-    public override init() {
+    #if DEBUG
+    init(
+        library: LibraryViewModel,
+        artworkCache: any ArtworkCacheServiceProtocol = LiveArtworkCacheService(),
+        activityCoordinator: DownloadActivityCoordinator? = nil,
+        notificationManager: DownloadNotificationManager? = nil,
+        debugSettings: DebugSettings? = nil
+    ) {
+        self.library = library
+        self.artworkCache = artworkCache
+        self.activityCoordinator = activityCoordinator ?? DownloadActivityCoordinator()
+        self.notificationManager = notificationManager ?? DownloadNotificationManager()
+        self.debugSettings = debugSettings
         super.init()
+        configureSessionAndRestore()
+    }
+    #else
+    init(
+        library: LibraryViewModel,
+        artworkCache: any ArtworkCacheServiceProtocol = LiveArtworkCacheService(),
+        activityCoordinator: DownloadActivityCoordinator? = nil,
+        notificationManager: DownloadNotificationManager? = nil
+    ) {
+        self.library = library
+        self.artworkCache = artworkCache
+        self.activityCoordinator = activityCoordinator ?? DownloadActivityCoordinator()
+        self.notificationManager = notificationManager ?? DownloadNotificationManager()
+        super.init()
+        configureSessionAndRestore()
+    }
+    #endif
+
+    private func configureSessionAndRestore() {
         let config = URLSessionConfiguration.background(withIdentifier: "com.jellyboi.downloadSession")
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
@@ -87,12 +124,12 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             }.value
 
             if !restored.migratedItems.isEmpty {
-                LibraryViewModel.shared.cacheOfflineItems(restored.migratedItems)
+                self.library.cacheOfflineItems(restored.migratedItems)
             }
             self.queue = restored.entries
             self.refreshDerivedState()
             let keptIDs = Set(restored.entries.flatMap { [$0.id] + $0.leaves.map(\.id) })
-            LibraryViewModel.shared.pruneOfflineCache(keepingIDs: keptIDs)
+            self.library.pruneOfflineCache(keepingIDs: keptIDs)
 
             if restored.didHeal {
                 self.saveIndex()
@@ -279,23 +316,23 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     func cacheLiveActivityThumbnail(for url: URL, forceActivityUpdate: Bool) {
         let urlString = url.absoluteString
         if cachedPosterThumbnails[urlString] != nil { return }
-        if let cachedImage = SDWebImageManager.shared.memoryCachedImage(for: url),
+        if let cachedImage = artworkCache.memoryCachedImage(for: url),
            let thumbData = cachedImage.liveActivityThumbnailData() {
             cachedPosterThumbnails[urlString] = thumbData
             return
         }
         Task { @MainActor [weak self] in
-            guard let image = await SDWebImageManager.shared.loadImageAsync(
-                for: url,
-                options: [.continueInBackground, .highPriority]
-            ),
-                  let self,
+            guard let self,
+                  let image = await artworkCache.loadImage(
+                    for: url,
+                    options: [.continueInBackground, .highPriority]
+                  ),
                   let thumbData = image.liveActivityThumbnailData() else { return }
             self.cachedPosterThumbnails[urlString] = thumbData
             if forceActivityUpdate {
                 var updated = self.currentPresentation.state
                 updated.posterImageData = thumbData
-                DownloadActivityCoordinator.shared.update(state: updated, force: true)
+                self.activityCoordinator.update(state: updated, force: true)
             }
         }
     }
@@ -304,7 +341,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         let active = activeLeaves
         guard !active.isEmpty else { return }
 
-        guard !DownloadActivityCoordinator.shared.isThrottling(
+        guard !activityCoordinator.isThrottling(
             progress: averageProgress(for: active),
             status: DownloadStatus(active.map(\.status))
         ) else { return }
@@ -319,7 +356,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 state.posterImageData = cachedPosterThumbnails[urlString]
             }
         }
-        DownloadActivityCoordinator.shared.update(state: state, force: force)
+        activityCoordinator.update(state: state, force: force)
     }
 
     // MARK: - URLSessionDownloadDelegate

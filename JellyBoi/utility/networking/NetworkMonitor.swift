@@ -10,14 +10,9 @@ import Network
 import Observation
 import LoggingKit
 
-extension Notification.Name {
-    static let networkStatusDidChange = Notification.Name("com.jellyboi.networkStatusDidChange")
-}
-
+@MainActor
 @Observable
 public final class NetworkMonitor: @unchecked Sendable {
-    public static let shared = NetworkMonitor()
-
     public private(set) var isConnected: Bool
     public private(set) var isExpensive: Bool = false
     public private(set) var isConstrained: Bool = false
@@ -28,6 +23,9 @@ public final class NetworkMonitor: @unchecked Sendable {
 
     @ObservationIgnored
     private let queue = DispatchQueue(label: "com.jellyboi.networkmonitor", qos: .userInitiated)
+
+    @ObservationIgnored
+    private var continuations: [UUID: AsyncStream<Bool>.Continuation] = [:]
 
     public init() {
         self.isConnected = true
@@ -46,11 +44,7 @@ public final class NetworkMonitor: @unchecked Sendable {
 
                 if statusChanged {
                     AppLogger.info("Network path changed: status=\(path.status), isConnected=\(connected)")
-                    NotificationCenter.default.post(
-                        name: .networkStatusDidChange,
-                        object: self,
-                        userInfo: ["isConnected": connected]
-                    )
+                    self.emitStatus(connected)
                 }
             }
         }
@@ -61,15 +55,29 @@ public final class NetworkMonitor: @unchecked Sendable {
         monitor.cancel()
     }
 
+    public func connectivityStream() -> AsyncStream<Bool> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            continuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.continuations.removeValue(forKey: id)
+                }
+            }
+        }
+    }
+
+    private func emitStatus(_ connected: Bool) {
+        for continuation in continuations.values {
+            continuation.yield(connected)
+        }
+    }
+
     public func setConnected(_ connected: Bool) {
         guard !hasReceivedFirstUpdate || self.isConnected != connected else { return }
         self.isConnected = connected
         self.hasReceivedFirstUpdate = true
-        NotificationCenter.default.post(
-            name: .networkStatusDidChange,
-            object: self,
-            userInfo: ["isConnected": connected]
-        )
+        emitStatus(connected)
     }
 
     @discardableResult
@@ -82,11 +90,7 @@ public final class NetworkMonitor: @unchecked Sendable {
         self.hasReceivedFirstUpdate = true
 
         if statusChanged {
-            NotificationCenter.default.post(
-                name: .networkStatusDidChange,
-                object: self,
-                userInfo: ["isConnected": connected]
-            )
+            emitStatus(connected)
         }
         return connected
     }

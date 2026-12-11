@@ -17,7 +17,7 @@ extension PlayerViewModel {
     func startTTFWaitingTimer() {
         ttfWaitingTimerTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(for: .seconds(2))
                 guard let self, !self.firstFrameRendered else { break }
                 let elapsed = String(format: "%.1f", Date().timeIntervalSince(self.playbackRequestedAt))
                 AppLogger.info("Playback TTF timer: waiting for first frame (\(elapsed)s elapsed) for item '\(self.itemID)'")

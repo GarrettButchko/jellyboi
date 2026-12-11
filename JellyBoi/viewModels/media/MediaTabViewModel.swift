@@ -98,18 +98,39 @@ struct MediaSection: Identifiable {
 @MainActor
 final class MediaTabViewModel {
 
-    static let shared = MediaTabViewModel()
-
     var scope: MediaScope = .movies
     var offlineScope: MediaScope = .movies
 
     private let library: LibraryViewModel
     private let downloadManager: DownloadManager
+    private let clientProvider: @MainActor () -> JellyfinClient?
+    #if DEBUG
+    private let debugSettings: DebugSettings?
+    #endif
 
-    init() {
-        self.library = .shared
-        self.downloadManager = .shared
+    #if DEBUG
+    init(
+        library: LibraryViewModel,
+        downloadManager: DownloadManager,
+        debugSettings: DebugSettings? = nil,
+        clientProvider: @escaping @MainActor () -> JellyfinClient?
+    ) {
+        self.library = library
+        self.downloadManager = downloadManager
+        self.debugSettings = debugSettings
+        self.clientProvider = clientProvider
     }
+    #else
+    init(
+        library: LibraryViewModel,
+        downloadManager: DownloadManager,
+        clientProvider: @escaping @MainActor () -> JellyfinClient?
+    ) {
+        self.library = library
+        self.downloadManager = downloadManager
+        self.clientProvider = clientProvider
+    }
+    #endif
 
     // MARK: - Regular Library Items (IDs)
 
@@ -119,15 +140,15 @@ final class MediaTabViewModel {
         favoritesOnly: Bool = false
     ) -> [String] {
         #if DEBUG
-        if DebugSettings.shared.simulateMediaEmptyLibrary || hidden { return [] }
-        if favoritesOnly && DebugSettings.shared.hideMediaFavorites { return [] }
+        if debugSettings?.simulateMediaEmptyLibrary == true || hidden { return [] }
+        if favoritesOnly && debugSettings?.hideMediaFavorites == true { return [] }
         #endif
         return favoritesOnly ? ids.filter { library.item(for: $0)?.isFavorite == true } : ids
     }
 
     var regularMovieIDs: [String] {
         #if DEBUG
-        let hidden = DebugSettings.shared.hideMediaMovies
+        let hidden = debugSettings?.hideMediaMovies == true
         #else
         let hidden = false
         #endif
@@ -136,7 +157,7 @@ final class MediaTabViewModel {
 
     var regularShowIDs: [String] {
         #if DEBUG
-        let hidden = DebugSettings.shared.hideMediaShows
+        let hidden = debugSettings?.hideMediaShows == true
         #else
         let hidden = false
         #endif
@@ -407,7 +428,7 @@ final class MediaTabViewModel {
     var errorMessage: String? { library.errorMessage }
 
     func refresh(using client: JellyfinClient? = nil) async {
-        guard let client = client ?? ServerViewModel.shared.client else { return }
+        guard let client = client ?? clientProvider() else { return }
         await library.refresh(using: client)
     }
 }

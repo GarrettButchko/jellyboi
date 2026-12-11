@@ -65,25 +65,10 @@ extension MediaDetailViewModel {
         episodesStatus = .loading
 
         // 1. Fetch all episodes for the series concurrently across all seasons in a single request
-        async let rawEpisodesTask = client.fetchEpisodesOrEmpty(seriesID: seriesID, userID: userID)
+        async let rawEpisodesTask = repository.fetchEpisodes(seriesID: seriesID, client: client, userID: userID)
 
-        // 2. Fetch seasons and sort them off the main actor
-        let sortedSeasons = await Task.detached(priority: .userInitiated) { () -> [BaseItemDto] in
-            let seasonResult = await client.fetchSeasonsOrEmpty(seriesID: seriesID, userID: userID)
-
-            // Filter out specials and missing-season placeholders
-            let filtered = seasonResult.filter { season in
-                let num = season.indexNumber ?? season.parentIndexNumber ?? 0
-                guard num != 0 else { return false }
-                return season.type == .season
-            }
-            let sorted = (filtered.isEmpty ? seasonResult : filtered).sorted {
-                let s0 = $0.indexNumber ?? $0.parentIndexNumber ?? 0
-                let s1 = $1.indexNumber ?? $1.parentIndexNumber ?? 0
-                return s0 < s1
-            }
-            return sorted
-        }.value
+        // 2. Fetch and sort seasons
+        let sortedSeasons = await repository.fetchSortedSeasons(seriesID: seriesID, client: client, userID: userID)
 
         guard !Task.isCancelled else { return }
 
@@ -214,18 +199,11 @@ extension MediaDetailViewModel {
         guard let collectionID = sourceItem?.id ?? detailedItem?.id else { return }
         collectionStatus = .loading
 
-        let sorted = await Task.detached(priority: .userInitiated) { () -> [BaseItemDto] in
-            let items = await client.fetchCollectionItemsOrEmpty(collectionID: collectionID, userID: userID)
-
-            return items.sorted { a, b in
-                let dateA = a.premiereDate ?? (a.productionYear.flatMap { Calendar.current.date(from: DateComponents(year: $0)) } ?? .distantPast)
-                let dateB = b.premiereDate ?? (b.productionYear.flatMap { Calendar.current.date(from: DateComponents(year: $0)) } ?? .distantPast)
-                if dateA != dateB {
-                    return dateA < dateB
-                }
-                return (a.sortName ?? a.name ?? "") < (b.sortName ?? b.name ?? "")
-            }
-        }.value
+        let sorted = await repository.fetchSortedCollectionItems(
+            collectionID: collectionID,
+            client: client,
+            userID: userID
+        )
 
         guard !Task.isCancelled else { return }
 
@@ -239,7 +217,11 @@ extension MediaDetailViewModel {
         guard let playlistID = sourceItem?.id ?? detailedItem?.id else { return }
         playlistStatus = .loading
 
-        let items = await client.fetchPlaylistItemsOrEmpty(playlistID: playlistID, userID: userID)
+        let items = await repository.fetchPlaylistItems(
+            playlistID: playlistID,
+            client: client,
+            userID: userID
+        )
         guard !Task.isCancelled else { return }
 
         cacheItems(items)
@@ -249,8 +231,12 @@ extension MediaDetailViewModel {
 
     func removeCollectionItem(itemID: String) {
         removeFromContainer { [weak self] containerID, client in
-            try await client.removeItemsFromCollection(collectionID: containerID, itemIDs: [itemID])
             guard let self else { return }
+            try await self.repository.removeCollectionItem(
+                collectionID: containerID,
+                itemID: itemID,
+                client: client
+            )
             self.collectionItems.removeAll { $0 == itemID }
             self.collectionStatus = self.collectionItems.isEmpty ? .empty : .loaded
         }
@@ -261,8 +247,12 @@ extension MediaDetailViewModel {
               let resolvedEntryID = entryID ?? playlistEntries[index].playlistItemID else { return }
 
         removeFromContainer { [weak self] containerID, client in
-            try await client.removeItemsFromPlaylist(playlistID: containerID, entryIDs: [resolvedEntryID])
             guard let self else { return }
+            try await self.repository.removePlaylistEntry(
+                playlistID: containerID,
+                entryID: resolvedEntryID,
+                client: client
+            )
             if self.playlistEntries.indices.contains(index),
                (self.playlistEntries[index].playlistItemID ?? resolvedEntryID) == resolvedEntryID {
                 self.playlistEntries.remove(at: index)

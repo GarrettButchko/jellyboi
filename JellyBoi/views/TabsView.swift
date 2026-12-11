@@ -29,11 +29,11 @@ struct TabsView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(PlaybackManager.self) private var playbackManager
     @Environment(AppPreferences.self) private var preferences
+    @Environment(HomeTabViewModel.self) private var homeTabViewModel
+    @Environment(MediaTabViewModel.self) private var mediaTabViewModel
+    @Environment(SearchTabViewModel.self) private var searchTabViewModel
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AppTab = .home
-    @State private var homeTabViewModel = HomeTabViewModel.shared
-    @State private var mediaTabViewModel = MediaTabViewModel.shared
-    @State private var searchTabViewModel = SearchTabViewModel.shared
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -71,7 +71,8 @@ struct TabsView: View {
             updateTabBarTint()
             // SwiftUI can install the underlying `UITabBar` after the first
             // appearance pass, so re-apply once the current update completes.
-            DispatchQueue.main.async {
+            Task { @MainActor in
+                await Task.yield()
                 updateTabBarTint()
             }
         }

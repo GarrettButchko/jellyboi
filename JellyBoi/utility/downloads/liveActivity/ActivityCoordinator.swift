@@ -11,8 +11,6 @@ import UIKit
 
 @MainActor
 public final class DownloadActivityCoordinator {
-    public static let shared = DownloadActivityCoordinator()
-
     private var currentActivity: Activity<DownloadActivityAttributes>?
     private var lastUpdateTime: Date = .distantPast
     private var lastProgress: Double = -1.0
@@ -21,7 +19,7 @@ public final class DownloadActivityCoordinator {
     private var lastPosterData: Data? = nil
     private var finishDismissalTask: Task<Void, Never>?
 
-    private init() {
+    public init() {
         self.currentActivity = Activity<DownloadActivityAttributes>.activities.first(where: { $0.activityState == .active })
     }
 
@@ -169,7 +167,7 @@ public final class DownloadActivityCoordinator {
         finishDismissalTask?.cancel()
         finishDismissalTask = Task {
             await activity.update(content)
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
             await activity.end(content, dismissalPolicy: .default)
             if self.currentActivity?.id == activity.id {

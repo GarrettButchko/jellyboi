@@ -18,11 +18,15 @@ struct ServerSignInView: View {
     }
 
     @Environment(ServerViewModel.self) private var serverViewModel
-    @State private var viewModel = ServerSignInViewModel()
+    @State private var viewModel: ServerSignInViewModel
     @State private var showQuickConnectOverlay = false
     @State private var isOverlayActive = false
     @FocusState private var focusedField: Field?
     @ScaledMetric(relativeTo: .body) private var inputHeight: CGFloat = 22
+
+    init(dependencies: AppDependencies) {
+        _viewModel = State(initialValue: dependencies.makeServerSignInViewModel())
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -359,8 +363,10 @@ struct ServerSignInView: View {
 }
 
 #Preview {
+    let dependencies = AppDependencies(registerActivePreferences: false)
     NavigationStack {
-        ServerSignInView()
+        ServerSignInView(dependencies: dependencies)
     }
-    .environment(ServerViewModel())
+    .environment(dependencies)
+    .environment(dependencies.serverViewModel)
 }

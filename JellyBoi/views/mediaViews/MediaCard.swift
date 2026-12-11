@@ -87,14 +87,16 @@ struct MediaCard: View, Equatable {
     }
 
     @Environment(ServerViewModel.self) private var serverViewModel: ServerViewModel?
+    @Environment(LibraryViewModel.self) private var libraryViewModel: LibraryViewModel?
     @Environment(PlaybackManager.self) private var playbackManager: PlaybackManager?
+    @Environment(AppDependencies.self) private var dependencies: AppDependencies?
     @Environment(\.redactionReasons) private var redactionReasons
 
     @State private var isHovered: Bool = false
     @State private var isFavoriteOverride: Bool? = nil
 
     private var resolvedItem: BaseItemDto? {
-        if let itemID, let found = LibraryViewModel.shared.item(for: itemID) {
+        if let itemID, let found = libraryViewModel?.item(for: itemID) {
             return found
         }
         return fallbackItem
@@ -289,7 +291,7 @@ struct MediaCard: View, Equatable {
                         if let url {
                             // Only newly fetched posters fade in. Posters already in the memory
                             // cache appear instantly so reused cards don't re-animate while scrolling.
-                            let isCached = SDWebImageManager.shared.memoryCachedImage(for: url) != nil
+                            let isCached = dependencies?.artworkCache.memoryCachedImage(for: url) != nil
                             WebImage(
                                 url: url,
                                 transaction: isCached

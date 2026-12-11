@@ -15,28 +15,35 @@ import LoggingKit
 @MainActor
 class ServerViewModel {
 
-    static let shared = ServerViewModel()
-
-    /// Convenience global accessor for the current user's ID.
-    static var currentUserID: String? {
-        shared.currentUser?.id
-    }
-
     var isSignedIn: Bool
     var serverURL: URL?
     var serverName: String?
     var serverVersion: String?
     var isConnected: Bool { client != nil }
-    var isOnline: Bool { client != nil && NetworkMonitor.shared.isConnected }
+    var isOnline: Bool { client != nil && networkMonitor.isConnected }
     private(set) var client: JellyfinClient?
     var currentUser: UserDto?
+
+    private let authRepository: any AuthRepositoryProtocol
+    private let actionsRepository: any MediaActionsRepositoryProtocol
+    private let networkMonitor: NetworkMonitor
+    private let eventBus: MediaEventBus
 
     func canOrganize(_ item: BaseItemDto?) -> Bool {
         isOnline && item?.canOrganizeInLibrary == true
     }
 
-    init() {
-        isSignedIn = KeychainStore.read(StoredSession.self, for: storedSessionKeychainKey) != nil
+    init(
+        authRepository: any AuthRepositoryProtocol = LiveAuthRepository(),
+        actionsRepository: any MediaActionsRepositoryProtocol = LiveMediaActionsRepository(),
+        networkMonitor: NetworkMonitor,
+        eventBus: MediaEventBus
+    ) {
+        self.authRepository = authRepository
+        self.actionsRepository = actionsRepository
+        self.networkMonitor = networkMonitor
+        self.eventBus = eventBus
+        self.isSignedIn = authRepository.hasStoredSession()
     }
 
     enum SessionRestoreResult {
@@ -56,18 +63,12 @@ class ServerViewModel {
     func setServer(url: URL, name: String) {
         serverURL = url
         serverName = name
-        client = JellyfinClient(configuration: .init(
-            url: url,
-            client: "JellyBoi",
-            deviceName: PlatformDevice.name,
-            deviceID: PlatformDevice.identifier,
-            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        ))
+        client = authRepository.makeClient(url: url, accessToken: nil)
     }
 
     func saveSession(token: String) {
         guard let url = serverURL, let name = serverName else { return }
-        KeychainStore.save(StoredSession(token: token, serverURL: url, serverName: name), for: storedSessionKeychainKey)
+        authRepository.saveSession(StoredSession(token: token, serverURL: url, serverName: name))
     }
 
     func completeSignIn() {
@@ -75,12 +76,13 @@ class ServerViewModel {
     }
 
     func signOut() {
-        KeychainStore.delete(for: storedSessionKeychainKey)
+        authRepository.deleteSession()
         isSignedIn = false
         client = nil
         currentUser = nil
         serverURL = nil
         serverName = nil
+        serverVersion = nil
     }
 
     /// Restores a previous session from the keychain.
@@ -89,21 +91,14 @@ class ServerViewModel {
     /// and `.unauthenticated` only if no session exists or server rejected credentials (401).
     @discardableResult
     func restoreSession() async -> SessionRestoreResult {
-        guard let session = KeychainStore.read(StoredSession.self, for: storedSessionKeychainKey) else {
+        guard let session = authRepository.readStoredSession() else {
             return .unauthenticated
         }
 
-        let restoredClient = JellyfinClient(configuration: .init(
-            url: session.serverURL,
-            accessToken: session.token,
-            client: "JellyBoi",
-            deviceName: PlatformDevice.name,
-            deviceID: PlatformDevice.identifier,
-            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        ))
+        let restoredClient = authRepository.makeClient(url: session.serverURL, accessToken: session.token)
 
         do {
-            let user = try await restoredClient.fetchCurrentUser()
+            let user = try await authRepository.fetchCurrentUser(using: restoredClient)
             self.serverURL = session.serverURL
             self.serverName = session.serverName
             self.client = restoredClient
@@ -133,61 +128,22 @@ class ServerViewModel {
     /// Clears watch state for `item` and, for containers, its episodes.
     ///
     /// Nothing is cleared locally before the request. The server's `UserItemDataDto` responses are
-    /// broadcast through `.mediaUserDataChanged` and every local copy applies those values, so a
+    /// published through `MediaEventBus` and every local copy applies those values, so a
     /// failed request leaves the UI untouched instead of silently disagreeing with the server.
     ///
     /// - Returns: `true` when every request succeeded.
     @discardableResult
     func resetProgress(for item: BaseItemDto, episodes: [BaseItemDto] = []) async -> Bool {
-        guard let client, let itemID = item.id else { return false }
-        let userID = currentUser?.id
-
-        var targets = [itemID]
-        if item.type == .series || item.type == .season {
-            // Only episodes that actually carry progress need a request.
-            targets += episodes.filter { $0.isWatched || $0.hasProgress }.compactMap(\.id)
-        }
-
-        var (dtos, failures) = await Self.markUnplayed(targets, client: client, userID: userID)
-
-        // A container's own user data (`isPlayed`, `unplayedItemCount`) is aggregated from its
-        // children, so re-read it once the children have been cleared.
-        if targets.count > 1,
-           let refreshed = try? await client.fetchItem(itemID: itemID, userID: userID),
-           let userData = refreshed.userData {
-            dtos.append(userData)
-        }
-
+        guard let client, item.id != nil else { return false }
+        let (dtos, allSucceeded) = await actionsRepository.resetProgress(
+            for: item,
+            episodes: episodes,
+            client: client,
+            userID: currentUser?.id
+        )
         guard !dtos.isEmpty else { return false }
         broadcastUserData(dtos)
-        return failures == 0
-    }
-
-    /// Marks items unplayed with bounded concurrency so a long series does not flood the server.
-    private static func markUnplayed(
-        _ itemIDs: [String],
-        client: JellyfinClient,
-        userID: String?,
-        limit: Int = 4
-    ) async -> (dtos: [UserItemDataDto], failures: Int) {
-        await withTaskGroup(of: UserItemDataDto?.self) { group in
-            var pending = itemIDs[...]
-
-            for _ in 0..<min(limit, itemIDs.count) {
-                guard let id = pending.popFirst() else { break }
-                group.addTask { try? await client.markUnplayed(itemID: id, userID: userID) }
-            }
-
-            var collected: [UserItemDataDto] = []
-            while let result = await group.next() {
-                if let dto = result { collected.append(dto) }
-                if let id = pending.popFirst() {
-                    group.addTask { try? await client.markUnplayed(itemID: id, userID: userID) }
-                }
-            }
-
-            return (collected, itemIDs.count - collected.count)
-        }
+        return allSucceeded
     }
 
     // MARK: - Favorite Management
@@ -196,7 +152,12 @@ class ServerViewModel {
     func setFavorite(_ isFavorite: Bool, forItemID itemID: String) async -> UserItemDataDto? {
         guard let client else { return nil }
         let userID = currentUser?.id
-        guard let userData = try? await client.setFavorite(isFavorite, itemID: itemID, userID: userID) else {
+        guard let userData = try? await actionsRepository.setFavorite(
+            isFavorite,
+            itemID: itemID,
+            client: client,
+            userID: userID
+        ) else {
             return nil
         }
         broadcastUserData([userData])
@@ -215,17 +176,6 @@ class ServerViewModel {
 
     /// Publishes server-reported user data. This is the single change event every local copy listens to.
     private func broadcastUserData(_ dtos: [UserItemDataDto]) {
-        guard !dtos.isEmpty else { return }
-        NotificationCenter.default.post(
-            name: .mediaUserDataChanged,
-            object: nil,
-            userInfo: ["userData": dtos]
-        )
+        eventBus.publishUserData(dtos)
     }
-}
-
-extension Notification.Name {
-    /// Server-reported user data changed. `userInfo["userData"]` carries `[UserItemDataDto]`.
-    static let mediaUserDataChanged = Notification.Name("mediaUserDataChanged")
-    static let mediaProgressUpdated = Notification.Name("mediaProgressUpdated")
 }

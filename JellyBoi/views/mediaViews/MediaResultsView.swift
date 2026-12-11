@@ -8,7 +8,6 @@
 import SwiftUI
 import JellyfinAPI
 import BaseColors
-internal import Combine
 
 struct MediaResultsView: View {
     enum Category {
@@ -78,6 +77,8 @@ struct MediaResultsView: View {
         }
     }
 
+    @Environment(LibraryViewModel.self) private var libraryViewModel
+    @Environment(AppDependencies.self) private var dependencies
     @Namespace private var zoomTransition
     @State private var selectedItemID: String?
     @State private var isHeaderCollapsed: Bool = false
@@ -108,8 +109,8 @@ struct MediaResultsView: View {
             }
         }
         .navigationDestination(item: $selectedItemID) { itemID in
-            if let item = LibraryViewModel.shared.item(for: itemID) {
-                MediaDetailView(item: item)
+            if let item = libraryViewModel.item(for: itemID) {
+                MediaDetailView(item: item, dependencies: dependencies)
                     .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
             }
         }

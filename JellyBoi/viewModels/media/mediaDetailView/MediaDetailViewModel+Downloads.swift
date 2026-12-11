@@ -61,7 +61,7 @@ extension MediaDetailViewModel {
         return downloadManager.downloadMenuAction(
             for: target,
             childIDs: detailDownloadChildIDs,
-            isOnline: isOnline ?? NetworkMonitor.shared.isConnected
+            isOnline: isOnline ?? networkMonitor.isConnected
         )
     }
 

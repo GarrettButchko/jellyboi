@@ -201,20 +201,19 @@ enum MediaCardActions {
 
     static func handleDownloadAction(
         for item: BaseItemDto,
+        downloadManager: DownloadManager,
         client: JellyfinClient?,
         userID: String?,
-        isOnline: Bool? = nil
+        isOnline: Bool
     ) {
-        let resolvedOnline = isOnline ?? NetworkMonitor.shared.isConnected
-        let dm = DownloadManager.shared
-        switch dm.downloadMenuAction(for: item, isOnline: resolvedOnline) {
+        switch downloadManager.downloadMenuAction(for: item, isOnline: isOnline) {
         case .download:
             guard let client else { return }
-            dm.startDownload(for: item, client: client, userID: userID)
+            downloadManager.startDownload(for: item, client: client, userID: userID)
         case .cancel:
-            dm.cancelDownloads(for: item)
+            downloadManager.cancelDownloads(for: item)
         case .remove:
-            dm.deleteDownloads(for: item)
+            downloadManager.deleteDownloads(for: item)
         case nil:
             break
         }
@@ -235,12 +234,13 @@ struct CardContextMenuView: View {
     var removeFromParentTitle: String? = nil
     var onRemoveFromParent: (() -> Void)? = nil
 
+    @Environment(DownloadManager.self) private var downloadManager
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     var body: some View {
         let isOnline = serverViewModel?.isOnline == true
         let canOrganize = serverViewModel?.canOrganize(item) == true
-        let downloadAction = DownloadManager.shared.downloadMenuAction(for: item, isOnline: isOnline)
+        let downloadAction = downloadManager.downloadMenuAction(for: item, isOnline: isOnline)
 
         PlaybackMenuContent(
             title: item.contextMenuTitle(),
@@ -262,6 +262,7 @@ struct CardContextMenuView: View {
             onDownloadAction: downloadAction != nil ? {
                 MediaCardActions.handleDownloadAction(
                     for: item,
+                    downloadManager: downloadManager,
                     client: serverViewModel?.client,
                     userID: serverViewModel?.currentUser?.id,
                     isOnline: isOnline

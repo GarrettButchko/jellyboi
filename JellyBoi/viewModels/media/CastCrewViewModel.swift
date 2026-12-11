@@ -21,9 +21,40 @@ class CastCrewViewModel {
     private(set) var episodeItems: [BaseItemDto] = []
     private(set) var isLoading: Bool = true
 
-    init(person: BaseItemPerson) {
+    private let repository: any CastCrewRepositoryProtocol
+    private let clientProvider: @MainActor () -> JellyfinClient?
+    private let userIDProvider: @MainActor () -> String?
+    #if DEBUG
+    private let debugSettings: DebugSettings?
+    #endif
+
+    #if DEBUG
+    init(
+        person: BaseItemPerson,
+        repository: any CastCrewRepositoryProtocol = LiveCastCrewRepository(),
+        debugSettings: DebugSettings? = nil,
+        clientProvider: @escaping @MainActor () -> JellyfinClient?,
+        userIDProvider: @escaping @MainActor () -> String?
+    ) {
         self.person = person
+        self.repository = repository
+        self.debugSettings = debugSettings
+        self.clientProvider = clientProvider
+        self.userIDProvider = userIDProvider
     }
+    #else
+    init(
+        person: BaseItemPerson,
+        repository: any CastCrewRepositoryProtocol = LiveCastCrewRepository(),
+        clientProvider: @escaping @MainActor () -> JellyfinClient?,
+        userIDProvider: @escaping @MainActor () -> String?
+    ) {
+        self.person = person
+        self.repository = repository
+        self.clientProvider = clientProvider
+        self.userIDProvider = userIDProvider
+    }
+    #endif
 
     var personName: String {
         detailedPerson?.name ?? person.name ?? "Cast & Crew"
@@ -85,10 +116,9 @@ class CastCrewViewModel {
 
     func personImageURL() -> URL? {
         #if DEBUG
-        if DebugSettings.shared.hidePersonImage { return nil }
+        if debugSettings?.hidePersonImage == true { return nil }
         #endif
-        let activeClient = ServerViewModel.shared.client
-        guard let activeClient else { return nil }
+        guard let activeClient = clientProvider() else { return nil }
         if let id = detailedPerson?.id ?? person.id {
             let tag = detailedPerson?.imageTags?["Primary"] ?? person.primaryImageTag
             return activeClient.itemImageURL(
@@ -105,39 +135,31 @@ class CastCrewViewModel {
     }
 
     func loadData() async {
-        let svm = ServerViewModel.shared
-        let activeClient = svm.client
-        let activeUserID = svm.currentUser?.id
-        guard let activeClient else { return }
+        guard let activeClient = clientProvider() else { return }
+        let activeUserID = userIDProvider()
 
         isLoading = true
         defer { isLoading = false }
 
         // 1. Fetch detailed person info
-        do {
-            if let id = person.id, !id.isEmpty {
-                detailedPerson = try await activeClient.fetchItem(itemID: id, userID: activeUserID)
-            } else if let name = person.name, !name.isEmpty {
-                detailedPerson = try await activeClient.fetchPerson(name: name, userID: activeUserID)
-            }
-        } catch {
-            if detailedPerson == nil, let name = person.name, !name.isEmpty {
-                detailedPerson = await activeClient.fetchPersonOrNil(name: name, userID: activeUserID)
-            }
-        }
+        detailedPerson = await repository.fetchPersonDetail(
+            person: person,
+            client: activeClient,
+            userID: activeUserID
+        )
 
         let personID = detailedPerson?.id ?? person.id
         let personName = detailedPerson?.name ?? person.name
 
         // 2. Fetch movies & TV shows, and episodes concurrently
-        async let fetchedMedia = fetchItems(
+        async let fetchedMedia = repository.fetchPersonMedia(
             itemTypes: [.movie, .series],
             personID: personID,
             personName: personName,
             client: activeClient,
             userID: activeUserID
         )
-        async let fetchedEpisodes = fetchItems(
+        async let fetchedEpisodes = repository.fetchPersonMedia(
             itemTypes: [.episode],
             personID: personID,
             personName: personName,
@@ -148,57 +170,5 @@ class CastCrewViewModel {
         let (items, episodes) = await (fetchedMedia, fetchedEpisodes)
         mediaItems = items
         episodeItems = episodes
-    }
-
-    private func fetchItems(
-        itemTypes: [BaseItemKind],
-        personID: String?,
-        personName: String?,
-        client: JellyfinClient,
-        userID: String?
-    ) async -> [BaseItemDto] {
-        let params = Paths.GetItemsParameters.personItems(
-            personID: personID,
-            personName: personName,
-            userID: userID,
-            itemTypes: itemTypes
-        )
-
-        do {
-            var items = try await client.fetchItems(parameters: params)
-
-            // Fallback: If personIDs returned empty, try querying by person name
-            if items.isEmpty, let name = personName, !name.isEmpty, params.personIDs != nil {
-                var nameParams = params
-                nameParams.personIDs = nil
-                nameParams.person = name
-                let nameItems = await client.fetchItemsOrEmpty(parameters: nameParams)
-                if !nameItems.isEmpty {
-                    items = nameItems
-                }
-            }
-
-            var seen = Set<String>()
-            return items.filter { item in
-                guard let id = item.id else { return false }
-                return seen.insert(id).inserted
-            }
-        } catch {
-            // Fallback by name if error
-            if let name = personName, !name.isEmpty {
-                let fallbackParams = Paths.GetItemsParameters.personItems(
-                    personName: name,
-                    userID: userID,
-                    itemTypes: itemTypes
-                )
-                let fallbackItems = await client.fetchItemsOrEmpty(parameters: fallbackParams)
-                var seen = Set<String>()
-                return fallbackItems.filter { item in
-                    guard let id = item.id else { return false }
-                    return seen.insert(id).inserted
-                }
-            }
-            return []
-        }
     }
 }
