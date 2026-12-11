@@ -88,6 +88,7 @@ struct TrailerHero: View {
     let isPageActive: Bool
     let onOpenDetail: (String) -> Void
     let onActiveItemChange: (Int, String) -> Void
+    var overscroll: ScrollOverscrollState? = nil
 
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
@@ -106,6 +107,7 @@ struct TrailerHero: View {
     @State private var isUserScrolling = false
     @State private var isAutoAdvancing = false
     @State private var wrapRecenterTask: Task<Void, Never>?
+    @State private var wideHeroHeight: CGFloat = 0
 
     private struct HeroLoopSlot: Identifiable {
         let id: Int
@@ -176,6 +178,13 @@ struct TrailerHero: View {
     private var backdropURL: URL? {
         guard let currentItem else { return nil }
         return backdropURL(for: currentItem)
+    }
+
+    /// Extra vertical stretch (as a fraction of the hero height) while the user pulls down.
+    private var pullDownStretch: CGFloat {
+        let pull = min(max(overscroll?.pullDown ?? 0, 0), 240)
+        guard pull > 0, wideHeroHeight > 0 else { return 0 }
+        return pull / wideHeroHeight
     }
 
     private func backdropURL(for item: BaseItemDto) -> URL? {
@@ -370,6 +379,11 @@ struct TrailerHero: View {
             id: currentItem?.zoomTransitionID(isTrailerHero: true) ?? AnyHashable("wideHero-\(activeIndex)"),
             in: namespace
         )
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { _, newHeight in
+            wideHeroHeight = newHeight
+        }
     }
 
     /// Invisible horizontal paging layer that uses nested `ScrollView` directional locking
@@ -448,6 +462,7 @@ struct TrailerHero: View {
             .mask(wideBackdropMask)
             .padding(.top, -topBleed)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scaleEffect(1 + pullDownStretch, anchor: .bottom)
     }
 
     private func wideBackdropLayer(for item: BaseItemDto, isActive: Bool) -> some View {
@@ -462,6 +477,7 @@ struct TrailerHero: View {
         .mask(wideBackdropMask)
         .padding(.top, -topBleed)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scaleEffect(1 + pullDownStretch, anchor: .bottom)
     }
 
     /// Feathers both the leading edge (behind the left title/overview column) and the
@@ -635,10 +651,9 @@ struct TrailerHero: View {
                         Image(systemName: "play.fill")
                         Text("Play")
                     }
-                    .font(.system(size: isWide ? 16 : 17, weight: .semibold, design: .rounded))
+                    .font(.system(size: isWide ? 16 : 15, weight: .semibold, design: .rounded))
                     .foregroundStyle(isWide ? Color.main : .black)
-                    .frame(maxWidth: isWide ? nil : .infinity)
-                    .frame(width: isWide ? 140 : nil, height: isWide ? 44 : 48)
+                    .frame(width: isWide ? 140 : 136, height: isWide ? 44 : 40)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -656,6 +671,12 @@ struct TrailerHero: View {
                     itemName: item.name ?? "item"
                 ) {
                     toggleFavorite(for: item)
+                }
+
+                if isWide, let itemID = item.id {
+                    HeroDetailButton(itemName: item.name ?? "item") {
+                        onOpenDetail(itemID)
+                    }
                 }
             }
         }
@@ -859,11 +880,11 @@ private struct HeroFavoriteButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: isFavorite ? "checkmark" : "plus")
-                .font(.system(size: isWide ? 16 : 17, weight: .semibold))
+                .font(.system(size: isWide ? 16 : 15, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.snappy(duration: 0.25), value: isFavorite)
                 .foregroundStyle(isWide ? Color.mainOpp : .white)
-                .frame(width: isWide ? 44 : 48, height: isWide ? 44 : 48)
+                .frame(width: isWide ? 44 : 40, height: isWide ? 44 : 40)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -884,6 +905,27 @@ private struct HeroFavoriteGlassModifier: ViewModifier {
                 .glassEffect(.clear.interactive(), in: Circle())
                 .environment(\.colorScheme, .dark)
         }
+    }
+}
+
+// MARK: - Detail Button
+
+/// Opens the item's detail screen from the wide hero, alongside the favorite control.
+private struct HeroDetailButton: View {
+    let itemName: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "tv")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.mainOpp)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel("View \(itemName) details")
     }
 }
 

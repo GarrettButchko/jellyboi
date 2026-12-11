@@ -25,6 +25,16 @@ private final class ScrollStateCoordinator {
     var showTitle: Bool = false
 }
 
+/// Reports live pull-down overscroll so headers (like the wide hero) can stretch
+/// their artwork while the user rubber-bands at the top of a scroll view.
+@Observable
+@MainActor
+public final class ScrollOverscrollState {
+    public var pullDown: CGFloat = 0
+
+    public init() {}
+}
+
 private struct HeaderContainer<Header: View>: View {
     let coordinator: ScrollStateCoordinator
     @ViewBuilder let header: (Bool) -> Header
@@ -45,6 +55,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
     private let topInset: CGFloat
     private let bottomInset: CGFloat
     private let preventsTopOverscroll: Bool
+    private let overscroll: ScrollOverscrollState?
     private let header: (Bool) -> Header
     private let content: () -> Content
 
@@ -59,6 +70,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
         preventsTopOverscroll: Bool = false,
+        overscroll: ScrollOverscrollState? = nil,
         @ViewBuilder header: @escaping (_ showTitle: Bool) -> Header,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -67,6 +79,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         self.topInset = topInset
         self.bottomInset = bottomInset
         self.preventsTopOverscroll = preventsTopOverscroll
+        self.overscroll = overscroll
         self.header = header
         self.content = content
     }
@@ -77,6 +90,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
         preventsTopOverscroll: Bool = false,
+        overscroll: ScrollOverscrollState? = nil,
         @ViewBuilder header: @escaping () -> Header,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -86,6 +100,7 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
             topInset: topInset,
             bottomInset: bottomInset,
             preventsTopOverscroll: preventsTopOverscroll,
+            overscroll: overscroll,
             header: { _ in header() },
             content: content
         )
@@ -121,6 +136,14 @@ public struct ScrollToTopScrollView<Content: View, Header: View>: View {
                         isHeaderCollapsed?.wrappedValue = newState.showTitle
                     }
                 }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    max(0, -(geometry.contentOffset.y + geometry.contentInsets.top))
+                } action: { _, newValue in
+                    let clamped = min(newValue, 240)
+                    if overscroll?.pullDown != clamped {
+                        overscroll?.pullDown = clamped
+                    }
+                }
 
                 HeaderContainer(coordinator: coordinator, header: header)
             }
@@ -147,6 +170,7 @@ extension ScrollToTopScrollView where Header == EmptyView {
         topInset: CGFloat = 0,
         bottomInset: CGFloat = 16,
         preventsTopOverscroll: Bool = false,
+        overscroll: ScrollOverscrollState? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
@@ -155,6 +179,7 @@ extension ScrollToTopScrollView where Header == EmptyView {
             topInset: topInset,
             bottomInset: bottomInset,
             preventsTopOverscroll: preventsTopOverscroll,
+            overscroll: overscroll,
             header: { _ in EmptyView() },
             content: content
         )

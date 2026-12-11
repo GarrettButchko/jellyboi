@@ -28,6 +28,7 @@ struct HomeView: View {
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
     @State private var selectedStat: HomeStatCategory?
+    @State private var heroOverscroll = ScrollOverscrollState()
 
     private var usesWideHero: Bool {
         isWideHero ?? false
@@ -49,7 +50,7 @@ struct HomeView: View {
 
                     ScrollToTopScrollView(
                         topInset: (usesWideHero && showsTrailerHero) ? 0 : 8,
-                        preventsTopOverscroll: usesWideHero && showsTrailerHero
+                        overscroll: heroOverscroll
                     ) {
                         LazyVStack(alignment: .leading, spacing: 24) {
                             if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
@@ -92,7 +93,7 @@ struct HomeView: View {
                                         isPageActive: selectedItemID == nil && selectedStat == nil,
                                         onOpenDetail: { itemID in
                                             let item = libraryViewModel.item(for: itemID)
-                                            zoomSourceID = item?.zoomTransitionID(isTrailerHero: true)
+                                            zoomSourceID = usesWideHero ? nil : item?.zoomTransitionID(isTrailerHero: true)
                                             selectedItemID = itemID
                                         },
                                         onActiveItemChange: { index, _ in
@@ -104,7 +105,8 @@ struct HomeView: View {
                                                 )
                                                 libraryViewModel.prefetchPosters(around: index, client: client)
                                             }
-                                        }
+                                        },
+                                        overscroll: heroOverscroll
                                     )
                                     .transition(.opacity)
                                 }
@@ -154,15 +156,14 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .ignoresSafeArea(edges: usesWideHero ? .horizontal : [])
-                    .refreshable {
-                        if let client = serverViewModel.client {
-                            await viewModel.refresh(using: client)
-                        }
-                    }
                     .navigationDestination(item: $selectedItemID) { itemID in
                         if let item = libraryViewModel.item(for: itemID) {
-                            MediaDetailView(item: item)
-                                .navigationTransition(.zoom(sourceID: zoomSourceID ?? item.zoomTransitionID(), in: zoomTransition))
+                            if let zoomSourceID {
+                                MediaDetailView(item: item)
+                                    .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomTransition))
+                            } else {
+                                MediaDetailView(item: item)
+                            }
                         }
                     }
                     .navigationDestination(item: $selectedStat) { stat in
