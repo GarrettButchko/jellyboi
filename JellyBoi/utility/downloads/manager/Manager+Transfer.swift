@@ -95,8 +95,11 @@ extension DownloadManager {
             }
 
             let rawContainer = item.container?.lowercased() ?? "mp4"
-            let safeContainer = rawContainer.isEmpty ? "mp4" : rawContainer
-            let finalContainer = ApplePlayableContainer.supports(safeContainer) ? safeContainer : "mp4"
+            let firstContainer = rawContainer.split(separator: ",").first.map(String.init) ?? rawContainer
+            let sanitized = firstContainer
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let finalContainer = sanitized.isEmpty ? "mp4" : sanitized
             let leaf = DownloadEntry(
                 id: itemID,
                 info: DownloadInfo(fileName: "\(itemID).\(finalContainer)")
@@ -378,72 +381,19 @@ extension DownloadManager {
         }
 
         let destinationURL = storage.downloadsDirectory.appendingPathComponent(leaf.fileName)
-        let libraryItem = library[itemID]
-        let rawContainer = libraryItem?.container?.lowercased() ?? ""
-        let isRawNative = ApplePlayableContainer.supports(rawContainer)
         let itemTitle = leaf.displayTitle(using: library)
-        let itemBytesDownloaded = progress[itemID]?.bytesWritten ?? 0
-        let targetAspect = libraryItem?.mediaStreams?.first(where: { $0.type == .video })?.aspectRatio
-            ?? libraryItem?.mediaSources?.compactMap(\.mediaStreams).flatMap { $0 }.first(where: { $0.type == .video })?.aspectRatio
-            ?? libraryItem?.aspectRatio
-        let simulateRemuxFailure: Bool = {
-            #if DEBUG
-            return debugSettings?.simulateRemuxFailure == true
-            #else
-            return false
-            #endif
-        }()
 
         mutateLeaf(id: itemID) { entry in
-            entry.info?.status = isRawNative ? .finalizing : .converting
+            entry.info?.status = .finalizing
         }
-        let clampedFraction = min(max(progress[itemID]?.fraction ?? 0, 0), 1)
-        var currentProgress = progress[itemID] ?? TransferProgress()
-        currentProgress.fraction = clampedFraction
-        currentProgress.eta = nil
-        progress[itemID] = currentProgress
         refreshDerivedState()
 
-        #if os(iOS)
-        var backgroundTaskID = UIBackgroundTaskIdentifier.invalid
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "com.jellyboi.finalize-\(itemID)") {
-            AppLogger.warning("Background task expired while post-processing '\(itemTitle)'")
-            UIApplication.shared.endBackgroundTask(backgroundTaskID)
-            backgroundTaskID = .invalid
-        }
-        let capturedBackgroundTaskID = backgroundTaskID
-        #endif
-
         Task.detached(priority: .utility) { [weak self] in
-            defer {
-                #if os(iOS)
-                if capturedBackgroundTaskID != .invalid {
-                    Task { @MainActor in
-                        UIApplication.shared.endBackgroundTask(capturedBackgroundTaskID)
-                    }
-                }
-                #endif
-            }
-
             do {
-                let fileSize = try await DownloadPostProcessor.processDownloadedFile(
+                let fileSize = try DownloadPostProcessor.processDownloadedFile(
                     itemTitle: itemTitle,
                     tempLocation: stagedLocation,
-                    destinationURL: destinationURL,
-                    rawContainer: rawContainer,
-                    targetAspect: targetAspect,
-                    itemBytesDownloaded: itemBytesDownloaded,
-                    simulateRemuxFailure: simulateRemuxFailure,
-                    onStateChange: { status in
-                        Task { @MainActor [weak self] in
-                            self?.updateState(itemID: itemID, status: status)
-                        }
-                    },
-                    onProgress: { prog in
-                        Task { @MainActor [weak self] in
-                            self?.updateFinalizingProgress(itemID: itemID, progress: prog)
-                        }
-                    }
+                    destinationURL: destinationURL
                 )
                 await MainActor.run { [weak self] in
                     self?.finishItemCompleted(itemID: itemID, fileSize: fileSize)
@@ -522,36 +472,8 @@ extension DownloadManager {
 
     private func updateState(itemID: String, status: DownloadStatus) {
         guard mutateLeaf(id: itemID, { $0.info?.status = status }) else { return }
-        if status == .converting {
-            progress[itemID]?.eta = nil
-            progressTracker.startConversion(itemID: itemID)
-        }
         refreshDerivedState()
         updateLiveActivity()
-    }
-
-    private func updateFinalizingProgress(itemID: String, progress rawProgress: Double) {
-        guard let leaf = leafEntry(for: itemID)?.entry,
-              leaf.status == .converting || leaf.status == .finalizing else { return }
-
-        let current = progress[itemID] ?? TransferProgress()
-        let result = progressTracker.calculateConversionProgress(
-            itemID: itemID,
-            progress: rawProgress,
-            previousProgress: current.fraction,
-            previousETA: current.eta
-        )
-
-        if result.shouldUpdate {
-            var updated = current
-            updated.fraction = result.progress
-            if let eta = result.eta { updated.eta = eta }
-            progress[itemID] = updated
-            if leaf.status != .converting {
-                mutateLeaf(id: itemID) { $0.info?.status = .converting }
-            }
-            updateLiveActivity()
-        }
     }
 
     private func finishItemCompleted(itemID: String, fileSize: Int64) {

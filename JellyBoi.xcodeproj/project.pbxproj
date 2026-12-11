@@ -8,18 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		2114B68D303BDCEF006F4D0E /* ScalingHeaderScrollView in Frameworks */ = {isa = PBXBuildFile; productRef = 2114B68C303BDCEF006F4D0E /* ScalingHeaderScrollView */; };
+		2135CFBF30CC5AB40012F18F /* VLCKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2135CFBE30CC5AB40012F18F /* VLCKit */; };
 		2161FFC33087D4CD00196CDF /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2161FFC23087D4CD00196CDF /* WidgetKit.framework */; };
 		2161FFC53087D4CD00196CDF /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2161FFC43087D4CD00196CDF /* SwiftUI.framework */; };
 		2161FFD23087D4CE00196CDF /* JellyBoiWidgetExtensionExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2161FFC13087D4CD00196CDF /* JellyBoiWidgetExtensionExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		21707810303647640055889C /* JellyfinAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 2170780F303647640055889C /* JellyfinAPI */; };
 		217079C63036C0750055889C /* SDWebImageSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = 217079C53036C0750055889C /* SDWebImageSwiftUI */; };
 		2186FE37303B5B5A009D8CCA /* MarqueeText in Frameworks */ = {isa = PBXBuildFile; productRef = 2186FE36303B5B5A009D8CCA /* MarqueeText */; };
-		21904C653080539400A60304 /* Libavformat in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C643080539400A60304 /* Libavformat */; };
-		21904C673080539C00A60304 /* Libavcodec in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C663080539C00A60304 /* Libavcodec */; };
-		21904C69308053A200A60304 /* Libavutil in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C68308053A200A60304 /* Libavutil */; };
-		21904C713080550000A60304 /* Libswresample in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C703080550000A60304 /* Libswresample */; };
-		21904C733080550000A60304 /* libzvbi in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C723080550000A60304 /* libzvbi */; };
-		21904C743080550000A60304 /* Libswscale in Frameworks */ = {isa = PBXBuildFile; productRef = 21904C753080550000A60304 /* Libswscale */; };
 		21B565F330CB3F88006AE8FC /* BaseColors in Frameworks */ = {isa = PBXBuildFile; productRef = 21B565F230CB3F88006AE8FC /* BaseColors */; };
 		21B6C65D30CB3F8900D6AF1E /* LoggingKit in Frameworks */ = {isa = PBXBuildFile; productRef = 21B6C65C30CB3F8900D6AF1E /* LoggingKit */; };
 		21DEF74A30CB3F89000F6978 /* StatusOverlayKit in Frameworks */ = {isa = PBXBuildFile; productRef = 21DEF74930CB3F89000F6978 /* StatusOverlayKit */; };
@@ -115,18 +110,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				2186FE37303B5B5A009D8CCA /* MarqueeText in Frameworks */,
+				2135CFBF30CC5AB40012F18F /* VLCKit in Frameworks */,
 				21B6C65D30CB3F8900D6AF1E /* LoggingKit in Frameworks */,
 				21DEF74A30CB3F89000F6978 /* StatusOverlayKit in Frameworks */,
-				21904C653080539400A60304 /* Libavformat in Frameworks */,
-				21904C673080539C00A60304 /* Libavcodec in Frameworks */,
 				217079C63036C0750055889C /* SDWebImageSwiftUI in Frameworks */,
 				21707810303647640055889C /* JellyfinAPI in Frameworks */,
 				2114B68D303BDCEF006F4D0E /* ScalingHeaderScrollView in Frameworks */,
 				21B565F330CB3F88006AE8FC /* BaseColors in Frameworks */,
-				21904C69308053A200A60304 /* Libavutil in Frameworks */,
-				21904C713080550000A60304 /* Libswresample in Frameworks */,
-				21904C733080550000A60304 /* libzvbi in Frameworks */,
-				21904C743080550000A60304 /* Libswscale in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,15 +200,10 @@
 				217079C53036C0750055889C /* SDWebImageSwiftUI */,
 				2186FE36303B5B5A009D8CCA /* MarqueeText */,
 				2114B68C303BDCEF006F4D0E /* ScalingHeaderScrollView */,
-				21904C643080539400A60304 /* Libavformat */,
-				21904C663080539C00A60304 /* Libavcodec */,
-				21904C68308053A200A60304 /* Libavutil */,
-				21904C703080550000A60304 /* Libswresample */,
-				21904C723080550000A60304 /* libzvbi */,
-				21904C753080550000A60304 /* Libswscale */,
 				21B565F230CB3F88006AE8FC /* BaseColors */,
 				21B6C65C30CB3F8900D6AF1E /* LoggingKit */,
 				21DEF74930CB3F89000F6978 /* StatusOverlayKit */,
+				2135CFBE30CC5AB40012F18F /* VLCKit */,
 			);
 			productName = JellyBoi;
 			productReference = 217077FA303646DD0055889C /* JellyBoi.app */;
@@ -256,10 +241,10 @@
 				217079C43036C0750055889C /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */,
 				2186FE35303B5B5A009D8CCA /* XCRemoteSwiftPackageReference "MarqueeText" */,
 				2114B68B303BDCEF006F4D0E /* XCRemoteSwiftPackageReference "ScalingHeaderScrollView" */,
-				21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */,
 				21B565F130CB3F88006AE8FC /* XCRemoteSwiftPackageReference "base-colors" */,
 				21B6C65B30CB3F8900D6AF1E /* XCRemoteSwiftPackageReference "logging-kit" */,
 				21DEF74830CB3F89000F6978 /* XCRemoteSwiftPackageReference "status-overlay-kit" */,
+				2135CFBD30CC5AB40012F18F /* XCRemoteSwiftPackageReference "vlckit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 217077FB303646DD0055889C /* Products */;
@@ -673,6 +658,14 @@
 				minimumVersion = 3.0.0;
 			};
 		};
+		2135CFBD30CC5AB40012F18F /* XCRemoteSwiftPackageReference "vlckit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/videolan/vlckit.git";
+			requirement = {
+				branch = master;
+				kind = branch;
+			};
+		};
 		2170780E303647640055889C /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jellyfin/jellyfin-sdk-swift";
@@ -713,14 +706,6 @@
 				kind = branch;
 			};
 		};
-		21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/kingslay/FFmpegKit.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 9.0.2;
-			};
-		};
 		21DEF74830CB3F89000F6978 /* XCRemoteSwiftPackageReference "status-overlay-kit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/GarrettButchko/status-overlay-kit.git";
@@ -737,6 +722,11 @@
 			package = 2114B68B303BDCEF006F4D0E /* XCRemoteSwiftPackageReference "ScalingHeaderScrollView" */;
 			productName = ScalingHeaderScrollView;
 		};
+		2135CFBE30CC5AB40012F18F /* VLCKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2135CFBD30CC5AB40012F18F /* XCRemoteSwiftPackageReference "vlckit" */;
+			productName = VLCKit;
+		};
 		2170780F303647640055889C /* JellyfinAPI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 2170780E303647640055889C /* XCRemoteSwiftPackageReference "jellyfin-sdk-swift" */;
@@ -751,36 +741,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 2186FE35303B5B5A009D8CCA /* XCRemoteSwiftPackageReference "MarqueeText" */;
 			productName = MarqueeText;
-		};
-		21904C643080539400A60304 /* Libavformat */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libavformat;
-		};
-		21904C663080539C00A60304 /* Libavcodec */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libavcodec;
-		};
-		21904C68308053A200A60304 /* Libavutil */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libavutil;
-		};
-		21904C703080550000A60304 /* Libswresample */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libswresample;
-		};
-		21904C723080550000A60304 /* libzvbi */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = libzvbi;
-		};
-		21904C753080550000A60304 /* Libswscale */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 21CA290A307895C300F6E4B7 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libswscale;
 		};
 		21B565F230CB3F88006AE8FC /* BaseColors */ = {
 			isa = XCSwiftPackageProductDependency;

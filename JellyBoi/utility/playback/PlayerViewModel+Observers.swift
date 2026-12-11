@@ -8,191 +8,96 @@
 import Foundation
 import SwiftUI
 import AVFoundation
-import CoreMedia
+import MediaPlayer
 import JellyfinAPI
 import LoggingKit
+import SDWebImage
+import VLCKit
 
 extension PlayerViewModel {
 
-    // MARK: - Player & Item Observation Setup
+    // MARK: - Engine Wiring
 
-    func setupPlayerObservations() {
-        guard let player else { return }
-        teardownItemObservations()
-
-        // Periodic time observer for playback reporting, buffer telemetry, and active UpNext countdown ticks
-        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
-        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            MainActor.assumeIsolated {
-                guard let self, let currentItem = self.player?.currentItem else { return }
-                let durationSeconds = currentItem.duration.seconds
-                guard durationSeconds.isFinite, durationSeconds > 0 else { return }
-
-                let currentSeconds = time.seconds
-                let isPaused = self.player?.timeControlStatus == .paused
-
-                self.reporter.handlePeriodicTick(
-                    currentSeconds: currentSeconds,
-                    durationSeconds: durationSeconds,
-                    isPaused: isPaused
-                )
-
-                self.logBufferTelemetryIfNeeded(currentSeconds: currentSeconds, currentItem: currentItem)
-
-                // Register the UpNext boundary observer lazily if duration was initially indefinite (e.g. HLS transcode)
-                if self.upNextBoundaryObserverToken == nil, self.nextItem != nil, !self.isDismissed {
-                    self.configureUpNextBoundaryObserver(for: currentItem)
-                }
-
-                if self.upNextState.isVisible {
-                    self.updateUpNextOverlay(currentSeconds: currentSeconds, durationSeconds: durationSeconds)
-                }
-            }
+    func wireEngine() {
+        engine.onTimeUpdate = { [weak self] current, duration, isPaused in
+            self?.handleEngineTime(current: current, duration: duration, isPaused: isPaused)
         }
-
-        // One-shot boundary time observer to catch first-frame playback progression
-        let initialSeconds = BaseItemDto.seconds(fromTicks: reporter.lastKnownPositionTicks)
-        let firstFrameBoundary = CMTime(seconds: max(0.05, initialSeconds + 0.05), preferredTimescale: 600)
-        firstFrameBoundaryObserverToken = player.addBoundaryTimeObserver(
-            forTimes: [NSValue(time: firstFrameBoundary)],
-            queue: .main
-        ) { [weak self] in
-            MainActor.assumeIsolated {
-                self?.markFirstFrameRendered()
-            }
+        engine.onStateChange = { [weak self] state in
+            self?.handleEngineState(state)
         }
-
-        // Un-mute observer to prevent silent switch / route change mute bugs
-        var lastNonZeroVolume: Float = 1.0
-        muteObserver = player.observe(\.isMuted, options: [.new]) { player, _ in
-            if player.isMuted {
-                if player.volume > 0.0 {
-                    lastNonZeroVolume = player.volume
-                }
-                player.isMuted = false
-                player.volume = lastNonZeroVolume > 0.0 ? lastNonZeroVolume : 1.0
-            }
+        engine.onFirstFrame = { [weak self] in
+            self?.markFirstFrameRendered()
         }
-
-        // When item finishes playing to the end, mark completed and automatically advance to next item
-        endObserverToken = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let self,
-                      let endedItem = notification.object as? AVPlayerItem,
-                      endedItem === self.player?.currentItem else { return }
-                self.reporter.handleNaturalCompletion()
-                Task { @MainActor [weak self] in
-                    await self?.playNextItem()
-                }
-            }
-        }
-
-        // Report debounced seek positions when the user scrubs, and re-evaluate UpNext visibility
-        timeJumpedObserverToken = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.timeJumpedNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            MainActor.assumeIsolated {
-                guard let self,
-                      let jumpedItem = notification.object as? AVPlayerItem,
-                      jumpedItem === self.player?.currentItem else { return }
-                let positionSeconds = jumpedItem.currentTime().seconds
-                let durationSeconds = jumpedItem.duration.seconds
-                let isPaused = self.player?.timeControlStatus == .paused
-                self.reporter.handleUserSeek(
-                    positionSeconds: positionSeconds,
-                    durationSeconds: durationSeconds,
-                    isPaused: isPaused
-                )
-                self.refreshUpNextOverlayFromCurrentTime()
-            }
-        }
-
-        // Observe currentItem status to populate available subtitle tracks and configure UpNext boundary once ready
-        if let currentItem = player.currentItem {
-            itemStatusObserver = currentItem.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                if item.status == .failed {
-                    AppLogger.error("Player item failed with error: \(item.error?.localizedDescription ?? "unknown error")")
-                }
-                guard item.status == .readyToPlay else { return }
-                Task { @MainActor [weak self] in
-                    guard let self, item === self.player?.currentItem else { return }
-                    self.logReadyToPlayIfNeeded()
-                    self.configureUpNextBoundaryObserver(for: item)
-                    await self.loadLegibleOptions()
-                }
-            }
-        }
-
-        // Report playback start/pause/resume transitions and fallback for audio-only items
-        timeControlStatusObserver = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            let status = player.timeControlStatus
+        engine.onEnded = { [weak self] in
+            guard let self else { return }
+            AppLogger.info("libVLC reached end of media for item '\(self.itemID)'")
+            self.reporter.handleNaturalCompletion()
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                switch status {
-                case .playing:
-                    if self.reporter.state == .notReported {
-                        self.reporter.handlePlaybackStarted(isPaused: false)
-                    } else {
-                        self.reporter.handlePauseStateChanged(isPaused: false)
-                    }
-                    if !self.firstFrameRendered {
-                        let hasVideo = self.player?.currentItem?.tracks.contains(where: { $0.assetTrack?.mediaType == .video }) ?? true
-                        if !hasVideo {
-                            self.markFirstFrameRendered()
-                        }
-                    }
-                case .paused:
-                    self.reporter.handlePauseStateChanged(isPaused: true)
-                case .waitingToPlayAtSpecifiedRate:
-                    // Buffering/stalling is not a user pause.
-                    break
-                @unknown default:
-                    break
-                }
+                await self?.playNextItem()
             }
+        }
+        engine.onTracksChanged = { [weak self] in
+            self?.refreshTrackLists()
+        }
+        engine.onError = { [weak self] message in
+            self?.setPlaybackError(message)
         }
     }
 
-    // MARK: - Up Next Boundary Observation
+    // MARK: - Time & State Events
 
-    func configureUpNextBoundaryObserver(for currentItem: AVPlayerItem) {
-        if let token = upNextBoundaryObserverToken {
-            player?.removeTimeObserver(token)
-            upNextBoundaryObserverToken = nil
-        }
-        guard let player, nextItem != nil else { return }
+    func handleEngineTime(current: Double, duration: Double, isPaused: Bool) {
+        guard duration > 0 else { return }
 
-        let durationSeconds = currentItem.duration.seconds
-        guard durationSeconds.isFinite, durationSeconds > 0 else { return }
+        reporter.handlePeriodicTick(
+            currentSeconds: current,
+            durationSeconds: duration,
+            isPaused: isPaused
+        )
 
-        let thresholdSeconds = max(0, durationSeconds - 30.0)
-        let thresholdTime = CMTime(seconds: thresholdSeconds, preferredTimescale: 600)
-        upNextBoundaryObserverToken = player.addBoundaryTimeObserver(
-            forTimes: [NSValue(time: thresholdTime)],
-            queue: .main
-        ) { [weak self] in
-            MainActor.assumeIsolated {
-                self?.refreshUpNextOverlayFromCurrentTime()
-            }
+        logBufferTelemetryIfNeeded(currentSeconds: current, durationSeconds: duration)
+
+        if upNextState.isVisible || nextItem != nil {
+            updateUpNextOverlay(currentSeconds: current, durationSeconds: duration)
         }
 
-        // Evaluate current time in case playback started/resumed inside the final 30s
-        refreshUpNextOverlayFromCurrentTime()
+        updateNowPlayingElapsed(current: current, duration: duration)
     }
+
+    func handleEngineState(_ state: VLCMediaPlayerState) {
+        switch state {
+        case .playing:
+            if reporter.state == .notReported {
+                reporter.handlePlaybackStarted(isPaused: false)
+            } else {
+                reporter.handlePauseStateChanged(isPaused: false)
+            }
+            logReadyToPlayIfNeeded()
+            updateNowPlaying(rate: 1)
+        case .paused:
+            reporter.handlePauseStateChanged(isPaused: true)
+            updateNowPlaying(rate: 0)
+        case .opening:
+            break
+        case .stopped, .stopping:
+            updateNowPlaying(rate: 0)
+        case .error:
+            reporter.handlePauseStateChanged(isPaused: true)
+        case .nothingSpecial:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    // MARK: - Up Next
 
     func refreshUpNextOverlayFromCurrentTime() {
-        guard let player, let currentItem = player.currentItem else { return }
-        let durationSeconds = currentItem.duration.seconds
-        guard durationSeconds.isFinite, durationSeconds > 0 else { return }
-        let currentSeconds = player.currentTime().seconds
-        guard currentSeconds.isFinite else { return }
-        updateUpNextOverlay(currentSeconds: currentSeconds, durationSeconds: durationSeconds)
+        guard engine.duration > 0 else { return }
+        updateUpNextOverlay(
+            currentSeconds: engine.currentTime,
+            durationSeconds: engine.duration
+        )
     }
 
     func updateUpNextOverlay(currentSeconds: Double, durationSeconds: Double) {
@@ -214,34 +119,99 @@ extension PlayerViewModel {
         }
     }
 
-    // MARK: - Teardown
+    // MARK: - Now Playing & Remote Commands
 
-    func teardownItemObservations() {
-        if let token = timeObserverToken {
-            player?.removeTimeObserver(token)
-            timeObserverToken = nil
+    func configureNowPlaying() {
+        guard let item = currentItem else { return }
+        clearNowPlaying()
+
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item.playbackTitle,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0
+        ]
+        if let subtitle = item.playbackSubtitle {
+            info[MPMediaItemPropertyArtist] = subtitle
         }
-        if let token = firstFrameBoundaryObserverToken {
-            player?.removeTimeObserver(token)
-            firstFrameBoundaryObserverToken = nil
+        if let ticks = item.runTimeTicks {
+            info[MPMediaItemPropertyPlaybackDuration] = BaseItemDto.seconds(fromTicks: Int(ticks))
         }
-        if let token = upNextBoundaryObserverToken {
-            player?.removeTimeObserver(token)
-            upNextBoundaryObserverToken = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = nextItem != nil
+
+        nowPlayingCommandTokens = [
+            center.playCommand.addTarget { [weak self] _ in
+                Task { @MainActor [weak self] in self?.engine.play() }
+                return .success
+            },
+            center.pauseCommand.addTarget { [weak self] _ in
+                Task { @MainActor [weak self] in self?.engine.pause() }
+                return .success
+            },
+            center.togglePlayPauseCommand.addTarget { [weak self] _ in
+                Task { @MainActor [weak self] in self?.engine.togglePlayPause() }
+                return .success
+            },
+            center.nextTrackCommand.addTarget { [weak self] _ in
+                Task { @MainActor [weak self] in await self?.playNextItem() }
+                return .success
+            }
+        ]
+
+        #if canImport(UIKit)
+        if let artworkURL = item.artworkURLs(client: clientReference).first {
+            Task { [weak self] in
+                let result = await SDWebImageManager.shared.loadImageResultAsync(
+                    for: artworkURL,
+                    options: [.continueInBackground]
+                )
+                guard let data = result.data ?? result.image?.jpegData(compressionQuality: 0.85),
+                      let image = UIImage(data: data) else { return }
+                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                await MainActor.run {
+                    guard let self, !self.isCleanedUp else { return }
+                    var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                    info[MPMediaItemPropertyArtwork] = artwork
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+                }
+            }
         }
-        if let endToken = endObserverToken {
-            NotificationCenter.default.removeObserver(endToken)
-            endObserverToken = nil
+        #endif
+    }
+
+    func updateNowPlaying(rate: Double) {
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPNowPlayingInfoPropertyPlaybackRate] = rate
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    func updateNowPlayingElapsed(current: Double, duration: Double) {
+        guard Date().timeIntervalSince(lastNowPlayingUpdate) >= 1 else { return }
+        lastNowPlayingUpdate = Date()
+
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = current
+        info[MPNowPlayingInfoPropertyPlaybackRate] = engine.isPlaying ? 1.0 : 0.0
+        if duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
         }
-        if let jumpToken = timeJumpedObserverToken {
-            NotificationCenter.default.removeObserver(jumpToken)
-            timeJumpedObserverToken = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    func clearNowPlaying() {
+        let center = MPRemoteCommandCenter.shared()
+        for token in nowPlayingCommandTokens {
+            center.playCommand.removeTarget(token)
+            center.pauseCommand.removeTarget(token)
+            center.togglePlayPauseCommand.removeTarget(token)
+            center.nextTrackCommand.removeTarget(token)
         }
-        muteObserver?.invalidate()
-        muteObserver = nil
-        itemStatusObserver?.invalidate()
-        itemStatusObserver = nil
-        timeControlStatusObserver?.invalidate()
-        timeControlStatusObserver = nil
+        nowPlayingCommandTokens = []
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

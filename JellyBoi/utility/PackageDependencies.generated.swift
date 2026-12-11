@@ -41,12 +41,6 @@ public enum PackageDependencies {
             url: URL(string: "https://github.com/GarrettButchko/base-colors")
         ),
         DependencyItem(
-            id: "ffmpegkit",
-            name: "Ffmpegkit",
-            version: "9.0.2",
-            url: URL(string: "https://github.com/kingslay/FFmpegKit")
-        ),
-        DependencyItem(
             id: "get",
             name: "Get",
             version: "2.2.1",
@@ -123,6 +117,12 @@ public enum PackageDependencies {
             name: "Swift System",
             version: "1.8.1",
             url: URL(string: "https://github.com/apple/swift-system")
+        ),
+        DependencyItem(
+            id: "vlckit",
+            name: "Vlckit",
+            version: "master",
+            url: URL(string: "https://github.com/videolan/vlckit")
         ),
     ]
 }

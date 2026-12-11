@@ -1,5 +1,5 @@
 {
-  "originHash" : "1d29cc69b879ea0650e87fd23df56f55c3d0688f3f03b6e5e7134c7073f31cda",
+  "originHash" : "eef241ed6111453e1abf088d610a7aa1b27c58a89e69434b57f1a0dda0401273",
   "pins" : [
     {
       "identity" : "base-colors",
@@ -8,15 +8,6 @@
       "state" : {
         "branch" : "main",
         "revision" : "236bd35b9b7fd3021d07c9424fb45cc9ec9f584d"
-      }
-    },
-    {
-      "identity" : "ffmpegkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kingslay/FFmpegKit.git",
-      "state" : {
-        "revision" : "20e3ba2a4c36978fed7b12a56839fadd92e901ea",
-        "version" : "9.0.2"
       }
     },
     {
@@ -134,6 +125,15 @@
       "state" : {
         "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
         "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "vlckit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/videolan/vlckit.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "84c293abe04ffdbeba8a2de9cab5f199be2cbebd"
       }
     }
   ],

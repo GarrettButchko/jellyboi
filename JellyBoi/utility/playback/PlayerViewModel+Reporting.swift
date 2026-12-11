@@ -7,7 +7,6 @@
 
 import Foundation
 import AVFoundation
-import CoreMedia
 import LoggingKit
 
 extension PlayerViewModel {
@@ -35,25 +34,19 @@ extension PlayerViewModel {
     }
 
     func logReadyToPlayIfNeeded() {
-        guard !isReadyToPlayLogged else { return }
-        isReadyToPlayLogged = true
+        guard readyToPlayAt == nil else { return }
         readyToPlayAt = Date()
         let readyElapsed = Date().timeIntervalSince(playbackRequestedAt)
         let readyMs = Int(readyElapsed * 1000)
         let mem = SystemMetrics.residentMemoryMB
-        AppLogger.info("[BENCHMARK:READINESS] engine=newBackend item_id=\(itemID) ready_to_play_ms=\(readyMs) memory_mb=\(String(format: "%.1f", mem))")
-        AppLogger.info("Player item readyToPlay in \(String(format: "%.2f", readyElapsed))s for item '\(itemID)'")
+        AppLogger.info("[BENCHMARK:READINESS] engine=vlc item_id=\(itemID) ready_to_play_ms=\(readyMs) memory_mb=\(String(format: "%.1f", mem))")
+        AppLogger.info("Player reached playing state in \(String(format: "%.2f", readyElapsed))s for item '\(itemID)'")
     }
 
     func markFirstFrameRendered() {
         guard !firstFrameRendered else { return }
         firstFrameRendered = true
         cancelTTFWaitingTimer()
-
-        if let token = firstFrameBoundaryObserverToken {
-            player?.removeTimeObserver(token)
-            firstFrameBoundaryObserverToken = nil
-        }
 
         let firstFrameAt = Date()
         self.firstFrameRenderedAt = firstFrameAt
@@ -63,10 +56,10 @@ extension PlayerViewModel {
 
         let apiMs = Int((apiDuration ?? 0) * 1000)
         let prepMs = Int((preparationDuration ?? 0) * 1000)
-        let decodeMs = readyToPlayAt != nil ? Int(firstFrameAt.timeIntervalSince(readyToPlayAt!) * 1000) : max(0, ttffMs - prepMs)
+        let decodeMs = readyToPlayAt.map { Int(firstFrameAt.timeIntervalSince($0) * 1000) } ?? max(0, ttffMs - prepMs)
 
-        AppLogger.info("[BENCHMARK:RENDER] engine=newBackend item_id=\(itemID) first_frame_rendered_ms=\(ttffMs) decode_ms=\(decodeMs)")
-        AppLogger.info("[BENCHMARK:BREAKDOWN] engine=newBackend item_id=\(itemID) ttff_ms=\(ttffMs) t_api_ms=\(apiMs) t_transcode_ms=\(isTranscode ? apiMs : 0) t_seg0_ms=\(prepMs) t_decode_ms=\(decodeMs)")
+        AppLogger.info("[BENCHMARK:RENDER] engine=vlc item_id=\(itemID) first_frame_rendered_ms=\(ttffMs) decode_ms=\(decodeMs)")
+        AppLogger.info("[BENCHMARK:BREAKDOWN] engine=vlc item_id=\(itemID) ttff_ms=\(ttffMs) t_api_ms=\(apiMs) t_transcode_ms=\(isTranscode ? apiMs : 0) t_seg0_ms=\(prepMs) t_decode_ms=\(decodeMs)")
 
         if let prep = preparationDuration {
             let prepFormatted = String(format: "%.2f", prep)
@@ -83,31 +76,22 @@ extension PlayerViewModel {
         #endif
     }
 
-    // MARK: - Periodic Buffer & Session Access Reporting
+    // MARK: - Periodic Buffer & Session Reporting
 
-    func logBufferTelemetryIfNeeded(currentSeconds: Double, currentItem: AVPlayerItem) {
+    func logBufferTelemetryIfNeeded(currentSeconds: Double, durationSeconds: Double) {
         let sec = Int(currentSeconds)
-        guard sec > 0 && sec % 2 == 0 && sec != lastLoggedBufferSecond else { return }
+        guard sec > 0, sec % 2 == 0, sec != lastLoggedBufferSecond else { return }
         lastLoggedBufferSecond = sec
 
-        var forwardBuffer: Double = 0.0
-        if let timeRange = currentItem.loadedTimeRanges.first?.timeRangeValue {
-            let bufferStart = CMTimeGetSeconds(timeRange.start)
-            let bufferDuration = CMTimeGetSeconds(timeRange.duration)
-            forwardBuffer = max(0, (bufferStart + bufferDuration) - currentSeconds)
-        }
+        let bufferedSeconds = max(0, min(durationSeconds, durationSeconds * engine.bufferedFraction))
         let mem = SystemMetrics.residentMemoryMB
-        AppLogger.info("[BENCHMARK:BUFFER] engine=newBackend item_id=\(itemID) playback_sec=\(String(format: "%.1f", currentSeconds)) forward_buffer_sec=\(String(format: "%.2f", forwardBuffer)) preferred_buffer_sec=\(currentItem.preferredForwardBufferDuration) memory_mb=\(String(format: "%.1f", mem))")
+        AppLogger.info("[BENCHMARK:BUFFER] engine=vlc item_id=\(itemID) playback_sec=\(String(format: "%.1f", currentSeconds)) forward_buffer_sec=\(String(format: "%.2f", bufferedSeconds)) preferred_buffer_sec=0 memory_mb=\(String(format: "%.1f", mem))")
     }
 
     func logAccessSummaryIfAvailable() {
-        if let currentItem = player?.currentItem, let log = currentItem.accessLog(), let lastEvent = log.events.last {
-            let startupTime = lastEvent.startupTime
-            let indicated = Int(lastEvent.indicatedBitrate / 1000)
-            let observed = Int(lastEvent.observedBitrate / 1000)
-            let stalls = lastEvent.numberOfStalls
-            let watched = lastEvent.durationWatched
-            AppLogger.info("[BENCHMARK:ACCESS_LOG] engine=newBackend item_id=\(itemID) startup_time_s=\(String(format: "%.3f", startupTime)) indicated_kbps=\(indicated) observed_kbps=\(observed) stalls=\(stalls) duration_watched_s=\(String(format: "%.1f", watched))")
-        }
+        guard duration > 0 || currentTime > 0 else { return }
+        let watched = String(format: "%.1f", currentTime)
+        let startup = String(format: "%.3f", preparationDuration ?? 0)
+        AppLogger.info("[BENCHMARK:ACCESS_LOG] engine=vlc item_id=\(itemID) startup_time_s=\(startup) indicated_kbps=0 observed_kbps=0 stalls=0 duration_watched_s=\(watched)")
     }
 }

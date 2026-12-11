@@ -55,7 +55,6 @@ public final class DebugSettings {
     // MARK: - Downloads & Offline Playback
     public var showPlaybackDebugOverlay = false
     public var forceStreamFallback = false
-    public var simulateRemuxFailure = false
 
     // MARK: - Performance & Diagnostics
     public var showFPSCounter = false
@@ -97,7 +96,6 @@ public final class DebugSettings {
         // Downloads & Playback
         if showPlaybackDebugOverlay { count += 1 }
         if forceStreamFallback { count += 1 }
-        if simulateRemuxFailure { count += 1 }
         // Performance
         if showFPSCounter { count += 1 }
         return count
@@ -142,7 +140,6 @@ public final class DebugSettings {
 
         showPlaybackDebugOverlay = false
         forceStreamFallback = false
-        simulateRemuxFailure = false
 
         showFPSCounter = false
     }
@@ -258,11 +255,10 @@ public struct DebugSettingsView: View {
             Section {
                 Toggle("Show Playback Info HUD", isOn: $debugSettings.showPlaybackDebugOverlay)
                 Toggle("Force Streaming (Bypass Local File)", isOn: $debugSettings.forceStreamFallback)
-                Toggle("Simulate Remux Failure", isOn: $debugSettings.simulateRemuxFailure)
             } header: {
                 Label("Downloads & Offline Playback", systemImage: "arrow.down.circle")
             } footer: {
-                Text("Displays video/audio track diagnostics on top of the player, forces server streaming even if a local file exists, or tests remuxing error handling.")
+                Text("Displays video/audio track diagnostics on top of the player, or forces server streaming even if a local file exists.")
             }
 
             // MARK: - Performance & Diagnostics

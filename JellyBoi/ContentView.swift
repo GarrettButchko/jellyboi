@@ -94,74 +94,63 @@ struct ContentView: View {
                 playbackManager.stop()
             }
         ) { playerVM in
-            if let player = playerVM.player {
-                ZStack(alignment: .topLeading) {
-                    NativePlayerView(
-                        player: player,
-                        onControlsVisibilityChanged: { isVisible in
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                playerVM.areControlsVisible = isVisible
+            ZStack(alignment: .topLeading) {
+                CustomPlayerView(viewModel: playerVM) {
+                    playbackManager.stop()
+                }
+                .ignoresSafeArea()
+
+                #if DEBUG
+                if debugSettings.showPlaybackDebugOverlay {
+                    Text(playerVM.playbackDiagnosticSummary)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.top, 50)
+                        .padding(.leading, 16)
+                        .allowsHitTesting(false)
+                }
+                #endif
+
+                if playerVM.upNextState.isVisible, playerVM.nextItem != nil {
+                    UpNextOverlayView(
+                        state: playerVM.upNextState,
+                        areControlsVisible: playerVM.areControlsVisible,
+                        onPlayNow: {
+                            Task {
+                                await playerVM.playNextItem()
                             }
-                        },
-                        onFirstFrameReady: {
-                            playerVM.markFirstFrameRendered()
                         }
                     )
-                    .ignoresSafeArea()
-                    .statusBarHidden(true)
-
-                    #if DEBUG
-                    if debugSettings.showPlaybackDebugOverlay {
-                        Text(playerVM.playbackDiagnosticSummary)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .padding(.top, 50)
-                            .padding(.leading, 16)
-                            .allowsHitTesting(false)
-                    }
-                    #endif
-
-                    if playerVM.upNextState.isVisible, playerVM.nextItem != nil {
-                        UpNextOverlayView(
-                            state: playerVM.upNextState,
-                            areControlsVisible: playerVM.areControlsVisible,
-                            onPlayNow: {
-                                Task {
-                                    await playerVM.playNextItem()
-                                }
-                            }
-                        )
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.85).combined(with: .opacity),
-                            removal: .scale(scale: 0.85).combined(with: .opacity)
-                        ))
-                        .zIndex(100)
-                    }
-
-                    if playbackManager.isPreparing {
-                        PlaybackLoadingOverlay(message: playbackManager.loadingMessage)
-                            .zIndex(200)
-                    }
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.85).combined(with: .opacity),
+                        removal: .scale(scale: 0.85).combined(with: .opacity)
+                    ))
+                    .zIndex(100)
                 }
-                .animation(.spring(response: 0.45, dampingFraction: 0.8), value: playerVM.upNextState.isVisible)
-                .animation(statusOverlaySpring, value: playbackManager.isPreparing)
-                .onAppear {
-                    #if os(iOS)
-                    OrientationHelper.lockOrientation(.allButUpsideDown)
-                    #endif
-                    Task {
-                        await playerVM.startPlaybackIfNeeded()
-                    }
+
+                if playbackManager.isPreparing {
+                    PlaybackLoadingOverlay(message: playbackManager.loadingMessage)
+                        .zIndex(200)
                 }
-                .onDisappear {
-                    #if os(iOS)
-                    OrientationHelper.lockOrientation(.portrait, rotateTo: .portrait)
-                    #endif
-                    playerVM.cleanup()
+            }
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: playerVM.upNextState.isVisible)
+            .animation(statusOverlaySpring, value: playbackManager.isPreparing)
+            .onAppear {
+                #if os(iOS)
+                OrientationHelper.lockOrientation(.allButUpsideDown)
+                #endif
+                Task {
+                    await playerVM.startPlaybackIfNeeded()
                 }
+            }
+            .onDisappear {
+                #if os(iOS)
+                OrientationHelper.lockOrientation(.portrait, rotateTo: .portrait)
+                #endif
+                playerVM.cleanup()
             }
         }
         .toggleStyle(SwitchToggleStyle(tint: .green))

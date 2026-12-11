@@ -3,48 +3,53 @@
 //  JellyBoi
 //
 //  Step 2: Stream Resolution (Device Capabilities)
-//  Advertises Apple-native player playback capabilities to Jellyfin
-//  so the server can decide between Direct Play, Direct Stream, and HLS Transcoding.
+//  Advertises libVLC playback capabilities to Jellyfin so the server
+//  can hand over the original file instead of transcoding it.
 //
 
 import JellyfinAPI
 
 /// Device profiles advertised to Jellyfin when negotiating playback (Step 2: Stream Resolution).
 ///
-/// This is pure data: it describes what AVPlayer can open natively, which is what lets the server
-/// decide between direct play, HLS remuxing, and transcoding.
+/// `vlc` describes what libVLC can open directly, which is effectively every container and
+/// codec the app is likely to encounter. The server only transcodes when the user asks for a
+/// bitrate cap.
 nonisolated enum JellyfinDeviceProfile {
 
-    /// Native Apple playback: MP4/MOV containers with H.264/HEVC video, plus sidecar subtitles.
-    static var appleNative: DeviceProfile {
+    /// libVLC playback: the original file is delivered whenever possible.
+    static var vlc: DeviceProfile {
         DeviceProfile(
             directPlayProfiles: [
                 DirectPlayProfile(
-                    audioCodec: "aac,mp3,ac3,eac3,alac,flac",
-                    container: ApplePlayableContainer.jellyfinContainerList,
+                    audioCodec: "aac,mp3,ac3,eac3,dts,truehd,flac,alac,opus,vorbis,mp2,pcm_s16le,pcm_s24le,wav,wma",
+                    container: "mkv,mp4,m4v,mov,avi,ts,m2ts,mpegts,webm,flv,wmv,mpg,mpeg,vob,ogm,ogv,3gp",
                     type: .video,
-                    videoCodec: "h264,hevc"
+                    videoCodec: "h264,hevc,av1,vp9,vp8,mpeg2video,mpeg4,vc1,msmpeg4v3,prores,theora,wmv3"
                 ),
                 DirectPlayProfile(
-                    audioCodec: "aac,mp3,alac,flac,wav",
-                    container: "mp3,m4a,aac,flac,wav",
+                    audioCodec: "aac,mp3,flac,alac,opus,vorbis,wav,pcm",
+                    container: "mp3,m4a,aac,flac,wav,ogg,opus",
                     type: .audio
                 )
             ],
-            maxStaticBitrate: 140_000_000,
-            maxStreamingBitrate: 140_000_000,
-            name: "Apple Native Player",
+            maxStaticBitrate: 500_000_000,
+            maxStreamingBitrate: 500_000_000,
+            name: "JellyBoi (libVLC)",
             subtitleProfiles: [
-                SubtitleProfile(format: "vtt", method: .hls),
-                SubtitleProfile(format: "webvtt", method: .hls),
-                SubtitleProfile(format: "subrip", method: .hls),
-                SubtitleProfile(format: "srt", method: .hls),
-                SubtitleProfile(format: "ass", method: .encode),
-                SubtitleProfile(format: "ssa", method: .encode),
-                SubtitleProfile(format: "pgs", method: .encode),
-                SubtitleProfile(format: "pgssub", method: .encode),
-                SubtitleProfile(format: "sub", method: .encode),
-                SubtitleProfile(format: "dvd_subtitle", method: .encode)
+                SubtitleProfile(format: "vtt", method: .embed),
+                SubtitleProfile(format: "webvtt", method: .embed),
+                SubtitleProfile(format: "subrip", method: .embed),
+                SubtitleProfile(format: "srt", method: .embed),
+                SubtitleProfile(format: "ass", method: .embed),
+                SubtitleProfile(format: "ssa", method: .embed),
+                SubtitleProfile(format: "pgs", method: .embed),
+                SubtitleProfile(format: "pgssub", method: .embed),
+                SubtitleProfile(format: "dvdsub", method: .embed),
+                SubtitleProfile(format: "dvd_subtitle", method: .embed),
+                SubtitleProfile(format: "dvbsub", method: .embed),
+                SubtitleProfile(format: "mov_text", method: .embed),
+                SubtitleProfile(format: "ttml", method: .embed),
+                SubtitleProfile(format: "sub", method: .embed)
             ],
             transcodingProfiles: [
                 TranscodingProfile(

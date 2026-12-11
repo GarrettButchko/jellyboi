@@ -230,8 +230,7 @@ extension DownloadManager {
         #endif
         guard let leaf = leafEntry(for: id)?.entry,
               leaf.status == .completed,
-              let url = storage.localFileURL(for: leaf.fileName),
-              ApplePlayableContainer.canPlay(url: url) else { return nil }
+              let url = storage.localFileURL(for: leaf.fileName) else { return nil }
         return url
     }
 
