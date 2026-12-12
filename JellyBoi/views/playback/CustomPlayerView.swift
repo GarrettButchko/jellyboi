@@ -55,7 +55,7 @@ struct CustomPlayerView: View {
         return abs(containerAspect - aspect) > 0.02
     }
 
-    /// The picture rectangle libVLC letterboxes inside the full-screen view.
+    /// The picture rectangle the engine letterboxes inside the full-screen view.
     private var fittedVideoSize: CGSize {
         guard let aspect = viewModel.engine.videoAspectRatio, aspect > 0,
               containerSize.width > 0, containerSize.height > 0 else {
@@ -67,7 +67,7 @@ struct CustomPlayerView: View {
         return CGSize(width: containerSize.width, height: containerSize.width / aspect)
     }
 
-    /// Cover scale libVLC applies in zoom-to-fill mode.
+    /// Cover scale applied in zoom-to-fill mode.
     private var zoomFillScale: CGFloat {
         guard isZoomedToFill else { return 1 }
         let fitted = fittedVideoSize

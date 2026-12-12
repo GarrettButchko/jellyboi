@@ -24,15 +24,15 @@
 ---
 
 ### Player, Search & Deep Metadata
-| libVLC Video Player | Ranked Search | Cast & Crew Credits |
+| Video Player | Ranked Search | Cast & Crew Credits |
 | :---: | :---: | :---: |
-| <img src="docs/assets/screenshots/player-view.png" width="240" alt="libVLC Video Player"/> | <img src="docs/assets/screenshots/search-view.png" width="240" alt="Ranked Search"/> | <img src="docs/assets/screenshots/cast-crew-view.png" width="240" alt="Cast & Crew Credits"/> |
+| <img src="docs/assets/screenshots/player-view.png" width="240" alt="Video Player"/> | <img src="docs/assets/screenshots/search-view.png" width="240" alt="Ranked Search"/> | <img src="docs/assets/screenshots/cast-crew-view.png" width="240" alt="Cast & Crew Credits"/> |
 
 ---
 
 ## Overview
 
-**JellyBoi** is a premium, native Apple client engineered specifically for [Jellyfin](https://jellyfin.org) personal media servers. Designed from the ground up with modern **SwiftUI** and Swift Concurrency, JellyBoi pairs a polished Liquid Glass interface with a **libVLC-backed playback engine** that opens the original media file instead of transcoding it on device.
+**JellyBoi** is a premium, native Apple client engineered specifically for [Jellyfin](https://jellyfin.org) personal media servers. Designed from the ground up with modern **SwiftUI** and Swift Concurrency, JellyBoi pairs a polished Liquid Glass interface with an **AetherEngine-backed playback engine** that opens the original media file instead of transcoding it on device.
 
 JellyBoi advertises its real codec capabilities to Jellyfin, so the server delivers MKV, AV1, VP9, HEVC, DTS, TrueHD, PGS, and ASS content as-is. The app also includes a background `URLSession` download pipeline, ActivityKit Live Activities, and a weighted multi-attribute search ranker.
 
@@ -40,15 +40,15 @@ JellyBoi advertises its real codec capabilities to Jellyfin, so the server deliv
 
 ## Key Features
 
-### libVLC Playback Engine
-- **Broad Direct Play**: `VLCKit`/libVLC opens MKV, MP4/MOV, AVI, TS/M2TS, WebM, and FLV containers with H.264, HEVC, AV1, VP9/VP8, MPEG-2/4, VC-1, and ProRes video, plus AAC, AC-3/E-AC-3, DTS, TrueHD, FLAC, Opus, Vorbis audio.
-- **Full Subtitle Support**: PGS, ASS/SSA, SubRip, WebVTT, and embedded text tracks render natively — no server burn-in required.
-- **Server-Aware Direct Play**: The Jellyfin device profile advertises libVLC's capabilities so the server only transcodes when the user chooses a bitrate cap.
+### AetherEngine Playback Engine
+- **Broad Direct Play**: [AetherEngine](https://github.com/superuser404notfound/AetherEngine) opens MKV, MP4/MOV, AVI, TS/M2TS, WebM, and FLV containers with H.264, HEVC, AV1, VP9/VP8, MPEG-2/4, VC-1, and ProRes video, plus AAC, AC-3/E-AC-3, DTS, TrueHD, FLAC, Opus, and Vorbis audio.
+- **Full Subtitle Support**: PGS, DVD/VobSub, ASS/SSA, SubRip, WebVTT, and embedded text tracks render in the player overlay — no server burn-in required.
+- **Server-Aware Direct Play**: The Jellyfin device profile advertises AetherEngine's capabilities so the server only transcodes when the user chooses a bitrate cap.
 - **Custom SwiftUI Player**: Glass transport controls, custom scrubber, volume capsule, subtitle/audio track menus, animated buffering state, and auto-hiding chrome.
 - **Smart Orientation Management**: Smooth orientation handling and aspect-ratio preservation across device sizes.
 - **Real-Time Playback Synchronization**: Live watch-percentage, resume timestamps, and playback state reporting synced back to the Jellyfin server.
 - **Diagnostics Overlay**: Real-time stream, buffer, and container telemetry for power users.
-- **No On-Device Transcoding**: Downloaded media keeps its original container and plays directly through libVLC.
+- **No On-Device Transcoding**: Downloaded media keeps its original container and plays directly through AetherEngine.
 
 ### Offline Media Pipeline
 - **Resilient Background Transfers**: Native `URLSessionDownloadTask` background management with auto-resume, battery-conscious queuing, and network handoff.
@@ -82,7 +82,7 @@ graph TD
         HOME["HomeView & Hero Carousels"]
         LIB["Library & Collection Views"]
         DETAIL["MediaDetailView & Cast Crew"]
-        PLAYER["PlayerView & libVLC Controls"]
+        PLAYER["PlayerView & Custom Controls"]
         SEARCH["Search & Ranked Results"]
     end
 
@@ -96,13 +96,13 @@ graph TD
 
     subgraph Processing ["Core Media & Background Pipelines"]
         PSR["Playback URL & Stream Resolution"]
-        ENG["VLCPlaybackEngine"]
+        ENG["AetherPlaybackEngine"]
         MSR["MediaSearchRanker"]
         AC["DownloadActivityCoordinator (ActivityKit)"]
     end
 
     subgraph Runtime ["Apple Media & System Frameworks"]
-        VLC["VLCKit / libVLC Engine"]
+        AETHER["AetherEngine (FFmpeg + VideoToolbox + AVPlayer)"]
         BG["URLSession Background Transfers"]
         KC["KeychainStore (Security Framework)"]
     end
@@ -124,7 +124,7 @@ graph TD
 
     PVM --> PSR
     PSR --> ENG
-    ENG --> VLC
+    ENG --> AETHER
     ENG --> JF
 
     DM --> BG
@@ -144,7 +144,7 @@ graph TD
 | **Presentation** | `SwiftUI`, `BaseColors`, `Liquid Glass` | Modern declarative UI, materials, and themes |
 | **Animation & Headers** | `ScalingHeaderScrollView`, `MarqueeText` | Fluid parallax scrolling and animated titles |
 | **State & Concurrency** | Swift Observation (`@Observable`, `@State`), Swift Concurrency | Modern, Combine-free reactive state and async tasks |
-| **Media Playback** | `VLCKit` (libVLC), `VideoToolbox` | Broad direct-play engine with hardware-accelerated decoding |
+| **Media Playback** | `AetherEngine`, `FFmpeg`, `VideoToolbox`, `AVPlayer` | Broad direct-play engine with hardware-accelerated decoding |
 | **Media Delivery** | Jellyfin direct play / HLS fallback | Serves the original file unless a bitrate cap is requested |
 | **Networking & API** | `JellyfinAPI`, `Get`, `URLSession` Background Tasks | Type-safe REST communication and background downloads |
 | **Live Activities** | `ActivityKit` | Dynamic Island and Lock Screen download progress |
@@ -152,7 +152,7 @@ graph TD
 | **Security** | `KeychainStore` (`Security.framework`) | Encrypted credential and token persistence |
 | **Logging & Overlay** | `LoggingKit` (`AppLogger`), `StatusOverlayKit` | Unified structured diagnostics and HUD indicators |
 
-> **Playback licensing**: Video playback is powered by [VLCKit](https://code.videolan.org/videolan/VLCKit), which is distributed under the **LGPLv2.1 or later**. JellyBoi links VLCKit as a dynamic framework and ships its license and attribution notices.
+> **Playback licensing**: Video playback is powered by [AetherEngine](https://github.com/superuser404notfound/AetherEngine), licensed under **LGPL-3.0 with an App Store exception**. FFmpeg and the other bundled dependencies keep their own licenses; JellyBoi ships their notices.
 
 ---
 
@@ -182,7 +182,7 @@ cd jellyboi
 open JellyBoi.xcodeproj
 ```
 
-Xcode will automatically resolve all Swift Package dependencies, including VLCKit.
+Xcode will automatically resolve all Swift Package dependencies, including AetherEngine.
 
 ### 3. Build & Run
 
@@ -198,11 +198,11 @@ Xcode will automatically resolve all Swift Package dependencies, including VLCKi
 Use these values when configuring your GitHub repository settings:
 
 ### Description
-> Sleek, native Jellyfin client crafted in SwiftUI for iOS, iPadOS, macOS, tvOS, and visionOS with libVLC direct play, offline downloads, and Live Activities.
+> Sleek, native Jellyfin client crafted in SwiftUI for iOS, iPadOS, macOS, tvOS, and visionOS with AetherEngine direct play, offline downloads, and Live Activities.
 
 ### Topics / Tags
 ```text
-jellyfin, jellyfin-client, swift, swiftui, ios, ipados, macos, tvos, visionos, vlckit, libvlc, direct-play, mkv, av1, codec-support, offline-downloads, live-activities, dynamic-island, media-player, video-streaming, entertainment
+jellyfin, jellyfin-client, swift, swiftui, ios, ipados, macos, tvos, visionos, aether-engine, ffmpeg, direct-play, mkv, av1, codec-support, offline-downloads, live-activities, dynamic-island, media-player, video-streaming, entertainment
 ```
 
 ---

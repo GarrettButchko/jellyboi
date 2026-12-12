@@ -11,13 +11,13 @@ import JellyfinAPI
 
 /// Device profiles advertised to Jellyfin when negotiating playback (Step 2: Stream Resolution).
 ///
-/// `vlc` describes what AetherEngine can open directly, which is effectively every
+/// `aether` describes what AetherEngine can open directly, which is effectively every
 /// container and codec the app is likely to encounter. FFmpeg demuxes and the engine
 /// software-decodes cropped legacy frames, so the server only transcodes for a bitrate cap.
 nonisolated enum JellyfinDeviceProfile {
 
     /// AetherEngine playback: the original file is delivered whenever possible.
-    static var vlc: DeviceProfile {
+    static var aether: DeviceProfile {
         DeviceProfile(
             directPlayProfiles: [
                 DirectPlayProfile(

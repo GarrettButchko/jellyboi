@@ -356,7 +356,7 @@ extension MediaDetailViewModel {
         if !preserveExisting || selectedSubtitleStreamIndex == nil {
             if let defSub = source.defaultSubtitleStreamIndex,
                subs.contains(where: { $0.index == defSub }) {
-                // libVLC renders every subtitle format, so honor the server default.
+                // AetherEngine renders every subtitle format, so honor the server default.
                 selectedSubtitleStreamIndex = defSub
             } else {
                 selectedSubtitleStreamIndex = -1

@@ -8,7 +8,7 @@
 import Foundation
 import LoggingKit
 
-/// Moves a completed download into place. libVLC plays the original container, so no
+/// Moves a completed download into place. AetherEngine plays the original container, so no
 /// remuxing or transcoding is performed on device.
 public enum DownloadPostProcessor {
     public static func processDownloadedFile(

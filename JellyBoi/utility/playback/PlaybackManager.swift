@@ -659,7 +659,7 @@ final class PlaybackManager {
             AppLogger.info("Starting item '\(itemID)' from beginning")
         }
 
-        // 1. Instant local download playback (libVLC reads the original container).
+        // 1. Instant local download playback (AetherEngine reads the original container).
         if let localURL = downloadManager.localFileURL(for: itemID) {
             AppLogger.info("Item '\(itemID)' is available locally at '\(localURL.path)'. Initiating local playback.")
             isPreparing = false
@@ -714,7 +714,7 @@ final class PlaybackManager {
             }
 
             let effectiveUserID = playbackInfo.userID ?? self.userID
-            AppLogger.info("Negotiating stream resolution with Jellyfin (POST /Items/\(itemID)/PlaybackInfo, libVLC profile)")
+            AppLogger.info("Negotiating stream resolution with Jellyfin (POST /Items/\(itemID)/PlaybackInfo, AetherEngine profile)")
             let negotiationStartedAt = Date()
 
             var negotiatedURL: URL?
@@ -725,7 +725,7 @@ final class PlaybackManager {
             var resolvedMediaSourceID = playbackInfo.mediaSourceID
 
             var requestDto = playbackInfo
-            requestDto.deviceProfile = JellyfinDeviceProfile.vlc
+            requestDto.deviceProfile = JellyfinDeviceProfile.aether
             requestDto.userID = effectiveUserID
             requestDto.startTimeTicks = resumeTicks
             requestDto.allowAudioStreamCopy = true
@@ -790,7 +790,7 @@ final class PlaybackManager {
                                 sessionID: playSessionID,
                                 mediaSourceID: source.id
                               ) {
-                        // libVLC opens the original file directly.
+                        // AetherEngine opens the original file directly.
                         negotiatedURL = PlaybackURL.applyingAuthentication(directURL, token: client.configuration.accessToken)
                         resolvedPlayMethod = .directPlay
                         diagnosticSummary = "Direct Play • \(container.uppercased())"
@@ -881,7 +881,7 @@ final class PlaybackManager {
             let isTranscode = diagnosticSummary.contains("Transcode")
 
             AppLogger.success("Playback preparation reached ready in \(String(format: "%.2f", prepElapsed))s for item '\(itemID)'")
-            AppLogger.info("[BENCHMARK:API] engine=vlc item_id=\(itemID) duration_ms=\(Int(negotiationElapsed * 1000)) session_id=\(playSessionID ?? "none") method=\(diagnosticSummary) is_transcode=\(isTranscode) container=\(resolvedContainer)")
+            AppLogger.info("[BENCHMARK:API] engine=aether item_id=\(itemID) duration_ms=\(Int(negotiationElapsed * 1000)) session_id=\(playSessionID ?? "none") method=\(diagnosticSummary) is_transcode=\(isTranscode) container=\(resolvedContainer)")
 
             self.startEnginePlayback(
                 url: url,
@@ -909,7 +909,7 @@ final class PlaybackManager {
         self.preparationTask = task
     }
 
-    /// Creates or reuses the player view model and hands the URL to libVLC.
+    /// Creates or reuses the player view model and hands the URL to AetherEngine.
     private func startEnginePlayback(
         url: URL,
         startAtSeconds: Double,
@@ -932,7 +932,7 @@ final class PlaybackManager {
         isEpisode: Bool
     ) {
         if let existingVM = activePlayerViewModel {
-            AppLogger.info("Reusing VLC engine for item '\(itemID)'")
+            AppLogger.info("Reusing AetherEngine for item '\(itemID)'")
             existingVM.transitionToItem(
                 itemID: itemID,
                 playbackInfo: playbackInfo,
