@@ -119,10 +119,10 @@ public enum PackageDependencies {
             url: URL(string: "https://github.com/apple/swift-system")
         ),
         DependencyItem(
-            id: "vlckit",
-            name: "Vlckit",
-            version: "master",
-            url: URL(string: "https://github.com/videolan/vlckit")
+            id: "swiftvlc",
+            name: "Swiftvlc",
+            version: "1.1.0",
+            url: URL(string: "https://github.com/harflabs/SwiftVLC")
         ),
     ]
 }

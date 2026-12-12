@@ -12,9 +12,8 @@ import JellyfinAPI
 /// Device profiles advertised to Jellyfin when negotiating playback (Step 2: Stream Resolution).
 ///
 /// `vlc` describes what libVLC can open directly, which is effectively every container and
-/// codec the app is likely to encounter. `PlaybackManager` still forces transcoding for
-/// software-decoded legacy codecs whose frame-crop offset VLCKit's sample-buffer output
-/// does not preserve.
+/// codec the app is likely to encounter. SwiftVLC's bundled libVLC handles cropped legacy
+/// frames correctly, so the server only transcodes when the user asks for a bitrate cap.
 nonisolated enum JellyfinDeviceProfile {
 
     /// libVLC playback: the original file is delivered whenever possible.

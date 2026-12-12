@@ -12,7 +12,7 @@ import MediaPlayer
 import JellyfinAPI
 import LoggingKit
 import SDWebImage
-import VLCKit
+import SwiftVLC
 
 extension PlayerViewModel {
 
@@ -64,7 +64,7 @@ extension PlayerViewModel {
         updateNowPlayingElapsed(current: current, duration: duration)
     }
 
-    func handleEngineState(_ state: VLCMediaPlayerState) {
+    func handleEngineState(_ state: PlayerState) {
         switch state {
         case .playing:
             if reporter.state == .notReported {
@@ -77,16 +77,12 @@ extension PlayerViewModel {
         case .paused:
             reporter.handlePauseStateChanged(isPaused: true)
             updateNowPlaying(rate: 0)
-        case .opening:
+        case .opening, .buffering, .idle:
             break
         case .stopped, .stopping:
             updateNowPlaying(rate: 0)
         case .error:
             reporter.handlePauseStateChanged(isPaused: true)
-        case .nothingSpecial:
-            break
-        @unknown default:
-            break
         }
     }
 

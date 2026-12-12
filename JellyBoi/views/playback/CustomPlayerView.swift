@@ -6,7 +6,7 @@
 //
 
 import SwiftUI
-import VLCKit
+import SwiftVLC
 import SDWebImageSwiftUI
 import LoggingKit
 
@@ -22,7 +22,7 @@ struct CustomPlayerView: View {
     @State private var autoHideTask: Task<Void, Never>? = nil
     @State private var containerSize: CGSize = .zero
     @State private var windowSafeAreaInsets: UIEdgeInsets = .zero
-    @State private var interactiveScale: CGFloat? = nil
+    @State private var pinchPreviewScale: CGFloat = 1.0
 
     @Namespace private var glassNamespace
 
@@ -46,37 +46,64 @@ struct CustomPlayerView: View {
         )
     }
 
-    private var aspectFitSize: CGSize {
-        guard containerSize.width > 0, containerSize.height > 0 else {
-            return .zero
+    private var canZoomToFill: Bool {
+        guard let aspect = viewModel.engine.videoAspectRatio, aspect > 0,
+              containerSize.width > 0, containerSize.height > 0 else {
+            return false
         }
-        guard let aspect = viewModel.engine.videoAspectRatio, aspect > 0 else {
+        let containerAspect = containerSize.width / containerSize.height
+        return abs(containerAspect - aspect) > 0.02
+    }
+
+    /// The picture rectangle libVLC letterboxes inside the full-screen view.
+    private var fittedVideoSize: CGSize {
+        guard let aspect = viewModel.engine.videoAspectRatio, aspect > 0,
+              containerSize.width > 0, containerSize.height > 0 else {
             return containerSize
         }
         if containerSize.width / containerSize.height > aspect {
             return CGSize(width: containerSize.height * aspect, height: containerSize.height)
-        } else {
-            return CGSize(width: containerSize.width, height: containerSize.width / aspect)
         }
+        return CGSize(width: containerSize.width, height: containerSize.width / aspect)
     }
 
-    private var fillScale: CGFloat {
-        let fit = aspectFitSize
-        guard containerSize.width > 0, containerSize.height > 0,
-              fit.width > 0, fit.height > 0 else {
-            return 1.0
-        }
-        return max(containerSize.width / fit.width, containerSize.height / fit.height)
+    /// Cover scale libVLC applies in zoom-to-fill mode.
+    private var zoomFillScale: CGFloat {
+        guard isZoomedToFill else { return 1 }
+        let fitted = fittedVideoSize
+        guard fitted.width > 0, fitted.height > 0 else { return 1 }
+        return max(
+            containerSize.width / fitted.width,
+            containerSize.height / fitted.height
+        )
     }
 
-    private var canZoomToFill: Bool {
-        fillScale > 1.02
+    /// Covers the band libVLC leaves uninitialized below a subtitle-composited
+    /// cropped picture. The movie keeps its metadata crop and the subtitle is
+    /// cropped with it; the band is painted black instead of green.
+    @ViewBuilder
+    private var subtitleCropMask: some View {
+        let fraction = viewModel.engine.videoCropTopFraction
+        if isSubtitlesOn, fraction > 0.0001, containerSize.width > 0, containerSize.height > 0 {
+            let scale = zoomFillScale
+            let fitted = fittedVideoSize
+            let scaledHeight = fitted.height * scale
+            let bandHeight = scaledHeight * fraction
+            // Negative when zoom-to-fill pushes the picture below the screen.
+            let bottomInset = (containerSize.height - scaledHeight) / 2
+            Color.black
+                .frame(width: fitted.width * scale, height: bandHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, bottomInset)
+                .allowsHitTesting(false)
+        }
     }
 
     var body: some View {
         ZStack {
-            // Full-screen black backdrop + native VLC drawable (ignores all safe areas).
-            // VLCKit's `videoFitMode` (.smaller / .larger) handles centering, aspect fit, and fill.
+            // Full-screen black backdrop + SwiftVLC drawable (ignores all safe
+            // areas). libVLC centers and fits the cropped picture; the overlay
+            // hides the uninitialized band it leaves under image subtitles.
             Color.black
                 .ignoresSafeArea()
                 .onGeometryChange(for: CGSize.self) { proxy in
@@ -88,7 +115,9 @@ struct CustomPlayerView: View {
             VLCPlayerSurface(engine: viewModel.engine)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .scaleEffect(interactiveScale ?? 1.0)
+                .scaleEffect(pinchPreviewScale)
+                .overlay { subtitleCropMask }
+                .animation(.easeInOut(duration: 0.22), value: isSubtitlesOn)
                 .clipped()
                 .allowsHitTesting(false)
 
@@ -153,7 +182,7 @@ struct CustomPlayerView: View {
             cancelAutoHideTimer()
         }
         .onChange(of: viewModel.itemID) { _, _ in
-            interactiveScale = nil
+            pinchPreviewScale = 1.0
         }
         .onChange(of: isPlaying) { _, playing in
             if playing {
@@ -229,40 +258,24 @@ struct CustomPlayerView: View {
                 if viewModel.areControlsVisible {
                     cancelAutoHideTimer()
                 }
-                let baseScale = isZoomedToFill ? fillScale : 1.0
-                let rawScale = baseScale * value.magnification
-                let clampedScale: CGFloat
-                if rawScale < 1.0 {
-                    clampedScale = max(0.85, 1.0 - (1.0 - rawScale) * 0.25)
-                } else if rawScale > fillScale {
-                    clampedScale = min(fillScale * 1.25, fillScale + (rawScale - fillScale) * 0.25)
-                } else {
-                    clampedScale = rawScale
-                }
-                interactiveScale = isZoomedToFill ? (clampedScale / fillScale) : clampedScale
+                pinchPreviewScale = min(max(value.magnification, 0.9), 1.1)
             }
             .onEnded { value in
                 guard canZoomToFill else {
-                    interactiveScale = nil
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        pinchPreviewScale = 1.0
+                    }
                     return
                 }
-                let baseScale = isZoomedToFill ? fillScale : 1.0
-                let finalRaw = baseScale * value.magnification
-                let shouldFill: Bool
-                if isZoomedToFill {
-                    let thresholdToFit = max(1.0 + (fillScale - 1.0) * 0.55, fillScale * 0.88)
-                    shouldFill = finalRaw >= thresholdToFit
-                } else {
-                    let thresholdToFill = min(1.15, 1.0 + (fillScale - 1.0) * 0.45)
-                    shouldFill = finalRaw >= thresholdToFill
+
+                if value.magnification > 1.05 {
+                    viewModel.engine.setZoomToFill(true)
+                } else if value.magnification < 0.95 {
+                    viewModel.engine.setZoomToFill(false)
                 }
-                if shouldFill != isZoomedToFill {
-                    interactiveScale = nil
-                    viewModel.engine.setZoomToFill(shouldFill)
-                } else {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                        interactiveScale = nil
-                    }
+
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    pinchPreviewScale = 1.0
                 }
                 resetAutoHideTimer()
             }
@@ -425,8 +438,8 @@ struct CustomPlayerView: View {
                     }
                 }
 
-                ForEach(Array(viewModel.textTracks.enumerated()), id: \.offset) { _, track in
-                    let isSelected = viewModel.engine.selectedTextTrackIDs.contains(track.trackId)
+                ForEach(viewModel.textTracks) { track in
+                    let isSelected = viewModel.engine.selectedTextTrackIDs.contains(track.id)
                     Button {
                         viewModel.selectSubtitleOption(track)
                     } label: {
@@ -441,11 +454,11 @@ struct CustomPlayerView: View {
 
             if !viewModel.audioTracks.isEmpty {
                 Section("Audio") {
-                    ForEach(Array(viewModel.audioTracks.enumerated()), id: \.offset) { _, track in
+                    ForEach(viewModel.audioTracks) { track in
                         Button {
                             viewModel.selectAudioTrack(track)
                         } label: {
-                            if track.isSelectedExclusively {
+                            if track.isSelected {
                                 Label(trackLabel(track), systemImage: "checkmark")
                             } else {
                                 Text(trackLabel(track))
@@ -467,8 +480,8 @@ struct CustomPlayerView: View {
 
     // MARK: - Helpers
 
-    private func trackLabel(_ track: VLCMediaPlayer.Track) -> String {
-        track.trackName.isEmpty ? (track.language ?? "Track") : track.trackName
+    private func trackLabel(_ track: Track) -> String {
+        track.name.isEmpty ? (track.language ?? "Track") : track.name
     }
 
     private func seekRelative(by seconds: Double) {

@@ -2,54 +2,66 @@
 //  VLCPlayerSurface.swift
 //  JellyBoi
 //
-//  SwiftUI surface that hosts libVLC's drawable view.
+//  SwiftUI surface that hosts SwiftVLC's vmem-backed video layer.
 //
 
+import AVFoundation
 import SwiftUI
 import UIKit
+import SwiftVLC
 
+/// Hosts the `AVSampleBufferDisplayLayer` owned by SwiftVLC's `PiPController`.
+///
+/// `PiPController` receives decoded frames through libVLC's geometry-aware video
+/// callbacks, so the layer gets the full-visible, zero-offset picture. That
+/// avoids the sample-buffer output's crop-offset issue for software-decoded
+/// legacy codecs while keeping the same layer for Picture-in-Picture.
 struct VLCPlayerSurface: UIViewRepresentable {
     let engine: VLCPlaybackEngine
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(engine: engine)
-    }
-
-    func makeUIView(context: Context) -> VLCDrawableView {
-        let view = VLCDrawableView()
-        view.backgroundColor = .black
-        view.clipsToBounds = true
-        // Touch handling belongs to the SwiftUI controls layer above this view.
-        view.isUserInteractionEnabled = false
-        view.insetsLayoutMarginsFromSafeArea = false
-        view.preservesSuperviewLayoutMargins = false
-        view.onMovedToWindow = { [weak engine] drawable in
-            engine?.attachDrawable(drawable)
-        }
-        context.coordinator.engine = engine
-        engine.attachDrawable(view)
+    func makeUIView(context: Context) -> VideoLayerHostView {
+        let view = VideoLayerHostView()
+        view.attach(engine.pipController.layer)
         return view
     }
 
-    func updateUIView(_ uiView: VLCDrawableView, context: Context) {
-        uiView.isUserInteractionEnabled = false
-        context.coordinator.engine = engine
+    func updateUIView(_ uiView: VideoLayerHostView, context: Context) {
+        uiView.attach(engine.pipController.layer)
     }
 
-    static func dismantleUIView(_ uiView: VLCDrawableView, coordinator: Coordinator) {
-        uiView.onMovedToWindow = nil
-        coordinator.engine?.detachDrawable(uiView)
+    static func dismantleUIView(_ uiView: VideoLayerHostView, coordinator: ()) {
+        uiView.detach()
+    }
+}
+
+final class VideoLayerHostView: UIView {
+    private weak var videoLayer: AVSampleBufferDisplayLayer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: VLCDrawableView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions()
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
-    final class Coordinator {
-        weak var engine: VLCPlaybackEngine?
+    func attach(_ layer: AVSampleBufferDisplayLayer) {
+        guard videoLayer !== layer else { return }
+        videoLayer?.removeFromSuperlayer()
+        self.layer.addSublayer(layer)
+        videoLayer = layer
+        setNeedsLayout()
+    }
 
-        init(engine: VLCPlaybackEngine) {
-            self.engine = engine
-        }
+    func detach() {
+        videoLayer?.removeFromSuperlayer()
+        videoLayer = nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        videoLayer?.frame = bounds
     }
 }

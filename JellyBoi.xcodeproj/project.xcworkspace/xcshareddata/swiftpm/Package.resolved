@@ -1,5 +1,5 @@
 {
-  "originHash" : "eef241ed6111453e1abf088d610a7aa1b27c58a89e69434b57f1a0dda0401273",
+  "originHash" : "d6e9883473108964dee97d56f6950599388ff64ce2688f687e50e249de2f527c",
   "pins" : [
     {
       "identity" : "base-colors",
@@ -128,12 +128,12 @@
       }
     },
     {
-      "identity" : "vlckit",
+      "identity" : "swiftvlc",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/videolan/vlckit.git",
+      "location" : "https://github.com/harflabs/SwiftVLC.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "84c293abe04ffdbeba8a2de9cab5f199be2cbebd"
+        "revision" : "8eb05c615ae35497d72c2285d963ebb8f8e7f3c3",
+        "version" : "1.1.0"
       }
     }
   ],
