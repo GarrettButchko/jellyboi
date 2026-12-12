@@ -40,7 +40,7 @@ nonisolated enum PlaybackURL {
         return components.string ?? url
     }
 
-    /// Returns `url` with this client's access token as `api_key`, replacing any token already there.
+    /// Returns `url` with this client's access token as `ApiKey`, replacing any token already there.
     static func applyingAuthentication(_ url: URL, token: String?) -> URL {
         guard let token, !token.isEmpty,
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -48,11 +48,16 @@ nonisolated enum PlaybackURL {
         }
 
         let existing = components.queryItems ?? []
-        var items = existing.filter { $0.name.lowercased() != "api_key" }
-        items.append(URLQueryItem(name: "api_key", value: token))
+        var items = existing.filter { !isAuthKey($0.name) }
+        items.append(URLQueryItem(name: "ApiKey", value: token))
         components.queryItems = items
 
         return components.url ?? url
+    }
+
+    private static func isAuthKey(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower == "api_key" || lower == "apikey"
     }
 
     private static func isBitrateKey(_ name: String) -> Bool {
@@ -521,7 +526,7 @@ final class PlaybackManager {
         }
 
         if let token = client.configuration.accessToken, !token.isEmpty {
-            queryItems.append(URLQueryItem(name: "api_key", value: token))
+            queryItems.append(URLQueryItem(name: "ApiKey", value: token))
         }
 
         components.queryItems = queryItems
@@ -588,13 +593,28 @@ final class PlaybackManager {
         }
 
         if let token = client.configuration.accessToken, !token.isEmpty {
-            queryItems.append(URLQueryItem(name: "api_key", value: token))
+            queryItems.append(URLQueryItem(name: "ApiKey", value: token))
         }
 
         components.queryItems = queryItems
         let result = components.url
         AppLogger.debug("Constructed transcoding URL: \(result?.absoluteString ?? "nil") (sourceID: \(sourceID), sessionID: \(playSessionID))")
         return result
+    }
+
+    /// Codecs that libVLC decodes in software on Apple platforms. The sample-buffer
+    /// video output mishandles their frame-crop offset, so they are transcoded instead.
+    private static let softwareDecodedVideoCodecs: Set<String> = [
+        "vc1", "mpeg2video", "mpeg4", "msmpeg4v3", "wmv3", "theora", "vp8", "vp9"
+    ]
+
+    private func requiresSoftwareVideoDecoding(itemID: String) -> Bool {
+        guard let item = library[itemID] else { return false }
+        let videoStreams = (item.mediaSources ?? []).flatMap { $0.mediaStreams ?? [] }
+        guard let codec = videoStreams.first(where: { $0.type == .video })?.codec?.lowercased() else {
+            return false
+        }
+        return Self.softwareDecodedVideoCodecs.contains(codec)
     }
 
     /// Resolves the stream URL (direct play vs non-direct play/transcoding) based on options and local media availability.
@@ -730,6 +750,19 @@ final class PlaybackManager {
             requestDto.enableDirectStream = playbackInfo.enableDirectStream ?? (playbackInfo.maxStreamingBitrate == nil)
             requestDto.enableTranscoding = playbackInfo.enableTranscoding ?? true
 
+            // VLCKit's sample-buffer video output drops the frame-crop offset when it
+            // converts software-decoded frames to CoreVideo buffers, so cropped legacy
+            // codecs render shifted down. Ask Jellyfin to transcode those codecs to
+            // H.264/HEVC, which decode through VideoToolbox and keep the crop intact.
+            if requiresSoftwareVideoDecoding(itemID: itemID) {
+                requestDto.enableDirectPlay = false
+                requestDto.enableDirectStream = false
+                requestDto.enableTranscoding = true
+                requestDto.allowVideoStreamCopy = false
+                requestDto.allowAudioStreamCopy = false
+                AppLogger.info("Forcing transcode for software-decoded video (VLCKit crop workaround): item=\(itemID)")
+            }
+
             let queryParams = Paths.GetPostedPlaybackInfoParameters(
                 userID: effectiveUserID,
                 maxStreamingBitrate: playbackInfo.maxStreamingBitrate,
@@ -767,6 +800,11 @@ final class PlaybackManager {
                     resolvedMediaSourceID = source.id ?? playbackInfo.mediaSourceID
                     let container = source.container?.lowercased() ?? "unknown"
                     resolvedContainer = container
+                    let videoCodec = (source.mediaStreams ?? [])
+                        .first(where: { $0.type == .video })?
+                        .codec?
+                        .lowercased()
+                    let needsSoftwareDecodeWorkaround = videoCodec.map { Self.softwareDecodedVideoCodecs.contains($0) } ?? false
 
                     if let transURL = source.transcodingURL, !transURL.isEmpty {
                         // Server decided transcoding/remuxing is required.
@@ -779,7 +817,8 @@ final class PlaybackManager {
                             diagnosticSummary = "\(method) • \(container.uppercased())"
                             AppLogger.info("Using server-provided media URL (\(method)): \(negotiatedURL?.absoluteString ?? "nil")")
                         }
-                    } else if playbackInfo.maxStreamingBitrate == nil,
+                    } else if !needsSoftwareDecodeWorkaround,
+                              playbackInfo.maxStreamingBitrate == nil,
                               let directURL = client.directVideoStreamURL(
                                 itemID: itemID,
                                 container: PlaybackURL.containerToken(source.container),
@@ -793,11 +832,20 @@ final class PlaybackManager {
                         AppLogger.info("Direct play authorized for container '\(container)': \(negotiatedURL?.absoluteString ?? "nil")")
                     } else {
                         // Bitrate cap or unsupported delivery: request HLS.
+                        if needsSoftwareDecodeWorkaround {
+                            AppLogger.info("Skipping direct play for software-decoded codec '\(videoCodec ?? "unknown")'; requesting HLS transcode")
+                        }
                         let effectiveSessionID = playSessionID ?? UUID().uuidString
                         playSessionID = effectiveSessionID
+                        var transcodeInfo = playbackInfo
+                        if needsSoftwareDecodeWorkaround, transcodeInfo.maxStreamingBitrate == nil {
+                            // The server defaults to a very low HLS bitrate when none is
+                            // specified; keep the forced transcode close to source quality.
+                            transcodeInfo.maxStreamingBitrate = 20_000_000
+                        }
                         if let hlsURL = self.transcodingURL(
                             itemID: itemID,
-                            playbackInfo: playbackInfo,
+                            playbackInfo: transcodeInfo,
                             startTimeTicks: resumeTicks,
                             playSessionID: effectiveSessionID
                         ) {

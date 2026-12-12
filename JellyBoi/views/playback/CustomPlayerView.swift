@@ -11,6 +11,7 @@ import SDWebImageSwiftUI
 import LoggingKit
 
 struct CustomPlayerView: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Bindable var viewModel: PlayerViewModel
     let onDismiss: () -> Void
 
@@ -18,8 +19,10 @@ struct CustomPlayerView: View {
 
     @State private var isScrubbing: Bool = false
     @State private var scrubProgress: Double = 0.0
-    @State private var volume: Float = 1.0
     @State private var autoHideTask: Task<Void, Never>? = nil
+    @State private var containerSize: CGSize = .zero
+    @State private var windowSafeAreaInsets: UIEdgeInsets = .zero
+    @State private var interactiveScale: CGFloat? = nil
 
     @Namespace private var glassNamespace
 
@@ -30,13 +33,63 @@ struct CustomPlayerView: View {
     private var currentTime: Double { viewModel.currentTime }
     private var duration: Double { viewModel.duration }
     private var isSubtitlesOn: Bool { viewModel.isSubtitlesOn }
+    private var isZoomedToFill: Bool { viewModel.engine.isZoomedToFill }
+
+    private var uiSafeAreaInsets: EdgeInsets {
+        let ui = windowSafeAreaInsets
+        let isRTL = layoutDirection == .rightToLeft
+        return EdgeInsets(
+            top: ui.top,
+            leading: isRTL ? ui.right : ui.left,
+            bottom: ui.bottom,
+            trailing: isRTL ? ui.left : ui.right
+        )
+    }
+
+    private var aspectFitSize: CGSize {
+        guard containerSize.width > 0, containerSize.height > 0 else {
+            return .zero
+        }
+        guard let aspect = viewModel.engine.videoAspectRatio, aspect > 0 else {
+            return containerSize
+        }
+        if containerSize.width / containerSize.height > aspect {
+            return CGSize(width: containerSize.height * aspect, height: containerSize.height)
+        } else {
+            return CGSize(width: containerSize.width, height: containerSize.width / aspect)
+        }
+    }
+
+    private var fillScale: CGFloat {
+        let fit = aspectFitSize
+        guard containerSize.width > 0, containerSize.height > 0,
+              fit.width > 0, fit.height > 0 else {
+            return 1.0
+        }
+        return max(containerSize.width / fit.width, containerSize.height / fit.height)
+    }
+
+    private var canZoomToFill: Bool {
+        fillScale > 1.02
+    }
 
     var body: some View {
         ZStack {
-            // Video surface. Hit testing is disabled so libVLC's drawable cannot
-            // swallow taps intended for the controls layer.
-            VLCPlayerSurface(engine: viewModel.engine)
+            // Full-screen black backdrop + native VLC drawable (ignores all safe areas).
+            // VLCKit's `videoFitMode` (.smaller / .larger) handles centering, aspect fit, and fill.
+            Color.black
                 .ignoresSafeArea()
+                .onGeometryChange(for: CGSize.self) { proxy in
+                    proxy.size
+                } action: { newSize in
+                    containerSize = newSize
+                }
+
+            VLCPlayerSurface(engine: viewModel.engine)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .scaleEffect(interactiveScale ?? 1.0)
+                .clipped()
                 .allowsHitTesting(false)
 
             // Full-screen tap catcher for showing/hiding the chrome.
@@ -47,7 +100,7 @@ struct CustomPlayerView: View {
                     toggleControls()
                 }
 
-            // Controls overlay
+            // Controls overlay kept strictly within the system safe area.
             ZStack {
                 if viewModel.areControlsVisible {
                     centerControls
@@ -58,7 +111,8 @@ struct CustomPlayerView: View {
                 VStack {
                     if viewModel.areControlsVisible {
                         topBar
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
@@ -66,26 +120,40 @@ struct CustomPlayerView: View {
 
                     if viewModel.areControlsVisible {
                         bottomSection
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
             }
-            .safeAreaPadding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(uiSafeAreaInsets)
             .allowsHitTesting(viewModel.areControlsVisible)
             .animation(.easeInOut(duration: 0.25), value: viewModel.areControlsVisible)
         }
+        .background {
+            WindowSafeAreaReader { insets in
+                windowSafeAreaInsets = insets
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .simultaneousGesture(pinchToZoomGesture)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .onAppear {
             AppLogger.info("[PlayerUI] CustomPlayerView appeared (controlsVisible=\(viewModel.areControlsVisible))")
-            volume = viewModel.engine.volume
             viewModel.areControlsVisible = true
             resetAutoHideTimer()
         }
         .onDisappear {
             cancelAutoHideTimer()
+        }
+        .onChange(of: viewModel.itemID) { _, _ in
+            interactiveScale = nil
         }
         .onChange(of: isPlaying) { _, playing in
             if playing {
@@ -136,55 +204,68 @@ struct CustomPlayerView: View {
 
             Spacer()
 
-            // Volume capsule
-            HStack(spacing: 10) {
-                CustomVolumeSlider(
-                    volume: $volume,
-                    onEditingChanged: { editing in
-                        if editing {
-                            cancelAutoHideTimer()
-                        } else {
-                            resetAutoHideTimer()
-                        }
-                    },
-                    onVolumeChanged: { newVolume in
-                        viewModel.engine.setVolume(newVolume)
-                    }
-                )
-                .frame(width: 110, height: 20)
-
+            if canZoomToFill {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        volume = volume > 0 ? 0 : 1
-                    }
-                    viewModel.engine.setVolume(volume)
+                    viewModel.engine.setZoomToFill(!isZoomedToFill)
                     resetAutoHideTimer()
                 } label: {
-                    Image(systemName: volumeIcon)
-                        .font(.system(size: 14, weight: .semibold))
+                    Image(systemName: isZoomedToFill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 44, height: 44)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
-                .animation(.smooth, value: volumeIcon)
+                .playerGlass(in: Circle())
+                .accessibilityLabel(isZoomedToFill ? "Aspect Fit" : "Zoom to Fill")
             }
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            .playerGlass(in: Capsule())
         }
     }
 
-    private var volumeIcon: String {
-        if volume == 0 {
-            return "speaker.slash.fill"
-        } else if volume < 0.33 {
-            return "speaker.wave.1.fill"
-        } else if volume < 0.66 {
-            return "speaker.wave.2.fill"
-        } else {
-            return "speaker.wave.3.fill"
-        }
+    private var pinchToZoomGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                guard canZoomToFill else { return }
+                if viewModel.areControlsVisible {
+                    cancelAutoHideTimer()
+                }
+                let baseScale = isZoomedToFill ? fillScale : 1.0
+                let rawScale = baseScale * value.magnification
+                let clampedScale: CGFloat
+                if rawScale < 1.0 {
+                    clampedScale = max(0.85, 1.0 - (1.0 - rawScale) * 0.25)
+                } else if rawScale > fillScale {
+                    clampedScale = min(fillScale * 1.25, fillScale + (rawScale - fillScale) * 0.25)
+                } else {
+                    clampedScale = rawScale
+                }
+                interactiveScale = isZoomedToFill ? (clampedScale / fillScale) : clampedScale
+            }
+            .onEnded { value in
+                guard canZoomToFill else {
+                    interactiveScale = nil
+                    return
+                }
+                let baseScale = isZoomedToFill ? fillScale : 1.0
+                let finalRaw = baseScale * value.magnification
+                let shouldFill: Bool
+                if isZoomedToFill {
+                    let thresholdToFit = max(1.0 + (fillScale - 1.0) * 0.55, fillScale * 0.88)
+                    shouldFill = finalRaw >= thresholdToFit
+                } else {
+                    let thresholdToFill = min(1.15, 1.0 + (fillScale - 1.0) * 0.45)
+                    shouldFill = finalRaw >= thresholdToFill
+                }
+                if shouldFill != isZoomedToFill {
+                    interactiveScale = nil
+                    viewModel.engine.setZoomToFill(shouldFill)
+                } else {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        interactiveScale = nil
+                    }
+                }
+                resetAutoHideTimer()
+            }
     }
 
     // MARK: - Center Transport Controls
@@ -490,42 +571,48 @@ private struct CustomScrubber: View {
     }
 }
 
-// MARK: - Custom Volume Slider
+// MARK: - Window Safe Area Reader
 
-private struct CustomVolumeSlider: View {
-    @Binding var volume: Float
-    var onEditingChanged: (Bool) -> Void
-    var onVolumeChanged: (Float) -> Void
+private struct WindowSafeAreaReader: UIViewRepresentable {
+    let onChange: (UIEdgeInsets) -> Void
 
-    var body: some View {
-        GeometryReader { geo in
-            let fraction = CGFloat(max(0, min(1, volume)))
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.white.opacity(0.25))
-                    .frame(height: 5)
+    func makeUIView(context: Context) -> SafeAreaObserverView {
+        let view = SafeAreaObserverView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.onSafeAreaChange = onChange
+        return view
+    }
 
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: geo.size.width * fraction, height: 5)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        onEditingChanged(true)
-                        let newVolume = Float(max(0, min(1, value.location.x / geo.size.width)))
-                        volume = newVolume
-                        onVolumeChanged(newVolume)
-                    }
-                    .onEnded { value in
-                        let newVolume = Float(max(0, min(1, value.location.x / geo.size.width)))
-                        volume = newVolume
-                        onVolumeChanged(newVolume)
-                        onEditingChanged(false)
-                    }
-            )
+    func updateUIView(_ uiView: SafeAreaObserverView, context: Context) {
+        uiView.onSafeAreaChange = onChange
+    }
+
+    final class SafeAreaObserverView: UIView {
+        var onSafeAreaChange: ((UIEdgeInsets) -> Void)?
+        private var lastInsets: UIEdgeInsets = .zero
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            reportIfNeeded()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            reportIfNeeded()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            reportIfNeeded()
+        }
+
+        private func reportIfNeeded() {
+            guard let window else { return }
+            let insets = window.safeAreaInsets
+            guard insets != lastInsets else { return }
+            lastInsets = insets
+            onSafeAreaChange?(insets)
         }
     }
 }

@@ -30,16 +30,14 @@ final class VLCPlaybackEngine: NSObject {
     private(set) var duration: Double = 0
     private(set) var bufferedFraction: Double = 0
     private(set) var videoSize: CGSize = .zero
+    private(set) var videoAspectRatio: CGFloat? = nil
+    private(set) var isZoomedToFill: Bool = false
     private(set) var hasVideo: Bool = false
     private(set) var audioTracks: [VLCMediaPlayer.Track] = []
     private(set) var textTracks: [VLCMediaPlayer.Track] = []
     private(set) var selectedAudioTrackID: String?
     private(set) var selectedTextTrackIDs: Set<String> = []
     private(set) var lastErrorMessage: String?
-    private(set) var volume: Float = 1.0
-
-    /// The view libVLC renders into.
-    let surfaceView = VLCSurfaceView()
 
     // MARK: - Callbacks
 
@@ -53,6 +51,7 @@ final class VLCPlaybackEngine: NSObject {
     // MARK: - Private
 
     @ObservationIgnored private let player: VLCMediaPlayer
+    @ObservationIgnored private weak var attachedDrawable: UIView?
     @ObservationIgnored private var pendingStartTime: Double = 0
     @ObservationIgnored private var didFireFirstFrame = false
     @ObservationIgnored private var lastPublishedTime: Double = -1
@@ -73,17 +72,45 @@ final class VLCPlaybackEngine: NSObject {
         player.videoFitMode = .smaller
         player.minimalTimePeriod = 500_000
         player.timeChangeUpdateInterval = 0.5
-        player.audio?.volume = 100
-        volume = 1.0
+    }
 
-        surfaceView.backgroundColor = .black
-        surfaceView.clipsToBounds = true
-        surfaceView.onAttachedToWindow = { [weak self] view in
-            self?.attachSurface(view)
+    // MARK: - Loading & Drawable
+
+    func attachDrawable(_ view: UIView) {
+        attachedDrawable = view
+        if (player.drawable as AnyObject?) !== view {
+            player.drawable = view
+        }
+        applyVideoFitMode()
+
+        guard view.window != nil, !isSurfaceAttached else { return }
+        isSurfaceAttached = true
+        AppLogger.info("[VLC] Drawable attached to window")
+
+        if let pending = pendingLoad {
+            pendingLoad = nil
+            performLoad(url: pending.url, startAt: pending.startAt, options: pending.options)
         }
     }
 
-    // MARK: - Loading
+    func detachDrawable(_ view: UIView) {
+        guard attachedDrawable === view else { return }
+        attachedDrawable = nil
+        isSurfaceAttached = false
+        if (player.drawable as AnyObject?) === view {
+            player.drawable = nil
+        }
+    }
+
+    func setZoomToFill(_ fill: Bool) {
+        isZoomedToFill = fill
+        applyVideoFitMode()
+    }
+
+    private func applyVideoFitMode() {
+        player.scaleFactor = 0
+        player.videoFitMode = isZoomedToFill ? .larger : .smaller
+    }
 
     func load(url: URL, startAt seconds: Double, options: [String: Any] = [:]) {
         guard isSurfaceAttached else {
@@ -93,18 +120,6 @@ final class VLCPlaybackEngine: NSObject {
             return
         }
         performLoad(url: url, startAt: seconds, options: options)
-    }
-
-    private func attachSurface(_ view: UIView) {
-        guard !isSurfaceAttached else { return }
-        isSurfaceAttached = true
-        AppLogger.info("[VLC] Drawable attached to window")
-        player.drawable = view
-
-        if let pending = pendingLoad {
-            pendingLoad = nil
-            performLoad(url: pending.url, startAt: pending.startAt, options: pending.options)
-        }
     }
 
     private func performLoad(url: URL, startAt seconds: Double, options: [String: Any]) {
@@ -127,6 +142,7 @@ final class VLCPlaybackEngine: NSObject {
         media.addOptions(mergedOptions)
 
         pendingStartTime = max(0, seconds)
+        applyVideoFitMode()
         player.media = media
         player.play()
     }
@@ -147,16 +163,6 @@ final class VLCPlaybackEngine: NSObject {
         } else {
             play()
         }
-    }
-
-    func setVolume(_ value: Float) {
-        let clamped = min(max(value, 0), 1)
-        volume = clamped
-        player.audio?.volume = Int32(clamped * 100)
-    }
-
-    func toggleMute() {
-        setVolume(volume > 0 ? 0 : 1)
     }
 
     func stop() {
@@ -189,16 +195,56 @@ final class VLCPlaybackEngine: NSObject {
 
         audioTracks = audio
         textTracks = text
-        hasVideo = !video.isEmpty
-        if !video.isEmpty {
-            videoSize = player.videoSize
-        }
+        updateVideoGeometry(from: video)
 
         selectedAudioTrackID = audio.first(where: { $0.isSelectedExclusively })?.trackId
             ?? audio.first(where: { $0.isSelected })?.trackId
         selectedTextTrackIDs = Set(text.filter { $0.isSelected }.map(\.trackId))
 
         onTracksChanged?()
+    }
+
+    private func updateVideoGeometry(from videoTracks: [VLCMediaPlayer.Track]) {
+        hasVideo = !videoTracks.isEmpty || player.hasVideoOut
+        let currentSize = player.videoSize
+        if currentSize.width > 0, currentSize.height > 0, currentSize != videoSize {
+            videoSize = currentSize
+        }
+
+        let trackVideo = videoTracks.first(where: { $0.isSelected })?.video ?? videoTracks.first?.video
+        let sarScale: CGFloat = {
+            guard let trackVideo,
+                  trackVideo.sourceAspectRatio > 0,
+                  trackVideo.sourceAspectRatioDenominator > 0 else { return 1 }
+            return CGFloat(trackVideo.sourceAspectRatio) / CGFloat(trackVideo.sourceAspectRatioDenominator)
+        }()
+
+        let newAspect: CGFloat?
+        if videoSize.width > 0, videoSize.height > 0 {
+            let isTransposed: Bool = {
+                guard let orientation = trackVideo?.orientation else { return false }
+                switch orientation {
+                case .leftTop, .leftBottom, .rightTop, .rightBottom:
+                    return true
+                default:
+                    return false
+                }
+            }()
+            if isTransposed {
+                newAspect = videoSize.width / (videoSize.height * sarScale)
+            } else {
+                newAspect = (videoSize.width * sarScale) / videoSize.height
+            }
+        } else if let trackVideo, trackVideo.width > 0, trackVideo.height > 0 {
+            newAspect = (CGFloat(trackVideo.width) * sarScale) / CGFloat(trackVideo.height)
+        } else {
+            newAspect = nil
+        }
+
+        if let newAspect, newAspect.isFinite, newAspect > 0, newAspect != videoAspectRatio {
+            videoAspectRatio = newAspect
+            AppLogger.debug("[VLC] Updated video geometry: size=\(videoSize.width)x\(videoSize.height), track=\(trackVideo?.width ?? 0)x\(trackVideo?.height ?? 0), sar=\(trackVideo?.sourceAspectRatio ?? 0):\(trackVideo?.sourceAspectRatioDenominator ?? 0), aspect=\(String(format: "%.3f", newAspect)), drawableBounds=\(attachedDrawable?.bounds ?? .zero)")
+        }
     }
 
     func selectAudioTrack(_ track: VLCMediaPlayer.Track?) {
@@ -232,11 +278,10 @@ final class VLCPlaybackEngine: NSObject {
         isSurfaceAttached = false
         pendingLoad = nil
         player.delegate = nil
-        player.pause()
-        player.stop()
         player.drawable = nil
+        player.stop()
         player.media = nil
-        surfaceView.removeFromSuperview()
+        attachedDrawable = nil
         isPlaying = false
         isBuffering = false
         state = .stopped
@@ -255,6 +300,9 @@ final class VLCPlaybackEngine: NSObject {
         bufferedFraction = 0
         hasVideo = false
         videoSize = .zero
+        videoAspectRatio = nil
+        isZoomedToFill = false
+        applyVideoFitMode()
         audioTracks = []
         textTracks = []
         selectedAudioTrackID = nil
@@ -289,6 +337,10 @@ final class VLCPlaybackEngine: NSObject {
         if abs(seconds - lastPublishedTime) >= 0.2 {
             lastPublishedTime = seconds
             onTimeUpdate?(seconds, duration, !player.isPlaying)
+        }
+
+        if videoAspectRatio == nil || videoSize == .zero {
+            updateVideoGeometry(from: player.videoTracks)
         }
 
         // Track lists populate asynchronously after playback starts.
@@ -346,7 +398,7 @@ final class VLCPlaybackEngine: NSObject {
         let library = VLCLibrary.shared()
         #if DEBUG
         let logger = VLCConsoleLogger()
-        logger.level = .error
+        logger.level = .debug
         library.loggers = [logger]
         #endif
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -354,8 +406,6 @@ final class VLCPlaybackEngine: NSObject {
         AppLogger.info("[VLC] libVLC \(library.version) configured")
     }
 }
-
-// MARK: - VLCMediaPlayerDelegate
 
 extension VLCPlaybackEngine: @preconcurrency VLCMediaPlayerDelegate {
 
@@ -403,15 +453,15 @@ extension VLCPlaybackEngine: @preconcurrency VLCMediaPlayerDelegate {
 }
 
 
-/// UIView subclass that reports when it is attached to a window so libVLC's
-/// drawable is created only after the surface has a real backing window.
-final class VLCSurfaceView: UIView {
-    var onAttachedToWindow: ((UIView) -> Void)?
+/// Plain UIView drawable that lets libVLC manage video subviews natively while
+/// reporting window attachment so pending media starts only once on screen.
+final class VLCDrawableView: UIView {
+    var onMovedToWindow: ((UIView) -> Void)?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
-            onAttachedToWindow?(self)
+            onMovedToWindow?(self)
         }
     }
 }

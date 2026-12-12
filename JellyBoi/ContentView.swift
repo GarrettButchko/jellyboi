@@ -94,7 +94,7 @@ struct ContentView: View {
                 playbackManager.stop()
             }
         ) { playerVM in
-            ZStack(alignment: .topLeading) {
+            ZStack {
                 CustomPlayerView(viewModel: playerVM) {
                     playbackManager.stop()
                 }
@@ -110,6 +110,7 @@ struct ContentView: View {
                         .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .padding(.top, 50)
                         .padding(.leading, 16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .allowsHitTesting(false)
                 }
                 #endif
