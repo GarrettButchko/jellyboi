@@ -12,7 +12,6 @@ import MediaPlayer
 import JellyfinAPI
 import LoggingKit
 import SDWebImage
-import SwiftVLC
 
 extension PlayerViewModel {
 
@@ -30,7 +29,7 @@ extension PlayerViewModel {
         }
         engine.onEnded = { [weak self] in
             guard let self else { return }
-            AppLogger.info("libVLC reached end of media for item '\(self.itemID)'")
+            AppLogger.info("Playback reached end of media for item '\(self.itemID)'")
             self.reporter.handleNaturalCompletion()
             Task { @MainActor [weak self] in
                 await self?.playNextItem()
@@ -64,7 +63,7 @@ extension PlayerViewModel {
         updateNowPlayingElapsed(current: current, duration: duration)
     }
 
-    func handleEngineState(_ state: PlayerState) {
+    func handleEngineState(_ state: PlaybackStatus) {
         switch state {
         case .playing:
             if reporter.state == .notReported {
@@ -79,7 +78,7 @@ extension PlayerViewModel {
             updateNowPlaying(rate: 0)
         case .opening, .buffering, .idle:
             break
-        case .stopped, .stopping:
+        case .stopped, .ended:
             updateNowPlaying(rate: 0)
         case .error:
             reporter.handlePauseStateChanged(isPaused: true)

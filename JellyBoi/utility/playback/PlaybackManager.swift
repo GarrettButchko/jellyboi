@@ -9,7 +9,6 @@ import Foundation
 import SwiftUI
 import AVFoundation
 import MediaPlayer
-import SwiftVLC
 import JellyfinAPI
 import LoggingKit
 import SDWebImage
@@ -112,7 +111,7 @@ final class PlayerViewModel: Identifiable {
     }
 
     let id = UUID()
-    let engine = VLCPlaybackEngine()
+    let engine = AetherPlaybackEngine()
     var itemID: String
     var playbackInfo: PlaybackInfoDto
     var areControlsVisible: Bool = true
@@ -122,8 +121,8 @@ final class PlayerViewModel: Identifiable {
     var queue: [String] = []
     var queueIndex: Int? = nil
     var isSubtitlesOn: Bool = false
-    var audioTracks: [Track] = []
-    var textTracks: [Track] = []
+    var audioTracks: [PlaybackTrack] = []
+    var textTracks: [PlaybackTrack] = []
     private(set) var playbackRequestedAt: Date
     private(set) var preparationDuration: TimeInterval?
     private(set) var apiDuration: TimeInterval?
@@ -296,12 +295,12 @@ final class PlayerViewModel: Identifiable {
         isSubtitlesOn = !engine.selectedTextTrackIDs.isEmpty
     }
 
-    func selectSubtitleOption(_ track: Track?) {
+    func selectSubtitleOption(_ track: PlaybackTrack?) {
         engine.selectTextTrack(track)
         isSubtitlesOn = (track != nil)
     }
 
-    func selectAudioTrack(_ track: Track?) {
+    func selectAudioTrack(_ track: PlaybackTrack?) {
         engine.selectAudioTrack(track)
     }
 
@@ -669,8 +668,6 @@ final class PlaybackManager {
             let containerName = localURL.pathExtension.uppercased()
             let durationTicks = item?.runTimeTicks.map { Int($0) } ?? 0
             let diagnostic = "Direct Play (Local) • \(containerName.isEmpty ? "FILE" : containerName)"
-            let localSource = item?.mediaSources?.first(where: { $0.id == playbackInfo.mediaSourceID })
-                ?? item?.mediaSources?.first
 
             startEnginePlayback(
                 url: localURL,
@@ -689,7 +686,6 @@ final class PlaybackManager {
                 diagnosticSummary: diagnostic,
                 resolvedPlayMethod: .directPlay,
                 resolvedMediaSourceID: playbackInfo.mediaSourceID,
-                videoDisplayHint: Self.videoDisplayHint(from: localSource),
                 initialPositionTicks: resumeTicks ?? 0,
                 initialDurationTicks: durationTicks,
                 isEpisode: item?.type == .episode
@@ -727,7 +723,6 @@ final class PlaybackManager {
             var resolvedContainer = "unknown"
             var resolvedPlayMethod: PlayMethod = .directStream
             var resolvedMediaSourceID = playbackInfo.mediaSourceID
-            var resolvedVideoHint: VideoDisplayHint?
 
             var requestDto = playbackInfo
             requestDto.deviceProfile = JellyfinDeviceProfile.vlc
@@ -774,7 +769,6 @@ final class PlaybackManager {
                 let selectedSource = sources.first(where: { $0.id == playbackInfo.mediaSourceID }) ?? sources.first
                 if let source = selectedSource {
                     resolvedMediaSourceID = source.id ?? playbackInfo.mediaSourceID
-                    resolvedVideoHint = Self.videoDisplayHint(from: source)
                     let container = source.container?.lowercased() ?? "unknown"
                     resolvedContainer = container
 
@@ -906,7 +900,6 @@ final class PlaybackManager {
                 diagnosticSummary: diagnosticSummary,
                 resolvedPlayMethod: resolvedPlayMethod,
                 resolvedMediaSourceID: resolvedMediaSourceID,
-                videoDisplayHint: isTranscode ? nil : resolvedVideoHint,
                 initialPositionTicks: resumeTicks ?? 0,
                 initialDurationTicks: item.runTimeTicks.map { Int($0) } ?? 0,
                 isEpisode: item.type == .episode
@@ -934,21 +927,10 @@ final class PlaybackManager {
         diagnosticSummary: String,
         resolvedPlayMethod: PlayMethod,
         resolvedMediaSourceID: String?,
-        videoDisplayHint: VideoDisplayHint?,
         initialPositionTicks: Int,
         initialDurationTicks: Int,
         isEpisode: Bool
     ) {
-        let effectiveVideoHint: VideoDisplayHint? = isTranscode ? nil : (
-            videoDisplayHint ?? Self.videoDisplayHint(
-                from: library[itemID]?.mediaSources?.first(where: { $0.id == resolvedMediaSourceID })
-                    ?? library[itemID]?.mediaSources?.first
-            )
-        )
-        AppLogger.debug(
-            "[Playback] Display hint: \(String(describing: effectiveVideoHint)) "
-                + "(negotiated: \(String(describing: videoDisplayHint)))"
-        )
         if let existingVM = activePlayerViewModel {
             AppLogger.info("Reusing VLC engine for item '\(itemID)'")
             existingVM.transitionToItem(
@@ -973,7 +955,6 @@ final class PlaybackManager {
                 isEpisode: isEpisode
             )
             existingVM.playbackDiagnosticSummary = diagnosticSummary
-            existingVM.engine.videoDisplayHint = effectiveVideoHint
             existingVM.beginPlayback(url: url, startAtSeconds: startAtSeconds)
         } else {
             let vm = PlayerViewModel(
@@ -1001,41 +982,11 @@ final class PlaybackManager {
                 eventBus: eventBus
             )
             vm.playbackDiagnosticSummary = diagnosticSummary
-            vm.engine.videoDisplayHint = effectiveVideoHint
             activePlayerViewModel = vm
             vm.beginPlayback(url: url, startAtSeconds: startAtSeconds)
         }
 
         isPreparing = false
-    }
-
-    /// Builds the source geometry hint libVLC's native video output needs to
-    /// place a cropped frame at its true shape.
-    private static func videoDisplayHint(from source: MediaSourceInfo?) -> VideoDisplayHint? {
-        guard let stream = source?.mediaStreams?.first(where: { $0.type == .video }),
-              let width = stream.width, let height = stream.height,
-              width > 0, height > 0 else {
-            return nil
-        }
-        let displayAspect = parseAspectRatio(stream.aspectRatio)
-            ?? (Double(width) / Double(height))
-        return VideoDisplayHint(
-            codedWidth: width,
-            codedHeight: height,
-            displayAspect: displayAspect
-        )
-    }
-
-    private static func parseAspectRatio(_ raw: String?) -> Double? {
-        guard let raw else { return nil }
-        let parts = raw.split(separator: ":", maxSplits: 1)
-        guard parts.count == 2,
-              let numerator = Double(parts[0]),
-              let denominator = Double(parts[1]),
-              numerator > 0, denominator > 0 else {
-            return nil
-        }
-        return numerator / denominator
     }
 
     func cancelPreparation() {

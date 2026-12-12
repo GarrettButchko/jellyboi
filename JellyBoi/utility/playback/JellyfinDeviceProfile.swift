@@ -3,7 +3,7 @@
 //  JellyBoi
 //
 //  Step 2: Stream Resolution (Device Capabilities)
-//  Advertises libVLC playback capabilities to Jellyfin so the server
+//  Advertises AetherEngine playback capabilities to Jellyfin so the server
 //  can hand over the original file instead of transcoding it.
 //
 
@@ -11,12 +11,12 @@ import JellyfinAPI
 
 /// Device profiles advertised to Jellyfin when negotiating playback (Step 2: Stream Resolution).
 ///
-/// `vlc` describes what libVLC can open directly, which is effectively every container and
-/// codec the app is likely to encounter. SwiftVLC's bundled libVLC handles cropped legacy
-/// frames correctly, so the server only transcodes when the user asks for a bitrate cap.
+/// `vlc` describes what AetherEngine can open directly, which is effectively every
+/// container and codec the app is likely to encounter. FFmpeg demuxes and the engine
+/// software-decodes cropped legacy frames, so the server only transcodes for a bitrate cap.
 nonisolated enum JellyfinDeviceProfile {
 
-    /// libVLC playback: the original file is delivered whenever possible.
+    /// AetherEngine playback: the original file is delivered whenever possible.
     static var vlc: DeviceProfile {
         DeviceProfile(
             directPlayProfiles: [
@@ -34,7 +34,7 @@ nonisolated enum JellyfinDeviceProfile {
             ],
             maxStaticBitrate: 500_000_000,
             maxStreamingBitrate: 500_000_000,
-            name: "JellyBoi (libVLC)",
+            name: "JellyBoi (AetherEngine)",
             subtitleProfiles: [
                 SubtitleProfile(format: "vtt", method: .embed),
                 SubtitleProfile(format: "webvtt", method: .embed),

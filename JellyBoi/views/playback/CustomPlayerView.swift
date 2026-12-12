@@ -2,11 +2,11 @@
 //  CustomPlayerView.swift
 //  JellyBoi
 //
-//  Restored custom player chrome, ported from AVPlayer to the libVLC engine.
+//  Custom player chrome backed by AetherEngine.
 //
 
+import AetherEngine
 import SwiftUI
-import SwiftVLC
 import SDWebImageSwiftUI
 import LoggingKit
 
@@ -78,32 +78,11 @@ struct CustomPlayerView: View {
         )
     }
 
-    /// Covers the band libVLC leaves uninitialized below a subtitle-composited
-    /// cropped picture. The movie keeps its metadata crop and the subtitle is
-    /// cropped with it; the band is painted black instead of green.
-    @ViewBuilder
-    private var subtitleCropMask: some View {
-        let fraction = viewModel.engine.videoCropTopFraction
-        if isSubtitlesOn, fraction > 0.0001, containerSize.width > 0, containerSize.height > 0 {
-            let scale = zoomFillScale
-            let fitted = fittedVideoSize
-            let scaledHeight = fitted.height * scale
-            let bandHeight = scaledHeight * fraction
-            // Negative when zoom-to-fill pushes the picture below the screen.
-            let bottomInset = (containerSize.height - scaledHeight) / 2
-            Color.black
-                .frame(width: fitted.width * scale, height: bandHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, bottomInset)
-                .allowsHitTesting(false)
-        }
-    }
-
     var body: some View {
         ZStack {
-            // Full-screen black backdrop + SwiftVLC drawable (ignores all safe
-            // areas). libVLC centers and fits the cropped picture; the overlay
-            // hides the uninitialized band it leaves under image subtitles.
+            // Full-screen black backdrop + AetherEngine video surface. The
+            // engine centers and fits the picture; subtitles are drawn by the
+            // overlay so their canvas crop stays aligned with the movie.
             Color.black
                 .ignoresSafeArea()
                 .onGeometryChange(for: CGSize.self) { proxy in
@@ -112,14 +91,19 @@ struct CustomPlayerView: View {
                     containerSize = newSize
                 }
 
-            VLCPlayerSurface(engine: viewModel.engine)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-                .scaleEffect(pinchPreviewScale)
-                .overlay { subtitleCropMask }
-                .animation(.easeInOut(duration: 0.22), value: isSubtitlesOn)
-                .clipped()
-                .allowsHitTesting(false)
+            ZStack {
+                AetherPlayerSurface(engine: viewModel.engine.player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+
+                SubtitleOverlayView(engine: viewModel.engine)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+            }
+            .scaleEffect(pinchPreviewScale * zoomFillScale)
+            .animation(.easeInOut(duration: 0.22), value: isZoomedToFill)
+            .clipped()
+            .allowsHitTesting(false)
 
             // Full-screen tap catcher for showing/hiding the chrome.
             Rectangle()
@@ -480,7 +464,7 @@ struct CustomPlayerView: View {
 
     // MARK: - Helpers
 
-    private func trackLabel(_ track: Track) -> String {
+    private func trackLabel(_ track: PlaybackTrack) -> String {
         track.name.isEmpty ? (track.language ?? "Track") : track.name
     }
 

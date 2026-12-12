@@ -35,10 +35,22 @@ public struct DependencyItem: Identifiable, Sendable {
 public enum PackageDependencies {
     public static let all: [DependencyItem] = [
         DependencyItem(
+            id: "aetherengine",
+            name: "Aetherengine",
+            version: "7.82.0",
+            url: URL(string: "https://github.com/superuser404notfound/AetherEngine")
+        ),
+        DependencyItem(
             id: "base-colors",
             name: "Base Colors",
             version: "main",
             url: URL(string: "https://github.com/GarrettButchko/base-colors")
+        ),
+        DependencyItem(
+            id: "ffmpegbuild",
+            name: "Ffmpegbuild",
+            version: "4.1.3",
+            url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild")
         ),
         DependencyItem(
             id: "get",
@@ -51,6 +63,12 @@ public enum PackageDependencies {
             name: "Jellyfin Sdk Swift",
             version: "3.0.0",
             url: URL(string: "https://github.com/jellyfin/jellyfin-sdk-swift")
+        ),
+        DependencyItem(
+            id: "libdovi",
+            name: "Libdovi",
+            version: "2.2.0",
+            url: URL(string: "https://github.com/superuser404notfound/LibDovi")
         ),
         DependencyItem(
             id: "logging-kit",
@@ -81,6 +99,12 @@ public enum PackageDependencies {
             name: "Sdwebimageswiftui",
             version: "3.1.4",
             url: URL(string: "https://github.com/SDWebImage/SDWebImageSwiftUI")
+        ),
+        DependencyItem(
+            id: "smbclient",
+            name: "Smbclient",
+            version: "0.3.1",
+            url: URL(string: "https://github.com/kishikawakatsumi/SMBClient")
         ),
         DependencyItem(
             id: "status-overlay-kit",
@@ -117,12 +141,6 @@ public enum PackageDependencies {
             name: "Swift System",
             version: "1.8.1",
             url: URL(string: "https://github.com/apple/swift-system")
-        ),
-        DependencyItem(
-            id: "swiftvlc",
-            name: "Swiftvlc",
-            version: "1.1.0",
-            url: URL(string: "https://github.com/harflabs/SwiftVLC")
         ),
     ]
 }
