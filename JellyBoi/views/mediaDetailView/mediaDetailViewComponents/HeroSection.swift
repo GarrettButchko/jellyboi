@@ -58,20 +58,11 @@ extension MediaDetailView {
         )
     }
 
-    /// Low-resolution thumbnail for backdrop blur (saves 94% GPU/memory overhead).
-    private var heroBackdropURL: URL? {
-        #if DEBUG
-        if debugSettings.hidePoster { return nil }
-        #endif
-        if usesWideLayout, displayItem.type != .episode,
-           let wideBackdropURL = displayItem.imageWithTitleURL(
-               client: serverViewModel.client,
-               maxWidth: 160,
-               quality: 50
-           ) {
-            return wideBackdropURL
-        }
-        return displayItem.posterURL(client: serverViewModel.client, parameters: .poster(maxWidth: 120, quality: 50))
+    private var heroBackdropURLs: [URL] {
+        var urls: [URL] = []
+        if let heroPosterURL { urls.append(heroPosterURL) }
+        if let cardPosterURL, !urls.contains(cardPosterURL) { urls.append(cardPosterURL) }
+        return urls
     }
 
     var heroSection: some View {
@@ -84,8 +75,7 @@ extension MediaDetailView {
         .background(alignment: .top) {
             if preferences.showDetailBlurredBackdrop {
                 HeroBackdropView(
-                    url: heroBackdropURL,
-                    itemID: displayItem.id,
+                    urls: heroBackdropURLs,
                     blurRadius: 15,
                     isFlipped: true
                 )

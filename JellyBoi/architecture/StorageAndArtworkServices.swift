@@ -14,7 +14,7 @@ import UIKit
 protocol ArtworkCacheServiceProtocol: Sendable {
     func memoryCachedImage(for url: URL) -> UIImage?
     func loadImage(for url: URL, options: SDWebImageOptions, context: [SDWebImageContextOption: Any]?) async -> UIImage?
-    func prefetchURLs(_ urls: [URL])
+    func prefetchURLs(_ urls: [URL], context: [SDWebImageContextOption: Any]?)
     func diskCacheSizeBytes() -> UInt
     func clearCache() async
 }
@@ -26,6 +26,10 @@ extension ArtworkCacheServiceProtocol {
         context: [SDWebImageContextOption: Any]? = nil
     ) async -> UIImage? {
         await loadImage(for: url, options: options, context: context)
+    }
+
+    func prefetchURLs(_ urls: [URL]) {
+        prefetchURLs(urls, context: nil)
     }
 }
 
@@ -56,9 +60,13 @@ struct LiveArtworkCacheService: ArtworkCacheServiceProtocol, @unchecked Sendable
         await imageManager.loadImageAsync(for: url, options: options, context: context)
     }
 
-    func prefetchURLs(_ urls: [URL]) {
+    func prefetchURLs(_ urls: [URL], context: [SDWebImageContextOption: Any]? = nil) {
         guard !urls.isEmpty else { return }
-        prefetcher.prefetchURLs(urls)
+        if let context {
+            prefetcher.prefetchURLs(urls, options: [.avoidAutoSetImage, .retryFailed], context: context, progress: nil, completed: nil)
+        } else {
+            prefetcher.prefetchURLs(urls)
+        }
     }
 
     func diskCacheSizeBytes() -> UInt {

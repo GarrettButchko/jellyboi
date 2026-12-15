@@ -101,7 +101,7 @@ struct TrailerHero: View {
     @Environment(\.selectedTab) private var selectedTab
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var activeIndex: Int = 0
+    @State private var activeIndex: Int
     @State private var scrolledIndex: Int? = nil
     @State private var loadedItemIDs: [String] = []
     @State private var favoriteOverrides: [String: Bool] = [:]
@@ -112,6 +112,32 @@ struct TrailerHero: View {
     @State private var isAutoAdvancing = false
     @State private var wrapRecenterTask: Task<Void, Never>?
     @State private var wideHeroHeight: CGFloat = 0
+
+    init(
+        itemIDs: [String],
+        initialIndex: Int,
+        namespace: Namespace.ID,
+        isWideLayout: Bool,
+        topBleed: CGFloat,
+        horizontalSafeAreaInsets: EdgeInsets,
+        isPageActive: Bool,
+        onOpenDetail: @escaping (String) -> Void,
+        onActiveItemChange: @escaping (Int, String) -> Void,
+        overscroll: ScrollOverscrollState? = nil
+    ) {
+        self.itemIDs = itemIDs
+        self.initialIndex = initialIndex
+        self.namespace = namespace
+        self.isWideLayout = isWideLayout
+        self.topBleed = topBleed
+        self.horizontalSafeAreaInsets = horizontalSafeAreaInsets
+        self.isPageActive = isPageActive
+        self.onOpenDetail = onOpenDetail
+        self.onActiveItemChange = onActiveItemChange
+        self.overscroll = overscroll
+        let clamped = itemIDs.isEmpty ? 0 : min(max(0, initialIndex), itemIDs.count - 1)
+        _activeIndex = State(initialValue: clamped)
+    }
 
     private struct HeroLoopSlot: Identifiable {
         let id: Int
@@ -179,9 +205,13 @@ struct TrailerHero: View {
         #endif
     }
 
-    private var backdropURL: URL? {
-        guard let currentItem else { return nil }
-        return backdropURL(for: currentItem)
+    private var backdropURLs: [URL] {
+        guard let currentItem else { return [] }
+        let primary = cardArtworkURL(for: currentItem)
+        let fallback = currentItem.posterURL(client: serverViewModel.client)
+        return [primary, fallback].compactMap { $0 }.reduce(into: []) { result, url in
+            if !result.contains(url) { result.append(url) }
+        }
     }
 
     /// Extra vertical stretch (as a fraction of the hero height) while the user pulls down.
@@ -189,27 +219,6 @@ struct TrailerHero: View {
         let pull = min(max(overscroll?.pullDown ?? 0, 0), 240)
         guard pull > 0, wideHeroHeight > 0 else { return 0 }
         return pull / wideHeroHeight
-    }
-
-    private func backdropURL(for item: BaseItemDto) -> URL? {
-        guard let client = serverViewModel.client else { return nil }
-        if let backdrop = item.heroBackdropURL(
-            client: client,
-            maxWidth: 300,
-            quality: 50
-        ) {
-            return backdrop
-        }
-        if item.imageTags?.keys.contains("Thumb") == true {
-            return item.thumbnailURL(
-                client: client,
-                parameters: .thumbnail(maxWidth: 300, quality: 50)
-            )
-        }
-        return item.posterURL(
-            client: client,
-            parameters: .poster(maxWidth: 120, quality: 50)
-        )
     }
 
     var body: some View {
@@ -246,8 +255,7 @@ struct TrailerHero: View {
         .background(alignment: .top) {
             if !isWideLayout {
                 HeroBackdropView(
-                    url: backdropURL,
-                    itemID: currentItem?.id,
+                    urls: backdropURLs,
                     blurRadius: 15,
                     isFlipped: true
                 )

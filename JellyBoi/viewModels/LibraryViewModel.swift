@@ -504,10 +504,12 @@ class LibraryViewModel {
         let targetIDs = itemIDs ?? trailerHeroItemIDs
         let neighbors = [index - 1, index, index + 1]
             .filter { $0 >= 0 && $0 < targetIDs.count }
+        var cardURLs: [URL] = []
         var urls: [URL] = []
         for idx in neighbors {
             guard let item = self[targetIDs[idx]] else { continue }
             if let cardURL = item.heroCardArtworkURL(client: client) {
+                cardURLs.append(cardURL)
                 urls.append(cardURL)
             }
             if let logoURL = item.logoURL(client: client, maxWidth: 1600, quality: 100) {
@@ -516,6 +518,9 @@ class LibraryViewModel {
         }
         if !urls.isEmpty {
             artworkCache.prefetchURLs(urls)
+        }
+        if !cardURLs.isEmpty {
+            artworkCache.prefetchURLs(cardURLs, context: HeroBackdropView.blurContext(radius: 15))
         }
     }
 
