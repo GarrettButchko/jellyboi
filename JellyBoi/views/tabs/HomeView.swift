@@ -35,6 +35,15 @@ struct HomeView: View {
         isWideHero ?? false
     }
 
+    private var horizontalRowSafeAreaInsets: EdgeInsets {
+        EdgeInsets(
+            top: 0,
+            leading: usesWideHero ? heroSafeAreaInsets.leading : 0,
+            bottom: 0,
+            trailing: usesWideHero ? heroSafeAreaInsets.trailing : 0
+        )
+    }
+
     private var showsTrailerHero: Bool {
         preferences.showHomeTrailerHero && !viewModel.trailerHeroItemIDs.isEmpty
     }
@@ -121,12 +130,11 @@ struct HomeView: View {
                                         favoritesCount: viewModel.favoritesCount,
                                         completedCount: viewModel.completedCount,
                                         scrollKey: "home.statsRow",
+                                        horizontalSafeAreaInsets: horizontalRowSafeAreaInsets,
                                         onSelectStat: { stat in
                                             selectedStat = stat
                                         }
                                     )
-                                    .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
-                                    .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                                     .transition(.opacity)
                                 }
 
@@ -137,6 +145,7 @@ struct HomeView: View {
                                         namespace: zoomTransition,
                                         rowKey: config.id,
                                         scrollKey: "home.row.\(config.id)",
+                                        horizontalSafeAreaInsets: horizontalRowSafeAreaInsets,
                                         onSelect: { itemID, zoomID in
                                             zoomSourceID = zoomID
                                             selectedItemID = itemID
@@ -148,8 +157,6 @@ struct HomeView: View {
                                         case .seriesPoster: return item.seriesPosterURL(client: client)
                                         }
                                     }
-                                    .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
-                                    .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
                                     .transition(.opacity)
                                 }
                             }

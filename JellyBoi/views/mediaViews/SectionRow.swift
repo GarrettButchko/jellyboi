@@ -15,17 +15,20 @@ import JellyfinAPI
 struct SectionRow<Content: View, HeaderAccessory: View>: View {
     let title: String
     var onTitleTap: (() -> Void)? = nil
+    var horizontalSafeAreaInsets: EdgeInsets = EdgeInsets()
     @ViewBuilder let headerAccessory: () -> HeaderAccessory
     @ViewBuilder let content: () -> Content
 
     init(
         title: String,
         onTitleTap: (() -> Void)? = nil,
+        horizontalSafeAreaInsets: EdgeInsets = EdgeInsets(),
         @ViewBuilder headerAccessory: @escaping () -> HeaderAccessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
         self.onTitleTap = onTitleTap
+        self.horizontalSafeAreaInsets = horizontalSafeAreaInsets
         self.headerAccessory = headerAccessory
         self.content = content
     }
@@ -61,7 +64,8 @@ struct SectionRow<Content: View, HeaderAccessory: View>: View {
 
             headerAccessory()
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16 + horizontalSafeAreaInsets.leading)
+        .padding(.trailing, 16 + horizontalSafeAreaInsets.trailing)
     }
 }
 
@@ -69,11 +73,13 @@ extension SectionRow where HeaderAccessory == EmptyView {
     init(
         title: String,
         onTitleTap: (() -> Void)? = nil,
+        horizontalSafeAreaInsets: EdgeInsets = EdgeInsets(),
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
             title: title,
             onTitleTap: onTitleTap,
+            horizontalSafeAreaInsets: horizontalSafeAreaInsets,
             headerAccessory: { EmptyView() },
             content: content
         )
@@ -89,6 +95,7 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
         scrollKey: String? = nil,
         imageAspectRatio: CGFloat? = MediaAspectRatio.poster,
         cardHeight: CGFloat? = nil,
+        horizontalSafeAreaInsets: EdgeInsets = EdgeInsets(),
         onTitleTap: (() -> Void)? = nil,
         onSelect: ((String, AnyHashable) -> Void)? = nil,
         posterURL: ((BaseItemDto) -> URL?)? = nil
@@ -96,6 +103,7 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
         self.init(
             title: title,
             onTitleTap: onTitleTap,
+            horizontalSafeAreaInsets: horizontalSafeAreaInsets,
             headerAccessory: { EmptyView() },
             content: {
                 SectionRowMediaList(
@@ -105,6 +113,7 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
                     scrollKey: scrollKey,
                     imageAspectRatio: imageAspectRatio,
                     cardHeight: cardHeight,
+                    horizontalSafeAreaInsets: horizontalSafeAreaInsets,
                     onSelect: onSelect,
                     posterURL: posterURL
                 )
@@ -123,6 +132,7 @@ struct SectionRowMediaList: View {
     var scrollKey: String? = nil
     var imageAspectRatio: CGFloat? = MediaAspectRatio.poster
     var cardHeight: CGFloat? = nil
+    var horizontalSafeAreaInsets: EdgeInsets = EdgeInsets()
     var onSelect: ((String, AnyHashable) -> Void)? = nil
     var posterURL: ((BaseItemDto) -> URL?)? = nil
 
@@ -169,6 +179,8 @@ struct SectionRowMediaList: View {
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
+        .safeAreaPadding(.leading, horizontalSafeAreaInsets.leading)
+        .safeAreaPadding(.trailing, horizontalSafeAreaInsets.trailing)
         .rememberHorizontalScrollPosition(id: scrollKey)
     }
 }

@@ -31,6 +31,7 @@ struct HomeStatsRow: View {
     var favoritesCount: Int = 0
     var completedCount: Int = 0
     var scrollKey: String? = nil
+    var horizontalSafeAreaInsets: EdgeInsets = EdgeInsets()
     var onSelectStat: ((HomeStatCategory) -> Void)? = nil
 
     var body: some View {
@@ -61,6 +62,8 @@ struct HomeStatsRow: View {
         }
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
+        .safeAreaPadding(.leading, horizontalSafeAreaInsets.leading)
+        .safeAreaPadding(.trailing, horizontalSafeAreaInsets.trailing)
         .rememberHorizontalScrollPosition(id: scrollKey)
     }
 
