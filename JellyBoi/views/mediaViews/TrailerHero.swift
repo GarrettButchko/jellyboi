@@ -90,27 +90,16 @@ struct TrailerHero: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var activeIndex: Int
-    @State private var scrolledIndex: Int? = nil
+    @State private var displaySlot: Int
+    @State private var dragOffset: CGFloat = 0
     @State private var loadedItemIDs: [String] = []
     @State private var favoriteOverrides: [String: Bool] = [:]
     @State private var inFlightFavoriteIDs: Set<String> = []
     @State private var interactionToken = UUID()
     @State private var isVisible = true
     @State private var isUserScrolling = false
-    @State private var isAutoAdvancing = false
-    @State private var wrapRecenterTask: Task<Void, Never>?
-    @State private var resizeSyncTask: Task<Void, Never>?
-    @State private var idleScrollClearTask: Task<Void, Never>?
     @State private var isWideCard = false
-    @State private var lastCarouselWidth: CGFloat = 0
-    @State private var isSuppressingScrollSync = false
-    @State private var canSyncFromScrollView = false
-    @State private var resizeSyncNonce = 0
-
-    private nonisolated struct CarouselMetrics: Equatable, Sendable {
-        let width: CGFloat
-        let isWideCard: Bool
-    }
+    @State private var wrapRecenterTask: Task<Void, Never>?
 
     init(
         itemIDs: [String],
@@ -129,7 +118,9 @@ struct TrailerHero: View {
         self.onOpenDetail = onOpenDetail
         self.onActiveItemChange = onActiveItemChange
         let clamped = itemIDs.isEmpty ? 0 : min(max(0, initialIndex), itemIDs.count - 1)
+        let padding = itemIDs.count > 1 ? 2 : 0
         _activeIndex = State(initialValue: clamped)
+        _displaySlot = State(initialValue: clamped + padding)
     }
 
     private struct HeroLoopSlot: Identifiable {
@@ -252,43 +243,10 @@ struct TrailerHero: View {
         .onDisappear {
             isVisible = false
             wrapRecenterTask?.cancel()
-            resizeSyncTask?.cancel()
-            idleScrollClearTask?.cancel()
-            isSuppressingScrollSync = false
-            canSyncFromScrollView = false
+            isUserScrolling = false
+            dragOffset = 0
         }
         .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-        .onChange(of: containerHeight) { oldHeight, newHeight in
-            guard oldHeight > 0, abs(oldHeight - newHeight) > 0.5 else { return }
-            preserveActiveSlideAfterResize()
-        }
-        .onChange(of: scrolledIndex) { _, newSlot in
-            guard let newSlot,
-                  loopedSlots.indices.contains(newSlot) else { return }
-            let targetIndex = loopedSlots[newSlot].itemIndex
-            let expectedSlot = canonicalSlot(forItemIndex: activeIndex)
-            if isSuppressingScrollSync {
-                if newSlot != expectedSlot {
-                    jumpScrolledSlot(to: expectedSlot)
-                }
-                return
-            }
-            guard canSyncFromScrollView else {
-                if targetIndex != activeIndex {
-                    jumpScrolledSlot(to: expectedSlot)
-                }
-                return
-            }
-            guard targetIndex != activeIndex else { return }
-            wrapRecenterTask?.cancel()
-            activeIndex = targetIndex
-            if isAutoAdvancing {
-                isAutoAdvancing = false
-            } else {
-                interactionToken = UUID()
-            }
-            notifyActiveItem()
-        }
         .onChange(of: currentItem?.isFavorite) { _, _ in
             reconcileFavoriteOverrides()
         }
@@ -308,7 +266,8 @@ struct TrailerHero: View {
             }
             loadedItemIDs = itemIDs
             activeIndex = targetIndex
-            jumpScrolledSlot(to: canonicalSlot(forItemIndex: targetIndex))
+            setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: targetIndex))
+            dragOffset = 0
             interactionToken = UUID()
             notifyActiveItem()
         }
@@ -363,111 +322,64 @@ struct TrailerHero: View {
     }
 
     private var portraitScrollCarousel: some View {
-        heroPagingScrollView {
-            ForEach(loopedSlots) { slot in
-                AspectCappedCardLayout(
-                    aspectRatio: TrailerHeroLayout.cardAspectRatio
-                ) {
-                    if let item = libraryViewModel.item(for: slot.itemID) {
-                        heroCard(
-                            for: item,
-                            isActive: slot.itemIndex == activeIndex,
-                            isCanonical: !slot.isSentinel
-                        )
-                    } else {
-                        placeholderLayer
-                            .clipShape(
-                                RoundedRectangle(
-                                    cornerRadius: TrailerHeroLayout.cardCornerRadius,
-                                    style: .continuous
-                                )
-                            )
-                    }
-                }
-                .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
-                .frame(maxHeight: .infinity)
-                .containerRelativeFrame(.horizontal)
-                .id(slot.id)
-            }
-        }
-        .scrollClipDisabled()
-        .onGeometryChange(for: CarouselMetrics.self) { proxy in
-            CarouselMetrics(
-                width: proxy.size.width,
-                isWideCard: proxy.size.width >= TrailerHeroLayout.wideCardMinWidth
-                    && proxy.size.height >= TrailerHeroLayout.wideCardMinHeight
-            )
-        } action: { _, newMetrics in
-            if isWideCard != newMetrics.isWideCard {
-                isWideCard = newMetrics.isWideCard
-            }
-            if lastCarouselWidth == 0 {
-                lastCarouselWidth = newMetrics.width
-            } else if abs(newMetrics.width - lastCarouselWidth) > 0.5 {
-                lastCarouselWidth = newMetrics.width
-                preserveActiveSlideAfterResize()
-            }
-        }
-    }
+        GeometryReader { proxy in
+            let pageWidth = max(proxy.size.width, 1)
+            let wideCard = proxy.size.width >= TrailerHeroLayout.wideCardMinWidth
+                && proxy.size.height >= TrailerHeroLayout.wideCardMinHeight
 
-    private func heroPagingScrollView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        let resolvedContent = content()
-
-        return ScrollViewReader { scrollProxy in
-            ScrollView(.horizontal) {
+            ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
-                    resolvedContent
-                }
-                .scrollTargetLayout()
-                .background {
-                    CarouselWidthLockView(
-                        targetSlot: canonicalSlot(forItemIndex: activeIndex),
-                        isUserInteracting: isUserScrolling,
-                        isStabilizingResize: isSuppressingScrollSync,
-                        onPageWidthChange: {
-                            preserveActiveSlideAfterResize()
+                    ForEach(loopedSlots) { slot in
+                        AspectCappedCardLayout(
+                            aspectRatio: TrailerHeroLayout.cardAspectRatio
+                        ) {
+                            if let item = libraryViewModel.item(for: slot.itemID) {
+                                heroCard(
+                                    for: item,
+                                    isActive: slot.itemIndex == activeIndex,
+                                    isCanonical: !slot.isSentinel
+                                )
+                            } else {
+                                placeholderLayer
+                                    .clipShape(
+                                        RoundedRectangle(
+                                            cornerRadius: TrailerHeroLayout.cardCornerRadius,
+                                            style: .continuous
+                                        )
+                                    )
+                            }
                         }
-                    )
-                }
-            }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-            .scrollPosition(id: $scrolledIndex, anchor: .center)
-            .onScrollPhaseChange { _, newPhase in
-                let isInteractivePhase = newPhase == .interacting || newPhase == .decelerating
-                if isInteractivePhase {
-                    idleScrollClearTask?.cancel()
-                    canSyncFromScrollView = true
-                }
-                if newPhase == .interacting {
-                    resizeSyncTask?.cancel()
-                    isSuppressingScrollSync = false
-                    isAutoAdvancing = false
-                }
-                isUserScrolling = isInteractivePhase
-                if newPhase == .idle {
-                    if !isSuppressingScrollSync {
-                        recenterSentinelSlotIfNeeded()
-                    }
-                    idleScrollClearTask?.cancel()
-                    idleScrollClearTask = Task { @MainActor in
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        canSyncFromScrollView = false
+                        .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
+                        .frame(width: pageWidth, height: proxy.size.height)
                     }
                 }
+                .frame(width: pageWidth, height: proxy.size.height, alignment: .leading)
+                .offset(x: -CGFloat(displaySlot) * pageWidth + dragOffset)
+
+                HorizontalSwipeGestureView(
+                    isEnabled: isPageActive && !itemIDs.isEmpty,
+                    onBegin: { beginCarouselDrag() },
+                    onChanged: { translation in
+                        dragOffset = itemIDs.count > 1 ? translation : translation * 0.25
+                    },
+                    onEnded: { translation, velocity in
+                        endCarouselDrag(
+                            translation: translation,
+                            velocity: velocity,
+                            pageWidth: pageWidth
+                        )
+                    }
+                )
+                .frame(width: pageWidth, height: proxy.size.height)
+                .allowsHitTesting(false)
             }
-            .onChange(of: resizeSyncNonce) { _, _ in
-                guard !itemIDs.isEmpty else { return }
-                let clampedIndex = min(max(0, activeIndex), itemIDs.count - 1)
-                let targetSlot = canonicalSlot(forItemIndex: clampedIndex)
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    scrollProxy.scrollTo(targetSlot, anchor: .center)
+            .onChange(of: wideCard, initial: true) { _, newValue in
+                if isWideCard != newValue {
+                    isWideCard = newValue
                 }
             }
         }
+        .clipped()
     }
 
     @ViewBuilder
@@ -689,32 +601,78 @@ struct TrailerHero: View {
 
     // MARK: - Actions & Navigation
 
+    private func beginCarouselDrag() {
+        wrapRecenterTask?.cancel()
+        recenterSentinelSlotIfNeeded()
+        isUserScrolling = true
+        interactionToken = UUID()
+    }
+
+    private func endCarouselDrag(translation: CGFloat, velocity: CGFloat, pageWidth: CGFloat) {
+        isUserScrolling = false
+        guard itemIDs.count > 1, !loopedSlots.isEmpty else {
+            withAnimation(.snappy(duration: 0.25)) {
+                dragOffset = 0
+            }
+            return
+        }
+
+        let projected = translation + velocity * 0.25
+        let threshold = pageWidth * 0.35
+        let step: Int
+        if projected < -threshold {
+            step = 1
+        } else if projected > threshold {
+            step = -1
+        } else {
+            step = 0
+        }
+
+        let targetSlot = min(max(displaySlot + step, 0), loopedSlots.count - 1)
+        let targetIndex = loopedSlots[targetSlot].itemIndex
+        let didChangeItem = targetIndex != activeIndex
+
+        activeIndex = targetIndex
+        interactionToken = UUID()
+        if didChangeItem {
+            notifyActiveItem()
+        }
+
+        withAnimation(.snappy(duration: 0.32)) {
+            displaySlot = targetSlot
+            dragOffset = 0
+        }
+
+        if loopedSlots[targetSlot].isSentinel {
+            wrapRecenterTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(380))
+                guard !Task.isCancelled, !isUserScrolling else { return }
+                recenterSentinelSlotIfNeeded()
+            }
+        }
+    }
+
     private func advanceSlide() {
         guard itemIDs.count > 1 else { return }
         let isWrappingForward = activeIndex == itemIDs.count - 1
         let next = (activeIndex + 1) % itemIDs.count
-        isAutoAdvancing = true
-        isSuppressingScrollSync = false
-        canSyncFromScrollView = false
         wrapRecenterTask?.cancel()
-        resizeSyncTask?.cancel()
-        idleScrollClearTask?.cancel()
 
         if isWrappingForward {
             let wrapSlot = canonicalSlot(forItemIndex: itemIDs.count - 1) + 1
             activeIndex = next
             withAnimation(.snappy(duration: 0.45)) {
-                scrolledIndex = wrapSlot
+                displaySlot = wrapSlot
             }
             wrapRecenterTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .milliseconds(550))
                 guard !Task.isCancelled, !isUserScrolling else { return }
                 recenterSentinelSlotIfNeeded()
             }
         } else {
             activeIndex = next
             withAnimation(.snappy(duration: 0.45)) {
-                scrolledIndex = canonicalSlot(forItemIndex: next)
+                displaySlot = canonicalSlot(forItemIndex: next)
             }
         }
         notifyActiveItem()
@@ -722,65 +680,28 @@ struct TrailerHero: View {
 
     private func selectSlide(at target: Int) {
         guard itemIDs.indices.contains(target), target != activeIndex else { return }
-        isAutoAdvancing = false
-        isSuppressingScrollSync = false
-        canSyncFromScrollView = false
         wrapRecenterTask?.cancel()
-        resizeSyncTask?.cancel()
-        idleScrollClearTask?.cancel()
         interactionToken = UUID()
         activeIndex = target
         withAnimation(.snappy(duration: 0.35)) {
-            scrolledIndex = canonicalSlot(forItemIndex: target)
+            displaySlot = canonicalSlot(forItemIndex: target)
         }
         notifyActiveItem()
     }
 
-    private func preserveActiveSlideAfterResize() {
-        guard !itemIDs.isEmpty else { return }
-        let clampedIndex = min(max(0, activeIndex), itemIDs.count - 1)
-        let targetSlot = canonicalSlot(forItemIndex: clampedIndex)
-
-        isUserScrolling = false
-        canSyncFromScrollView = false
-        isSuppressingScrollSync = true
-        wrapRecenterTask?.cancel()
-        resizeSyncTask?.cancel()
-        idleScrollClearTask?.cancel()
-
-        jumpScrolledSlot(to: targetSlot)
-        resizeSyncNonce &+= 1
-        resizeSyncTask = Task { @MainActor in
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            jumpScrolledSlot(to: targetSlot)
-            resizeSyncNonce &+= 1
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            jumpScrolledSlot(to: targetSlot)
-            resizeSyncNonce &+= 1
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            jumpScrolledSlot(to: targetSlot)
-            resizeSyncNonce &+= 1
-            isSuppressingScrollSync = false
-        }
-    }
-
-    private func jumpScrolledSlot(to slot: Int) {
+    private func setDisplaySlotWithoutAnimation(_ slot: Int) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            scrolledIndex = slot
+            displaySlot = slot
         }
     }
 
     private func recenterSentinelSlotIfNeeded() {
         guard itemIDs.count > 1,
-              let slot = scrolledIndex,
-              loopedSlots.indices.contains(slot),
-              loopedSlots[slot].isSentinel else { return }
-        jumpScrolledSlot(to: canonicalSlot(forItemIndex: loopedSlots[slot].itemIndex))
+              loopedSlots.indices.contains(displaySlot),
+              loopedSlots[displaySlot].isSentinel else { return }
+        setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: loopedSlots[displaySlot].itemIndex))
     }
 
     private func notifyActiveItem() {
@@ -864,43 +785,44 @@ struct TrailerHero: View {
     }
 }
 
-// MARK: - Carousel Width Lock
+// MARK: - Horizontal Swipe Gesture
 
-private struct CarouselWidthLockView: UIViewRepresentable {
-    let targetSlot: Int
-    let isUserInteracting: Bool
-    let isStabilizingResize: Bool
-    let onPageWidthChange: () -> Void
+private struct HorizontalSwipeGestureView: UIViewRepresentable {
+    let isEnabled: Bool
+    let onBegin: () -> Void
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (CGFloat, CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPageWidthChange: onPageWidthChange)
+        Coordinator(onBegin: onBegin, onChanged: onChanged, onEnded: onEnded)
     }
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isHidden = true
         view.isUserInteractionEnabled = false
-        view.onAttach = { [weak coordinator = context.coordinator] scrollView in
-            coordinator?.attach(to: scrollView)
+        view.onMoveToWindow = { [weak coordinator = context.coordinator, weak view] in
+            guard let view else { return }
+            coordinator?.attach(for: view)
         }
         return view
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.onPageWidthChange = onPageWidthChange
-        coordinator.updateState(
-            targetSlot: targetSlot,
-            isUserInteracting: isUserInteracting,
-            isStabilizingResize: isStabilizingResize
-        )
-        if let scrollView = uiView.enclosingScrollView {
-            coordinator.attach(to: scrollView)
-        }
+        coordinator.isEnabled = isEnabled
+        coordinator.onBegin = onBegin
+        coordinator.onChanged = onChanged
+        coordinator.onEnded = onEnded
+        coordinator.attach(for: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: ProbeView, coordinator: Coordinator) {
+        coordinator.detach()
     }
 
     final class ProbeView: UIView {
-        var onAttach: ((UIScrollView) -> Void)?
+        var onMoveToWindow: (() -> Void)?
 
         var enclosingScrollView: UIScrollView? {
             var current = superview
@@ -915,134 +837,109 @@ private struct CarouselWidthLockView: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil, let scrollView = enclosingScrollView else { return }
-            onAttach?(scrollView)
+            if window != nil {
+                onMoveToWindow?()
+            }
         }
     }
 
     @MainActor
-    final class Coordinator {
-        var onPageWidthChange: () -> Void
-
-        private weak var scrollView: UIScrollView?
-        private var boundsObservation: NSKeyValueObservation?
-        private var insetObservation: NSKeyValueObservation?
-        private var contentSizeObservation: NSKeyValueObservation?
-        private var targetSlot = 0
-        private var isUserInteracting = false
-        private var isStabilizingResize = false
-        private var isLocallyStabilizing = false
-        private var isApplyingOffset = false
-        private var lastPageWidth: CGFloat?
-        private var lastContentWidth: CGFloat = 0
-
-        init(onPageWidthChange: @escaping () -> Void) {
-            self.onPageWidthChange = onPageWidthChange
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled = true {
+            didSet {
+                panRecognizer?.isEnabled = isEnabled
+            }
         }
+        var onBegin: () -> Void
+        var onChanged: (CGFloat) -> Void
+        var onEnded: (CGFloat, CGFloat) -> Void
 
-        func updateState(
-            targetSlot: Int,
-            isUserInteracting: Bool,
-            isStabilizingResize: Bool
+        private weak var probeView: ProbeView?
+        private weak var hostView: UIView?
+        private weak var enclosingScrollView: UIScrollView?
+        private var panRecognizer: UIPanGestureRecognizer?
+
+        init(
+            onBegin: @escaping () -> Void,
+            onChanged: @escaping (CGFloat) -> Void,
+            onEnded: @escaping (CGFloat, CGFloat) -> Void
         ) {
-            let wasStabilizing = self.isStabilizingResize
-            self.targetSlot = targetSlot
-            self.isUserInteracting = isUserInteracting
-            self.isStabilizingResize = isStabilizingResize
-
-            if isUserInteracting || (wasStabilizing && !isStabilizingResize) {
-                isLocallyStabilizing = false
-            }
-
-            if (isStabilizingResize || isLocallyStabilizing), !isUserInteracting, let scrollView {
-                lockOffset(on: scrollView)
-            }
+            self.onBegin = onBegin
+            self.onChanged = onChanged
+            self.onEnded = onEnded
         }
 
-        func attach(to scrollView: UIScrollView) {
-            guard self.scrollView !== scrollView else { return }
-
-            boundsObservation?.invalidate()
-            insetObservation?.invalidate()
-            contentSizeObservation?.invalidate()
-
-            self.scrollView = scrollView
-            let initialPageWidth = resolvedPageWidth(for: scrollView)
-            lastPageWidth = initialPageWidth > 1 ? initialPageWidth : nil
-            lastContentWidth = scrollView.contentSize.width
-
-            boundsObservation = scrollView.observe(\.bounds, options: [.new]) { [weak self] scrollView, _ in
-                guard Thread.isMainThread else { return }
-                MainActor.assumeIsolated {
-                    self?.handleMetricsChange(on: scrollView, checkContentWidth: false)
-                }
-            }
-
-            insetObservation = scrollView.observe(\.adjustedContentInset, options: [.new]) { [weak self] scrollView, _ in
-                guard Thread.isMainThread else { return }
-                MainActor.assumeIsolated {
-                    self?.handleMetricsChange(on: scrollView, checkContentWidth: false)
-                }
-            }
-
-            contentSizeObservation = scrollView.observe(\.contentSize, options: [.new]) { [weak self] scrollView, _ in
-                guard Thread.isMainThread else { return }
-                MainActor.assumeIsolated {
-                    self?.handleMetricsChange(on: scrollView, checkContentWidth: true)
-                }
-            }
-        }
-
-        private func resolvedPageWidth(for scrollView: UIScrollView) -> CGFloat {
-            scrollView.bounds.width - scrollView.adjustedContentInset.left - scrollView.adjustedContentInset.right
-        }
-
-        private func handleMetricsChange(on scrollView: UIScrollView, checkContentWidth: Bool) {
-            guard scrollView.window != nil, !isApplyingOffset else { return }
-            let pageWidth = resolvedPageWidth(for: scrollView)
-            guard pageWidth > 1 else { return }
-
-            guard let previousWidth = lastPageWidth else {
-                lastPageWidth = pageWidth
-                lastContentWidth = scrollView.contentSize.width
+        func attach(for probeView: ProbeView) {
+            self.probeView = probeView
+            guard probeView.window != nil else { return }
+            let scrollView = probeView.enclosingScrollView
+            guard let targetHost = scrollView ?? probeView.superview else { return }
+            if hostView === targetHost, let panRecognizer {
+                self.enclosingScrollView = scrollView
+                panRecognizer.isEnabled = isEnabled
                 return
             }
 
-            let widthChanged = abs(pageWidth - previousWidth) > 0.5
-            let contentWidth = scrollView.contentSize.width
-            let contentChanged = checkContentWidth && abs(contentWidth - lastContentWidth) > 0.5
+            detach()
+            self.probeView = probeView
+            self.enclosingScrollView = scrollView
+            self.hostView = targetHost
 
-            if widthChanged {
-                lastPageWidth = pageWidth
-                lastContentWidth = contentWidth
-                if !isUserInteracting, contentWidth > 1 {
-                    isLocallyStabilizing = true
-                    lockOffset(on: scrollView, pageWidth: pageWidth)
-                    Task { @MainActor [weak self] in
-                        self?.onPageWidthChange()
-                    }
-                }
-            } else if contentChanged {
-                lastContentWidth = contentWidth
-                if (isLocallyStabilizing || isStabilizingResize), !isUserInteracting {
-                    lockOffset(on: scrollView, pageWidth: pageWidth)
-                }
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.cancelsTouchesInView = true
+            pan.delaysTouchesBegan = false
+            pan.isEnabled = isEnabled
+            pan.delegate = self
+            targetHost.addGestureRecognizer(pan)
+            self.panRecognizer = pan
+        }
+
+        func detach() {
+            if let pan = panRecognizer {
+                pan.view?.removeGestureRecognizer(pan)
+            }
+            panRecognizer = nil
+            hostView = nil
+            enclosingScrollView = nil
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let referenceView = probeView ?? pan.view else { return }
+            let translation = pan.translation(in: referenceView).x
+            let velocity = pan.velocity(in: referenceView).x
+
+            switch pan.state {
+            case .began:
+                onBegin()
+                onChanged(translation)
+            case .changed:
+                onChanged(translation)
+            case .ended, .cancelled, .failed:
+                onEnded(translation, velocity)
+            default:
+                break
             }
         }
 
-        private func lockOffset(on scrollView: UIScrollView, pageWidth overrideWidth: CGFloat? = nil) {
-            let pageWidth = overrideWidth ?? resolvedPageWidth(for: scrollView)
-            guard pageWidth > 1, !isApplyingOffset else { return }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard isEnabled, let probeView, probeView.window != nil else { return false }
+            let location = touch.location(in: probeView)
+            return probeView.bounds.contains(location)
+        }
 
-            let minOffsetX = -scrollView.adjustedContentInset.left
-            let maxOffsetX = max(minOffsetX, scrollView.contentSize.width + scrollView.adjustedContentInset.right - scrollView.bounds.width)
-            let rawDesiredX = CGFloat(targetSlot) * pageWidth - scrollView.adjustedContentInset.left
-            let desiredX = min(max(rawDesiredX, minOffsetX), maxOffsetX)
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let probeView else { return false }
+            let velocity = pan.velocity(in: probeView)
+            return abs(velocity.x) > abs(velocity.y)
+        }
 
-            guard abs(scrollView.contentOffset.x - desiredX) > 0.5 else { return }
-            isApplyingOffset = true
-            defer { isApplyingOffset = false }
-            scrollView.setContentOffset(CGPoint(x: desiredX, y: scrollView.contentOffset.y), animated: false)
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            otherGestureRecognizer === enclosingScrollView?.panGestureRecognizer
         }
     }
 }
