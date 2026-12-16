@@ -15,34 +15,12 @@ struct HomeView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(HomeTabViewModel.self) private var viewModel
     @Environment(AppPreferences.self) private var preferences
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Namespace private var zoomTransition
 
-    nonisolated private struct HeroSafeAreaInsets: Equatable, Sendable {
-        var top: CGFloat = 0
-        var leading: CGFloat = 0
-        var trailing: CGFloat = 0
-    }
-
-    @State private var isWideHero: Bool? = nil
-    @State private var heroSafeAreaInsets = HeroSafeAreaInsets()
     @State private var selectedItemID: String?
     @State private var zoomSourceID: AnyHashable?
     @State private var selectedStat: HomeStatCategory?
-    @State private var heroOverscroll = ScrollOverscrollState()
-
-    private var usesWideHero: Bool {
-        isWideHero ?? false
-    }
-
-    private var horizontalRowSafeAreaInsets: EdgeInsets {
-        EdgeInsets(
-            top: 0,
-            leading: usesWideHero ? heroSafeAreaInsets.leading : 0,
-            bottom: 0,
-            trailing: usesWideHero ? heroSafeAreaInsets.trailing : 0
-        )
-    }
+    @State private var viewportHeight: CGFloat = 0
 
     private var showsTrailerHero: Bool {
         preferences.showHomeTrailerHero && !viewModel.trailerHeroItemIDs.isEmpty
@@ -50,144 +28,123 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScreenLoadingReveal(
-                isReady: true,
-                layoutTransitionKey: isWideHero.map(AnyHashable.init)
-            ) {
-                ZStack(alignment: .top) {
-                    Color.bg
-                        .ignoresSafeArea()
+            ZStack(alignment: .top) {
+                Color.bg
+                    .ignoresSafeArea()
 
-                    ScrollToTopScrollView(
-                        topInset: (usesWideHero && showsTrailerHero) ? 0 : 8,
-                        overscroll: heroOverscroll
-                    ) {
-                        LazyVStack(alignment: .leading, spacing: 24) {
-                            if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
-                                EmptyStateView(
-                                    icon: "exclamationmark.triangle.fill",
-                                    title: "Couldn't load your library",
-                                    message: error,
-                                    buttonTitle: "Try Again"
-                                ) {
-                                    Task {
+                ScrollToTopScrollView(topInset: 8) {
+                    LazyVStack(alignment: .leading, spacing: 24) {
+                        if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
+                            EmptyStateView(
+                                icon: "exclamationmark.triangle.fill",
+                                title: "Couldn't load your library",
+                                message: error,
+                                buttonTitle: "Try Again"
+                            ) {
+                                Task {
+                                    if let client = serverViewModel.client {
+                                        await viewModel.refresh(using: client)
+                                    }
+                                }
+                            }
+                        } else if viewModel.isLibraryEmpty {
+                            EmptyStateView(
+                                icon: "film.stack",
+                                title: "No Media Yet",
+                                message: "Add movies or TV shows to your Jellyfin server to see them here."
+                            )
+                        } else {
+                            if showsTrailerHero {
+                                TrailerHero(
+                                    itemIDs: viewModel.trailerHeroItemIDs,
+                                    initialIndex: viewModel.trailerHeroIndex ?? 0,
+                                    namespace: zoomTransition,
+                                    containerHeight: max(viewportHeight - 72, 0),
+                                    isPageActive: selectedItemID == nil && selectedStat == nil,
+                                    onOpenDetail: { itemID in
+                                        let item = libraryViewModel.item(for: itemID)
+                                        zoomSourceID = item?.zoomTransitionID(isTrailerHero: true)
+                                        selectedItemID = itemID
+                                    },
+                                    onActiveItemChange: { index, _ in
                                         if let client = serverViewModel.client {
-                                            await viewModel.refresh(using: client)
+                                            libraryViewModel.prefetchBackdrops(
+                                                around: index,
+                                                itemIDs: viewModel.trailerHeroItemIDs,
+                                                client: client
+                                            )
+                                            libraryViewModel.prefetchPosters(around: index, client: client)
                                         }
                                     }
-                                }
-                                .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
-                                .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
-                            } else if viewModel.isLibraryEmpty {
-                                EmptyStateView(
-                                    icon: "film.stack",
-                                    title: "No Media Yet",
-                                    message: "Add movies or TV shows to your Jellyfin server to see them here."
                                 )
-                                .padding(.leading, usesWideHero ? heroSafeAreaInsets.leading : 0)
-                                .padding(.trailing, usesWideHero ? heroSafeAreaInsets.trailing : 0)
-                            } else {
-                                if showsTrailerHero {
-                                    TrailerHero(
-                                        itemIDs: viewModel.trailerHeroItemIDs,
-                                        initialIndex: viewModel.trailerHeroIndex ?? 0,
-                                        namespace: zoomTransition,
-                                        isWideLayout: usesWideHero,
-                                        topBleed: heroSafeAreaInsets.top,
-                                        horizontalSafeAreaInsets: EdgeInsets(
-                                            top: 0,
-                                            leading: heroSafeAreaInsets.leading,
-                                            bottom: 0,
-                                            trailing: heroSafeAreaInsets.trailing
-                                        ),
-                                        isPageActive: selectedItemID == nil && selectedStat == nil,
-                                        onOpenDetail: { itemID in
-                                            let item = libraryViewModel.item(for: itemID)
-                                            zoomSourceID = usesWideHero ? nil : item?.zoomTransitionID(isTrailerHero: true)
-                                            selectedItemID = itemID
-                                        },
-                                        onActiveItemChange: { index, _ in
-                                            if let client = serverViewModel.client {
-                                                libraryViewModel.prefetchBackdrops(
-                                                    around: index,
-                                                    itemIDs: viewModel.trailerHeroItemIDs,
-                                                    client: client
-                                                )
-                                                libraryViewModel.prefetchPosters(around: index, client: client)
-                                            }
-                                        },
-                                        overscroll: heroOverscroll
-                                    )
-                                    .transition(.opacity)
-                                }
+                                .transition(.opacity)
+                            }
 
-                                if !viewModel.movieIDs.isEmpty {
-                                    HomeStatsRow(
-                                        moviesCount: viewModel.movieIDs.count,
-                                        tvSeriesCount: viewModel.tvSeriesCount,
-                                        episodeCount: viewModel.episodeCount,
-                                        inProgressCount: viewModel.inProgressMovieIDs.count,
-                                        favoritesCount: viewModel.favoritesCount,
-                                        completedCount: viewModel.completedCount,
-                                        scrollKey: "home.statsRow",
-                                        horizontalSafeAreaInsets: horizontalRowSafeAreaInsets,
-                                        onSelectStat: { stat in
-                                            selectedStat = stat
-                                        }
-                                    )
-                                    .transition(.opacity)
-                                }
-
-                                ForEach(sectionRows) { config in
-                                    SectionRow(
-                                        title: config.title,
-                                        itemIDs: config.itemIDs,
-                                        namespace: zoomTransition,
-                                        rowKey: config.id,
-                                        scrollKey: "home.row.\(config.id)",
-                                        horizontalSafeAreaInsets: horizontalRowSafeAreaInsets,
-                                        onSelect: { itemID, zoomID in
-                                            zoomSourceID = zoomID
-                                            selectedItemID = itemID
-                                        }
-                                    ) { item in
-                                        guard let client = serverViewModel.client else { return nil }
-                                        switch config.posterStyle {
-                                        case .poster:       return item.posterURL(client: client)
-                                        case .seriesPoster: return item.seriesPosterURL(client: client)
-                                        }
+                            if !viewModel.movieIDs.isEmpty {
+                                HomeStatsRow(
+                                    moviesCount: viewModel.movieIDs.count,
+                                    tvSeriesCount: viewModel.tvSeriesCount,
+                                    episodeCount: viewModel.episodeCount,
+                                    inProgressCount: viewModel.inProgressMovieIDs.count,
+                                    favoritesCount: viewModel.favoritesCount,
+                                    completedCount: viewModel.completedCount,
+                                    scrollKey: "home.statsRow",
+                                    onSelectStat: { stat in
+                                        selectedStat = stat
                                     }
-                                    .transition(.opacity)
+                                )
+                                .transition(.opacity)
+                            }
+
+                            ForEach(sectionRows) { config in
+                                SectionRow(
+                                    title: config.title,
+                                    itemIDs: config.itemIDs,
+                                    namespace: zoomTransition,
+                                    rowKey: config.id,
+                                    scrollKey: "home.row.\(config.id)",
+                                    onSelect: { itemID, zoomID in
+                                        zoomSourceID = zoomID
+                                        selectedItemID = itemID
+                                    }
+                                ) { item in
+                                    guard let client = serverViewModel.client else { return nil }
+                                    switch config.posterStyle {
+                                    case .poster:       return item.posterURL(client: client)
+                                    case .seriesPoster: return item.seriesPosterURL(client: client)
+                                    }
                                 }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .ignoresSafeArea(edges: usesWideHero ? .horizontal : [])
-                    .navigationDestination(item: $selectedItemID) { itemID in
-                        if let item = libraryViewModel.item(for: itemID) {
-                            if let zoomSourceID {
-                                MediaDetailView(item: item, dependencies: dependencies)
-                                    .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomTransition))
-                            } else {
-                                MediaDetailView(item: item, dependencies: dependencies)
+                                .transition(.opacity)
                             }
                         }
                     }
-                    .navigationDestination(item: $selectedStat) { stat in
-                        statResultsView(for: stat)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .refreshable {
+                    if let client = serverViewModel.client {
+                        await viewModel.refresh(using: client)
                     }
                 }
+                .navigationDestination(item: $selectedItemID) { itemID in
+                    if let item = libraryViewModel.item(for: itemID) {
+                        if let zoomSourceID {
+                            MediaDetailView(item: item, dependencies: dependencies)
+                                .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomTransition))
+                        } else {
+                            MediaDetailView(item: item, dependencies: dependencies)
+                        }
+                    }
+                }
+                .navigationDestination(item: $selectedStat) { stat in
+                    statResultsView(for: stat)
+                }
             }
-            .ignoresSafeArea(edges: usesWideHero ? .horizontal : [])
-            .onGeometryChange(for: HeroSafeAreaInsets.self) { proxy in
-                HeroSafeAreaInsets(
-                    top: proxy.safeAreaInsets.top,
-                    leading: proxy.safeAreaInsets.leading,
-                    trailing: proxy.safeAreaInsets.trailing
-                )
-            } action: { _, newValue in
-                heroSafeAreaInsets = newValue
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { _, newHeight in
+                if viewportHeight != newHeight {
+                    viewportHeight = newHeight
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -206,11 +163,6 @@ struct HomeView: View {
             .background(Color.bg.ignoresSafeArea())
         }
         .background(Color.bg.ignoresSafeArea())
-        .onGeometryChange(for: Bool.self) { proxy in
-            AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
-        } action: { _, newValue in
-            isWideHero = newValue
-        }
     }
 
     @ViewBuilder

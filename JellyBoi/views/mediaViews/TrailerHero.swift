@@ -20,40 +20,32 @@ nonisolated enum TrailerHeroLayout {
     static let cardAspectRatio: CGFloat = 0.72
     static let cardCornerRadius: CGFloat = 22
     static let horizontalPadding: CGFloat = 16
-    static let maxCardWidth: CGFloat = 420
+    static let fallbackWidth: CGFloat = 420
     static let minCardHeight: CGFloat = 360
     static let maxCardHeight: CGFloat = 520
     static let heightFraction: CGFloat = 0.70
-
-    static let wideMinHeight: CGFloat = 400
-    static let wideMaxHeight: CGFloat = 540
-    static let wideHeightFraction: CGFloat = 0.66
+    static let wideCardMinWidth: CGFloat = 560
+    static let wideCardMinHeight: CGFloat = 360
 
     /// Seconds each slide stays on screen before advancing.
     static let autoAdvanceInterval: TimeInterval = 12
 
     static func portraitHeight(forContainerHeight containerHeight: CGFloat) -> CGFloat {
-        min(max(containerHeight * heightFraction, minCardHeight), maxCardHeight)
-    }
-
-    static func wideHeight(forContainerHeight containerHeight: CGFloat) -> CGFloat {
-        min(max(containerHeight * wideHeightFraction, wideMinHeight), wideMaxHeight)
+        min(max(containerHeight * heightFraction, min(minCardHeight, containerHeight * 0.75)), maxCardHeight)
     }
 }
 
-/// Sizes the portrait hero card to `min(width / aspectRatio, maxHeight)` without
-/// relying on parent-level `GeometryReader` state.
+/// Sizes the hero card to fill the available width and cap height at `min(width / aspectRatio, maxHeight)`
+/// without relying on parent-level `GeometryReader` state.
 private struct AspectCappedCardLayout: Layout {
     let aspectRatio: CGFloat
-    let maxWidth: CGFloat
 
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
         cache: inout ()
     ) -> CGSize {
-        let availableWidth = max(proposal.width ?? maxWidth, 200)
-        let width = min(availableWidth, maxWidth)
+        let width = max(proposal.width ?? TrailerHeroLayout.fallbackWidth, 200)
         let maxHeight = proposal.height ?? (width / aspectRatio)
         let height = min(width / aspectRatio, maxHeight)
         return CGSize(width: width, height: height)
@@ -75,20 +67,16 @@ private struct AspectCappedCardLayout: Layout {
 // MARK: - Hero
 
 /// Featured Home hero carousel displaying portrait-cropped cards over a matching
-/// blurred ambient backdrop on compact/portrait layouts, or a full-width top-bleed
-/// backdrop hero on wide landscape layouts, with title artwork, metadata, Play and Favorite
-/// actions, and an auto-advancing page indicator.
+/// blurred ambient backdrop, with title artwork, genres, Play and Favorite actions,
+/// and an auto-advancing page indicator.
 struct TrailerHero: View {
     let itemIDs: [String]
     let initialIndex: Int
     let namespace: Namespace.ID
-    let isWideLayout: Bool
-    let topBleed: CGFloat
-    let horizontalSafeAreaInsets: EdgeInsets
+    let containerHeight: CGFloat
     let isPageActive: Bool
     let onOpenDetail: (String) -> Void
     let onActiveItemChange: (Int, String) -> Void
-    var overscroll: ScrollOverscrollState? = nil
 
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
@@ -111,30 +99,35 @@ struct TrailerHero: View {
     @State private var isUserScrolling = false
     @State private var isAutoAdvancing = false
     @State private var wrapRecenterTask: Task<Void, Never>?
-    @State private var wideHeroHeight: CGFloat = 0
+    @State private var resizeSyncTask: Task<Void, Never>?
+    @State private var idleScrollClearTask: Task<Void, Never>?
+    @State private var isWideCard = false
+    @State private var lastCarouselWidth: CGFloat = 0
+    @State private var isSuppressingScrollSync = false
+    @State private var canSyncFromScrollView = false
+    @State private var resizeSyncNonce = 0
+
+    private nonisolated struct CarouselMetrics: Equatable, Sendable {
+        let width: CGFloat
+        let isWideCard: Bool
+    }
 
     init(
         itemIDs: [String],
         initialIndex: Int,
         namespace: Namespace.ID,
-        isWideLayout: Bool,
-        topBleed: CGFloat,
-        horizontalSafeAreaInsets: EdgeInsets,
+        containerHeight: CGFloat = 0,
         isPageActive: Bool,
         onOpenDetail: @escaping (String) -> Void,
-        onActiveItemChange: @escaping (Int, String) -> Void,
-        overscroll: ScrollOverscrollState? = nil
+        onActiveItemChange: @escaping (Int, String) -> Void
     ) {
         self.itemIDs = itemIDs
         self.initialIndex = initialIndex
         self.namespace = namespace
-        self.isWideLayout = isWideLayout
-        self.topBleed = topBleed
-        self.horizontalSafeAreaInsets = horizontalSafeAreaInsets
+        self.containerHeight = containerHeight
         self.isPageActive = isPageActive
         self.onOpenDetail = onOpenDetail
         self.onActiveItemChange = onActiveItemChange
-        self.overscroll = overscroll
         let clamped = itemIDs.isEmpty ? 0 : min(max(0, initialIndex), itemIDs.count - 1)
         _activeIndex = State(initialValue: clamped)
     }
@@ -214,26 +207,17 @@ struct TrailerHero: View {
         }
     }
 
-    /// Extra vertical stretch (as a fraction of the hero height) while the user pulls down.
-    private var pullDownStretch: CGFloat {
-        let pull = min(max(overscroll?.pullDown ?? 0, 0), 240)
-        guard pull > 0, wideHeroHeight > 0 else { return 0 }
-        return pull / wideHeroHeight
+    private var resolvedCarouselHeight: CGFloat {
+        let referenceHeight = containerHeight > 0
+            ? containerHeight
+            : TrailerHeroLayout.maxCardHeight / TrailerHeroLayout.heightFraction
+        return TrailerHeroLayout.portraitHeight(forContainerHeight: referenceHeight)
     }
 
     var body: some View {
-        VStack(spacing: isWideLayout ? 8 : 4) {
-            if isWideLayout {
-                wideCrossfadeCarousel
-                    .containerRelativeFrame(.vertical) { containerHeight, _ in
-                        TrailerHeroLayout.wideHeight(forContainerHeight: containerHeight)
-                    }
-            } else {
-                portraitScrollCarousel
-                    .containerRelativeFrame(.vertical) { containerHeight, _ in
-                        TrailerHeroLayout.portraitHeight(forContainerHeight: containerHeight)
-                    }
-            }
+        VStack(spacing: 4) {
+            portraitScrollCarousel
+                .frame(height: resolvedCarouselHeight)
 
             if showsPageControl {
                 HeroPageControl(
@@ -251,18 +235,15 @@ struct TrailerHero: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .ignoresSafeArea(edges: isWideLayout ? .horizontal : [])
         .background(alignment: .top) {
-            if !isWideLayout {
-                HeroBackdropView(
-                    urls: backdropURLs,
-                    blurRadius: 15,
-                    isFlipped: true
-                )
-                .offset(y: -400)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-            }
+            HeroBackdropView(
+                urls: backdropURLs,
+                blurRadius: 15,
+                isFlipped: true
+            )
+            .offset(y: -400)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
         .sensoryFeedback(.selection, trigger: activeIndex)
         .onAppear {
@@ -271,31 +252,36 @@ struct TrailerHero: View {
         .onDisappear {
             isVisible = false
             wrapRecenterTask?.cancel()
+            resizeSyncTask?.cancel()
+            idleScrollClearTask?.cancel()
+            isSuppressingScrollSync = false
+            canSyncFromScrollView = false
         }
         .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-        .onChange(of: isWideLayout) { _, _ in
-            isUserScrolling = false
-            wrapRecenterTask?.cancel()
-            guard itemIDs.indices.contains(activeIndex) else { return }
-            let targetSlot = canonicalSlot(forItemIndex: activeIndex)
-            scrolledIndex = nil
-            Task { @MainActor in
-                jumpScrolledSlot(to: targetSlot)
-            }
+        .onChange(of: containerHeight) { oldHeight, newHeight in
+            guard oldHeight > 0, abs(oldHeight - newHeight) > 0.5 else { return }
+            preserveActiveSlideAfterResize()
         }
         .onChange(of: scrolledIndex) { _, newSlot in
             guard let newSlot,
                   loopedSlots.indices.contains(newSlot) else { return }
             let targetIndex = loopedSlots[newSlot].itemIndex
+            let expectedSlot = canonicalSlot(forItemIndex: activeIndex)
+            if isSuppressingScrollSync {
+                if newSlot != expectedSlot {
+                    jumpScrolledSlot(to: expectedSlot)
+                }
+                return
+            }
+            guard canSyncFromScrollView else {
+                if targetIndex != activeIndex {
+                    jumpScrolledSlot(to: expectedSlot)
+                }
+                return
+            }
             guard targetIndex != activeIndex else { return }
             wrapRecenterTask?.cancel()
-            if isWideLayout {
-                withAnimation(.easeInOut(duration: 0.5)) {
-                    activeIndex = targetIndex
-                }
-            } else {
-                activeIndex = targetIndex
-            }
+            activeIndex = targetIndex
             if isAutoAdvancing {
                 isAutoAdvancing = false
             } else {
@@ -334,14 +320,21 @@ struct TrailerHero: View {
     private func heroCard(for item: BaseItemDto, isActive: Bool, isCanonical: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: TrailerHeroLayout.cardCornerRadius, style: .continuous)
 
-        let card = ZStack(alignment: .bottom) {
+        let card = ZStack(alignment: isWideCard ? .bottomLeading : .bottom) {
             Button {
                 guard let itemID = item.id else { return }
                 onOpenDetail(itemID)
             } label: {
                 ZStack(alignment: .bottom) {
-                    artworkView(for: item, isActive: isActive)
+                    artworkView(
+                        for: item,
+                        isActive: isActive,
+                        focalAnchor: isWideCard ? CGPoint(x: 0.58, y: 0.50) : CGPoint(x: 0.50, y: 0.50)
+                    )
                     bottomScrim
+                    if isWideCard {
+                        leadingScrim
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(shape)
@@ -350,7 +343,11 @@ struct TrailerHero: View {
             .buttonStyle(PressFeedbackButtonStyle(scale: 0.98))
             .accessibilityLabel(item.name ?? "Featured item")
 
-            cardOverlay(for: item)
+            if isWideCard {
+                wideCardOverlay(for: item)
+            } else {
+                cardOverlay(for: item)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
@@ -365,65 +362,11 @@ struct TrailerHero: View {
         }
     }
 
-    // MARK: - Wide Landscape Slide
-
-    private var wideCrossfadeCarousel: some View {
-        ZStack(alignment: .bottomLeading) {
-            widePlaceholderSlide
-
-            if let currentItem {
-                wideBackdropLayer(for: currentItem, isActive: true)
-                    .id(activeIndex)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
-
-            wideSwipeDriver
-
-            if let currentItem {
-                wideCardOverlay(for: currentItem)
-                    .id(activeIndex)
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .matchedTransitionSource(
-            id: currentItem?.zoomTransitionID(isTrailerHero: true) ?? AnyHashable("wideHero-\(activeIndex)"),
-            in: namespace
-        )
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { _, newHeight in
-            wideHeroHeight = newHeight
-        }
-    }
-
-    /// Invisible horizontal paging layer that uses nested `ScrollView` directional locking
-    /// so horizontal swipes cleanly crossfade slides inside vertical scroll containers.
-    private var wideSwipeDriver: some View {
-        heroPagingScrollView {
-            ForEach(loopedSlots) { slot in
-                Button {
-                    onOpenDetail(slot.itemID)
-                } label: {
-                    Color.clear
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(libraryViewModel.item(for: slot.itemID)?.name ?? "Featured item")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .containerRelativeFrame(.horizontal)
-                .id(slot.id)
-            }
-        }
-    }
-
     private var portraitScrollCarousel: some View {
         heroPagingScrollView {
             ForEach(loopedSlots) { slot in
                 AspectCappedCardLayout(
-                    aspectRatio: TrailerHeroLayout.cardAspectRatio,
-                    maxWidth: TrailerHeroLayout.maxCardWidth
+                    aspectRatio: TrailerHeroLayout.cardAspectRatio
                 ) {
                     if let item = libraryViewModel.item(for: slot.itemID) {
                         heroCard(
@@ -448,137 +391,91 @@ struct TrailerHero: View {
             }
         }
         .scrollClipDisabled()
+        .onGeometryChange(for: CarouselMetrics.self) { proxy in
+            CarouselMetrics(
+                width: proxy.size.width,
+                isWideCard: proxy.size.width >= TrailerHeroLayout.wideCardMinWidth
+                    && proxy.size.height >= TrailerHeroLayout.wideCardMinHeight
+            )
+        } action: { _, newMetrics in
+            if isWideCard != newMetrics.isWideCard {
+                isWideCard = newMetrics.isWideCard
+            }
+            if lastCarouselWidth == 0 {
+                lastCarouselWidth = newMetrics.width
+            } else if abs(newMetrics.width - lastCarouselWidth) > 0.5 {
+                lastCarouselWidth = newMetrics.width
+                preserveActiveSlideAfterResize()
+            }
+        }
     }
 
     private func heroPagingScrollView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                content()
-            }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-        .scrollPosition(id: $scrolledIndex, anchor: .center)
-        .onScrollPhaseChange { _, newPhase in
-            isUserScrolling = (newPhase == .interacting || newPhase == .decelerating)
-            if newPhase == .idle {
-                recenterSentinelSlotIfNeeded()
-            }
-        }
-    }
+        let resolvedContent = content()
 
-    private var widePlaceholderSlide: some View {
-        Rectangle()
-            .fill(Color.sub.opacity(0.35))
-            .mask(wideBackdropMask)
-            .padding(.top, -topBleed)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scaleEffect(1 + pullDownStretch, anchor: .bottom)
-    }
-
-    private func wideBackdropLayer(for item: BaseItemDto, isActive: Bool) -> some View {
-        ZStack {
-            if let url = cardArtworkURL(for: item) {
-                HeroArtworkView(
-                    url: url,
-                    isActive: isActive,
-                    artworkCache: dependencies.artworkCache
-                )
-                .id(item.id)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .mask(wideBackdropMask)
-        .padding(.top, -topBleed)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scaleEffect(1 + pullDownStretch, anchor: .bottom)
-    }
-
-    /// Feathers both the leading edge (behind the left title/overview column) and the
-    /// bottom edge so the full-width hero dissolves seamlessly into `Color.bg`.
-    private var wideBackdropMask: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0.18), location: 0.0),
-                .init(color: .black.opacity(0.45), location: 0.16),
-                .init(color: .black.opacity(0.80), location: 0.30),
-                .init(color: .black, location: 0.44)
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0.0),
-                    .init(color: .black, location: 0.58),
-                    .init(color: .black.opacity(0.65), location: 0.78),
-                    .init(color: .black.opacity(0.22), location: 0.92),
-                    .init(color: .clear, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-    }
-
-    private func wideCardOverlay(for item: BaseItemDto) -> some View {
-        let metadata = wideMetadataText(for: item)
-
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                titleView(for: item, maxWidth: 340, alignment: .leading)
-
-                if !metadata.isEmpty {
-                    Text(metadata)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.mainOpp.opacity(0.8))
-                        .lineLimit(1)
+        return ScrollViewReader { scrollProxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    resolvedContent
                 }
-
-                if let overview = item.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(Color.mainOpp.opacity(0.78))
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
+                .scrollTargetLayout()
+                .background {
+                    CarouselWidthLockView(
+                        targetSlot: canonicalSlot(forItemIndex: activeIndex),
+                        isUserInteracting: isUserScrolling,
+                        isStabilizingResize: isSuppressingScrollSync,
+                        onPageWidthChange: {
+                            preserveActiveSlideAfterResize()
+                        }
+                    )
                 }
             }
-            .allowsHitTesting(false)
-
-            actionButtons(for: item, isWide: true)
-        }
-        .frame(maxWidth: 460, alignment: .leading)
-        .padding(.horizontal, 24)
-        .padding(.leading, horizontalSafeAreaInsets.leading)
-        .padding(.trailing, horizontalSafeAreaInsets.trailing)
-        .padding(.bottom, 20)
-    }
-
-    private func wideMetadataText(for item: BaseItemDto) -> String {
-        var parts: [String] = []
-        if let year = item.productionYear {
-            parts.append("\(year)")
-        }
-        if item.type == .series {
-            if let count = item.recursiveItemCount ?? item.episodeCount, count > 0 {
-                parts.append("\(count) \(count == 1 ? "Episode" : "Episodes")")
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $scrolledIndex, anchor: .center)
+            .onScrollPhaseChange { _, newPhase in
+                let isInteractivePhase = newPhase == .interacting || newPhase == .decelerating
+                if isInteractivePhase {
+                    idleScrollClearTask?.cancel()
+                    canSyncFromScrollView = true
+                }
+                if newPhase == .interacting {
+                    resizeSyncTask?.cancel()
+                    isSuppressingScrollSync = false
+                    isAutoAdvancing = false
+                }
+                isUserScrolling = isInteractivePhase
+                if newPhase == .idle {
+                    if !isSuppressingScrollSync {
+                        recenterSentinelSlotIfNeeded()
+                    }
+                    idleScrollClearTask?.cancel()
+                    idleScrollClearTask = Task { @MainActor in
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        canSyncFromScrollView = false
+                    }
+                }
             }
-        } else if let runtime = item.formattedRuntime {
-            parts.append(runtime)
+            .onChange(of: resizeSyncNonce) { _, _ in
+                guard !itemIDs.isEmpty else { return }
+                let clampedIndex = min(max(0, activeIndex), itemIDs.count - 1)
+                let targetSlot = canonicalSlot(forItemIndex: clampedIndex)
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scrollProxy.scrollTo(targetSlot, anchor: .center)
+                }
+            }
         }
-        if let rating = item.officialRating, !rating.isEmpty {
-            parts.append(rating)
-        }
-        let genreLimit = parts.count >= 2 ? 2 : 3
-        parts.append(contentsOf: (item.genres ?? []).prefix(genreLimit))
-        return parts.joined(separator: "  •  ")
     }
 
     @ViewBuilder
-    private func artworkView(for item: BaseItemDto, isActive: Bool) -> some View {
+    private func artworkView(
+        for item: BaseItemDto,
+        isActive: Bool,
+        focalAnchor: CGPoint
+    ) -> some View {
         ZStack {
             placeholderLayer
 
@@ -586,6 +483,7 @@ struct TrailerHero: View {
                 HeroArtworkView(
                     url: url,
                     isActive: isActive,
+                    focalAnchor: focalAnchor,
                     artworkCache: dependencies.artworkCache
                 )
                 .id(item.id)
@@ -634,7 +532,63 @@ struct TrailerHero: View {
         .allowsHitTesting(false)
     }
 
+    private var leadingScrim: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.68), location: 0.0),
+                .init(color: .black.opacity(0.38), location: 0.34),
+                .init(color: .clear, location: 0.65)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .allowsHitTesting(false)
+    }
+
     // MARK: - Overlay
+
+    private func wideCardOverlay(for item: BaseItemDto) -> some View {
+        let metadata = wideMetadataText(for: item)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                titleView(for: item, maxWidth: 340, alignment: .leading)
+
+                if !metadata.isEmpty {
+                    Text(metadata)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .lineLimit(1)
+                }
+            }
+            .allowsHitTesting(false)
+
+            actionButtons(for: item, isWide: true)
+        }
+        .frame(maxWidth: 460, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+    }
+
+    private func wideMetadataText(for item: BaseItemDto) -> String {
+        var parts: [String] = []
+        if let year = item.productionYear {
+            parts.append("\(year)")
+        }
+        if item.type == .series {
+            if let count = item.recursiveItemCount ?? item.episodeCount, count > 0 {
+                parts.append("\(count) \(count == 1 ? "Episode" : "Episodes")")
+            }
+        } else if let runtime = item.formattedRuntime {
+            parts.append(runtime)
+        }
+        if let rating = item.officialRating, !rating.isEmpty {
+            parts.append(rating)
+        }
+        let genreLimit = parts.count >= 2 ? 2 : 3
+        parts.append(contentsOf: (item.genres ?? []).prefix(genreLimit))
+        return parts.joined(separator: "  •  ")
+    }
 
     private func cardOverlay(for item: BaseItemDto) -> some View {
         let genres = Array((item.genres ?? []).prefix(3))
@@ -672,13 +626,13 @@ struct TrailerHero: View {
                         Text("Play")
                     }
                     .font(.system(size: isWide ? 16 : 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(isWide ? Color.main : .black)
+                    .foregroundStyle(.black)
                     .frame(width: isWide ? 140 : 136, height: isWide ? 44 : 40)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .glassEffect(
-                    .regular.tint(isWide ? .mainOpp.opacity(0.92) : .white.opacity(0.95)).interactive(),
+                    .regular.tint(.white.opacity(0.95)).interactive(),
                     in: Capsule()
                 )
                 .disabled(playbackManager.isPreparing)
@@ -691,12 +645,6 @@ struct TrailerHero: View {
                     itemName: item.name ?? "item"
                 ) {
                     toggleFavorite(for: item)
-                }
-
-                if isWide, let itemID = item.id {
-                    HeroDetailButton(itemName: item.name ?? "item") {
-                        onOpenDetail(itemID)
-                    }
                 }
             }
         }
@@ -735,7 +683,7 @@ struct TrailerHero: View {
             .font(.system(isLeading ? .title : .title2, design: .rounded, weight: .bold))
             .multilineTextAlignment(isLeading ? .leading : .center)
             .lineLimit(2)
-            .foregroundStyle(isLeading ? Color.mainOpp : .white)
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)
     }
 
@@ -746,14 +694,13 @@ struct TrailerHero: View {
         let isWrappingForward = activeIndex == itemIDs.count - 1
         let next = (activeIndex + 1) % itemIDs.count
         isAutoAdvancing = true
+        isSuppressingScrollSync = false
+        canSyncFromScrollView = false
         wrapRecenterTask?.cancel()
+        resizeSyncTask?.cancel()
+        idleScrollClearTask?.cancel()
 
-        if isWideLayout {
-            withAnimation(.easeInOut(duration: 0.6)) {
-                activeIndex = next
-            }
-            jumpScrolledSlot(to: canonicalSlot(forItemIndex: next))
-        } else if isWrappingForward {
+        if isWrappingForward {
             let wrapSlot = canonicalSlot(forItemIndex: itemIDs.count - 1) + 1
             activeIndex = next
             withAnimation(.snappy(duration: 0.45)) {
@@ -776,20 +723,48 @@ struct TrailerHero: View {
     private func selectSlide(at target: Int) {
         guard itemIDs.indices.contains(target), target != activeIndex else { return }
         isAutoAdvancing = false
+        isSuppressingScrollSync = false
+        canSyncFromScrollView = false
         wrapRecenterTask?.cancel()
+        resizeSyncTask?.cancel()
+        idleScrollClearTask?.cancel()
         interactionToken = UUID()
-        if isWideLayout {
-            withAnimation(.easeInOut(duration: 0.5)) {
-                activeIndex = target
-            }
-            jumpScrolledSlot(to: canonicalSlot(forItemIndex: target))
-        } else {
-            activeIndex = target
-            withAnimation(.snappy(duration: 0.35)) {
-                scrolledIndex = canonicalSlot(forItemIndex: target)
-            }
+        activeIndex = target
+        withAnimation(.snappy(duration: 0.35)) {
+            scrolledIndex = canonicalSlot(forItemIndex: target)
         }
         notifyActiveItem()
+    }
+
+    private func preserveActiveSlideAfterResize() {
+        guard !itemIDs.isEmpty else { return }
+        let clampedIndex = min(max(0, activeIndex), itemIDs.count - 1)
+        let targetSlot = canonicalSlot(forItemIndex: clampedIndex)
+
+        isUserScrolling = false
+        canSyncFromScrollView = false
+        isSuppressingScrollSync = true
+        wrapRecenterTask?.cancel()
+        resizeSyncTask?.cancel()
+        idleScrollClearTask?.cancel()
+
+        jumpScrolledSlot(to: targetSlot)
+        resizeSyncNonce &+= 1
+        resizeSyncTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            jumpScrolledSlot(to: targetSlot)
+            resizeSyncNonce &+= 1
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            jumpScrolledSlot(to: targetSlot)
+            resizeSyncNonce &+= 1
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            jumpScrolledSlot(to: targetSlot)
+            resizeSyncNonce &+= 1
+            isSuppressingScrollSync = false
+        }
     }
 
     private func jumpScrolledSlot(to slot: Int) {
@@ -889,6 +864,189 @@ struct TrailerHero: View {
     }
 }
 
+// MARK: - Carousel Width Lock
+
+private struct CarouselWidthLockView: UIViewRepresentable {
+    let targetSlot: Int
+    let isUserInteracting: Bool
+    let isStabilizingResize: Bool
+    let onPageWidthChange: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPageWidthChange: onPageWidthChange)
+    }
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        view.onAttach = { [weak coordinator = context.coordinator] scrollView in
+            coordinator?.attach(to: scrollView)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onPageWidthChange = onPageWidthChange
+        coordinator.updateState(
+            targetSlot: targetSlot,
+            isUserInteracting: isUserInteracting,
+            isStabilizingResize: isStabilizingResize
+        )
+        if let scrollView = uiView.enclosingScrollView {
+            coordinator.attach(to: scrollView)
+        }
+    }
+
+    final class ProbeView: UIView {
+        var onAttach: ((UIScrollView) -> Void)?
+
+        var enclosingScrollView: UIScrollView? {
+            var current = superview
+            while let view = current {
+                if let scrollView = view as? UIScrollView {
+                    return scrollView
+                }
+                current = view.superview
+            }
+            return nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, let scrollView = enclosingScrollView else { return }
+            onAttach?(scrollView)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var onPageWidthChange: () -> Void
+
+        private weak var scrollView: UIScrollView?
+        private var boundsObservation: NSKeyValueObservation?
+        private var insetObservation: NSKeyValueObservation?
+        private var contentSizeObservation: NSKeyValueObservation?
+        private var targetSlot = 0
+        private var isUserInteracting = false
+        private var isStabilizingResize = false
+        private var isLocallyStabilizing = false
+        private var isApplyingOffset = false
+        private var lastPageWidth: CGFloat?
+        private var lastContentWidth: CGFloat = 0
+
+        init(onPageWidthChange: @escaping () -> Void) {
+            self.onPageWidthChange = onPageWidthChange
+        }
+
+        func updateState(
+            targetSlot: Int,
+            isUserInteracting: Bool,
+            isStabilizingResize: Bool
+        ) {
+            let wasStabilizing = self.isStabilizingResize
+            self.targetSlot = targetSlot
+            self.isUserInteracting = isUserInteracting
+            self.isStabilizingResize = isStabilizingResize
+
+            if isUserInteracting || (wasStabilizing && !isStabilizingResize) {
+                isLocallyStabilizing = false
+            }
+
+            if (isStabilizingResize || isLocallyStabilizing), !isUserInteracting, let scrollView {
+                lockOffset(on: scrollView)
+            }
+        }
+
+        func attach(to scrollView: UIScrollView) {
+            guard self.scrollView !== scrollView else { return }
+
+            boundsObservation?.invalidate()
+            insetObservation?.invalidate()
+            contentSizeObservation?.invalidate()
+
+            self.scrollView = scrollView
+            let initialPageWidth = resolvedPageWidth(for: scrollView)
+            lastPageWidth = initialPageWidth > 1 ? initialPageWidth : nil
+            lastContentWidth = scrollView.contentSize.width
+
+            boundsObservation = scrollView.observe(\.bounds, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.handleMetricsChange(on: scrollView, checkContentWidth: false)
+                }
+            }
+
+            insetObservation = scrollView.observe(\.adjustedContentInset, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.handleMetricsChange(on: scrollView, checkContentWidth: false)
+                }
+            }
+
+            contentSizeObservation = scrollView.observe(\.contentSize, options: [.new]) { [weak self] scrollView, _ in
+                guard Thread.isMainThread else { return }
+                MainActor.assumeIsolated {
+                    self?.handleMetricsChange(on: scrollView, checkContentWidth: true)
+                }
+            }
+        }
+
+        private func resolvedPageWidth(for scrollView: UIScrollView) -> CGFloat {
+            scrollView.bounds.width - scrollView.adjustedContentInset.left - scrollView.adjustedContentInset.right
+        }
+
+        private func handleMetricsChange(on scrollView: UIScrollView, checkContentWidth: Bool) {
+            guard scrollView.window != nil, !isApplyingOffset else { return }
+            let pageWidth = resolvedPageWidth(for: scrollView)
+            guard pageWidth > 1 else { return }
+
+            guard let previousWidth = lastPageWidth else {
+                lastPageWidth = pageWidth
+                lastContentWidth = scrollView.contentSize.width
+                return
+            }
+
+            let widthChanged = abs(pageWidth - previousWidth) > 0.5
+            let contentWidth = scrollView.contentSize.width
+            let contentChanged = checkContentWidth && abs(contentWidth - lastContentWidth) > 0.5
+
+            if widthChanged {
+                lastPageWidth = pageWidth
+                lastContentWidth = contentWidth
+                if !isUserInteracting, contentWidth > 1 {
+                    isLocallyStabilizing = true
+                    lockOffset(on: scrollView, pageWidth: pageWidth)
+                    Task { @MainActor [weak self] in
+                        self?.onPageWidthChange()
+                    }
+                }
+            } else if contentChanged {
+                lastContentWidth = contentWidth
+                if (isLocallyStabilizing || isStabilizingResize), !isUserInteracting {
+                    lockOffset(on: scrollView, pageWidth: pageWidth)
+                }
+            }
+        }
+
+        private func lockOffset(on scrollView: UIScrollView, pageWidth overrideWidth: CGFloat? = nil) {
+            let pageWidth = overrideWidth ?? resolvedPageWidth(for: scrollView)
+            guard pageWidth > 1, !isApplyingOffset else { return }
+
+            let minOffsetX = -scrollView.adjustedContentInset.left
+            let maxOffsetX = max(minOffsetX, scrollView.contentSize.width + scrollView.adjustedContentInset.right - scrollView.bounds.width)
+            let rawDesiredX = CGFloat(targetSlot) * pageWidth - scrollView.adjustedContentInset.left
+            let desiredX = min(max(rawDesiredX, minOffsetX), maxOffsetX)
+
+            guard abs(scrollView.contentOffset.x - desiredX) > 0.5 else { return }
+            isApplyingOffset = true
+            defer { isApplyingOffset = false }
+            scrollView.setContentOffset(CGPoint(x: desiredX, y: scrollView.contentOffset.y), animated: false)
+        }
+    }
+}
+
 // MARK: - Favorite Button
 
 private struct HeroFavoriteButton: View {
@@ -903,49 +1061,14 @@ private struct HeroFavoriteButton: View {
                 .font(.system(size: isWide ? 16 : 15, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.snappy(duration: 0.25), value: isFavorite)
-                .foregroundStyle(isWide ? Color.mainOpp : .white)
+                .foregroundStyle(.white)
                 .frame(width: isWide ? 44 : 40, height: isWide ? 44 : 40)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .modifier(HeroFavoriteGlassModifier(isWide: isWide))
+        .glassEffect(.clear.interactive(), in: Circle())
+        .environment(\.colorScheme, .dark)
         .accessibilityLabel(isFavorite ? "Remove \(itemName) from favorites" : "Add \(itemName) to favorites")
-    }
-}
-
-private struct HeroFavoriteGlassModifier: ViewModifier {
-    let isWide: Bool
-
-    func body(content: Content) -> some View {
-        if isWide {
-            content
-                .glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            content
-                .glassEffect(.clear.interactive(), in: Circle())
-                .environment(\.colorScheme, .dark)
-        }
-    }
-}
-
-// MARK: - Detail Button
-
-/// Opens the item's detail screen from the wide hero, alongside the favorite control.
-private struct HeroDetailButton: View {
-    let itemName: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "tv")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.mainOpp)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Circle())
-        .accessibilityLabel("View \(itemName) details")
     }
 }
 
@@ -1068,6 +1191,7 @@ private struct HeroPageControl: UIViewRepresentable {
 private struct HeroArtworkView: View {
     let url: URL
     let isActive: Bool
+    let focalAnchor: CGPoint
     let artworkCache: any ArtworkCacheServiceProtocol
 
     @State private var loadedImage: UIImage?
@@ -1075,9 +1199,15 @@ private struct HeroArtworkView: View {
     @State private var focalCenter: CGPoint
     @State private var imageOpacity: Double
 
-    init(url: URL, isActive: Bool, artworkCache: any ArtworkCacheServiceProtocol) {
+    init(
+        url: URL,
+        isActive: Bool,
+        focalAnchor: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        artworkCache: any ArtworkCacheServiceProtocol
+    ) {
         self.url = url
         self.isActive = isActive
+        self.focalAnchor = focalAnchor
         self.artworkCache = artworkCache
 
         if let cachedImage = artworkCache.memoryCachedImage(for: url),
@@ -1119,8 +1249,8 @@ private struct HeroArtworkView: View {
             let renderedH = imgSize.height * scale
             let excessW = max(0, renderedW - size.width)
             let excessH = max(0, renderedH - size.height)
-            let rawDX = (0.5 - focalCenter.x) * renderedW
-            let rawDY = (0.5 - focalCenter.y) * renderedH
+            let rawDX = (focalAnchor.x - 0.5) * size.width - (focalCenter.x - 0.5) * renderedW
+            let rawDY = (focalAnchor.y - 0.5) * size.height - (focalCenter.y - 0.5) * renderedH
             let dx = min(max(rawDX, -excessW / 2), excessW / 2)
             let dy = min(max(rawDY, -excessH / 2), excessH / 2)
 
@@ -1240,7 +1370,11 @@ private nonisolated enum HeroFocalPointDetector {
             do {
                 let faceRequest = DetectFaceRectanglesRequest()
                 let faces = try await faceRequest.perform(on: cgImage, orientation: orientation)
-                if let faceCenter = focalCenter(from: faces.map(\.boundingBox.cgRect), maxSpreadWidth: 0.45) {
+                if let faceCenter = focalCenter(
+                    from: faces.map(\.boundingBox.cgRect),
+                    maxSpreadWidth: 0.45,
+                    maxSpreadHeight: 0.45
+                ) {
                     return faceCenter
                 }
             } catch {
@@ -1253,7 +1387,11 @@ private nonisolated enum HeroFocalPointDetector {
                 let saliencyRequest = GenerateAttentionBasedSaliencyImageRequest()
                 let observation = try await saliencyRequest.perform(on: cgImage, orientation: orientation)
                 let salientRects = observation.salientObjects.map(\.boundingBox.cgRect)
-                if let salientCenter = focalCenter(from: salientRects, maxSpreadWidth: 0.60) {
+                if let salientCenter = focalCenter(
+                    from: salientRects,
+                    maxSpreadWidth: 0.60,
+                    maxSpreadHeight: 0.55
+                ) {
                     return salientCenter
                 }
             } catch {
@@ -1264,7 +1402,11 @@ private nonisolated enum HeroFocalPointDetector {
         return nil
     }
 
-    private static func focalCenter(from rects: [CGRect], maxSpreadWidth: CGFloat) -> CGPoint? {
+    private static func focalCenter(
+        from rects: [CGRect],
+        maxSpreadWidth: CGFloat,
+        maxSpreadHeight: CGFloat
+    ) -> CGPoint? {
         let valid = rects.filter { $0.width * $0.height >= 0.002 }
         guard let largest = valid.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
             return nil
@@ -1273,7 +1415,7 @@ private nonisolated enum HeroFocalPointDetector {
         let largestArea = largest.width * largest.height
         let significant = valid.filter { ($0.width * $0.height) >= largestArea * 0.25 }
         let union = significant.dropFirst().reduce(largest) { $0.union($1) }
-        let target = union.width <= maxSpreadWidth ? union : largest
+        let target = (union.width <= maxSpreadWidth && union.height <= maxSpreadHeight) ? union : largest
 
         let x = min(max(target.midX, 0), 1)
         let y = min(max(1.0 - target.midY, 0), 1)
