@@ -13,6 +13,20 @@ extension MediaDetailView {
 
     var buttonColumn: some View {
         VStack(spacing: 12) {
+            if let episodeLabel = detailVM.targetEpisodeLabel {
+                Text(episodeLabel)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.mainOpp)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 4)
+                    .frame(width: 50)
+                    .glassEffect(.regular, in: Capsule())
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .accessibilityLabel(detailVM.displayItem?.type == .series ? "Up next \(episodeLabel)" : episodeLabel)
+            }
+
             if detailVM.shouldShowOptionsButton {
                 let isOptionsDisabled = detailVM.isPlayDisabled
                 Button {
@@ -39,6 +53,7 @@ extension MediaDetailView {
                             .glassEffectUnion(id: "colBut", namespace: glassNamespace)
                             .transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
+
                     let isPlayDisabled = detailVM.isPlayDisabled || playbackManager.isPreparing
                     Button {
                         detailVM.handlePlayTap()
@@ -62,24 +77,26 @@ extension MediaDetailView {
             }
         }
         .animation(.contentReveal, value: detailVM.progressVisible)
+        .animation(.contentReveal, value: detailVM.targetEpisodeLabel)
     }
 
     // MARK: - Progress Ring Button
 
     private var progressRingButton: some View {
-        let accent = Color.appAccent
+        let ringText = detailVM.progressRingText
+        let isMultiline = ringText.contains("\n")
         return Menu {
             playbackMenuContent
         } label: {
             ZStack {
                 Circle()
-                    .stroke(Color.main.opacity(0.1), lineWidth: 5)
-                    .frame(width: 35, height: 35)
+                    .stroke(Color.main.opacity(0.1), lineWidth: 4)
+                    .frame(width: 39, height: 39)
 
-                if detailVM.displayItem?.isWatched == true {
+                if detailVM.isDisplayItemWatched {
                     Circle()
-                        .stroke(accent, lineWidth: 5)
-                        .frame(width: 35, height: 35)
+                        .stroke(Color.main, lineWidth: 4)
+                        .frame(width: 39, height: 39)
 
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .bold))
@@ -88,12 +105,18 @@ extension MediaDetailView {
                 } else {
                     Circle()
                         .trim(from: 0, to: detailVM.progressValue)
-                        .stroke(accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .stroke(Color.main, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .frame(width: 35, height: 35)
+                        .frame(width: 39, height: 39)
 
-                    Text(detailVM.percentText)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    Text(ringText)
+                        .font(.system(size: isMultiline ? 9.5 : 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.center)
+                        .lineLimit(isMultiline ? 2 : 1)
+                        .lineSpacing(-2)
+                        .minimumScaleFactor(0.65)
+                        .frame(maxWidth: isMultiline ? 28 : 31)
                         .foregroundStyle(Color.main)
                 }
             }
@@ -101,6 +124,7 @@ extension MediaDetailView {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(detailVM.progressAccessibilityLabel)
     }
 
     // MARK: - Playback Menu Content
@@ -111,7 +135,7 @@ extension MediaDetailView {
         PlaybackMenuContent(
             title: !isSeriesContainer ? detailVM.targetPlayableTitle() : nil,
             isInProgress: detailVM.isInProgress,
-            isWatched: detailVM.displayItem?.isWatched ?? false,
+            isWatched: detailVM.isDisplayItemWatched,
             onContinueWatching: {
                 detailVM.playMedia(fromBeginning: false)
             },

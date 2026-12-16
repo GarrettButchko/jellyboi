@@ -40,8 +40,13 @@ extension MediaDetailView {
                 SectionRow(
                     title: "Episodes",
                     headerAccessory: {
-                        if detailVM.seasons.count > 1 {
-                            seasonMenu(proxy: proxy)
+                        HStack(spacing: 8) {
+                            if let completion = detailVM.seriesEpisodeCompletion {
+                                seriesProgressBadge(watched: completion.watched, total: completion.total)
+                            }
+                            if detailVM.seasons.count > 1 {
+                                seasonMenu(proxy: proxy)
+                            }
                         }
                     }
                 ) {
@@ -135,6 +140,38 @@ extension MediaDetailView {
                 detailVM.hasUserScrolledEpisodes = true
             }
         }
+    }
+
+    private func seriesProgressBadge(watched: Int, total: Int) -> some View {
+        let progress = total > 0 ? min(max(Double(watched) / Double(total), 0), 1) : 0
+        return HStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(Color.mainOpp.opacity(0.15), lineWidth: 2.2)
+
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(Color.mainOpp, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+
+                if watched >= total, total > 0 {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(Color.mainOpp)
+                }
+            }
+            .frame(width: 14, height: 14)
+
+            Text("\(watched)/\(total)")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Color.mainOpp)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(watched) of \(total) episodes watched")
     }
 
     private func seasonMenu(proxy: ScrollViewProxy) -> some View {

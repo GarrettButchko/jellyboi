@@ -8,12 +8,6 @@
 import SwiftUI
 import BaseColors
 
-extension Color {
-    static var cardOverlay: Color {
-        Color.main.opacity(0.7)
-    }
-}
-
 struct EpisodeBadge: View {
     let text: String
 
@@ -27,11 +21,12 @@ struct EpisodeBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .semibold, design: .rounded))
+            .font(.system(size: 11, weight: .bold, design: .rounded))
             .foregroundStyle(Color.mainOpp)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color.cardOverlay, in: Capsule())
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .glassEffect(.regular, in: Capsule())
     }
 }
 
@@ -41,6 +36,6 @@ struct CheckmarkBadge: View {
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(Color.mainOpp)
             .padding(6)
-            .background(Color.cardOverlay, in: Capsule())
+            .glassEffect(.regular, in: Circle())
     }
 }

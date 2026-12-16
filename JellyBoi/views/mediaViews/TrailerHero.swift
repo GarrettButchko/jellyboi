@@ -88,6 +88,7 @@ struct TrailerHero: View {
     #endif
     @Environment(\.selectedTab) private var selectedTab
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     @State private var activeIndex: Int
     @State private var displaySlot: Int
@@ -98,6 +99,7 @@ struct TrailerHero: View {
     @State private var interactionToken = UUID()
     @State private var isVisible = true
     @State private var isUserScrolling = false
+    @State private var openActionsMenuCount = 0
     @State private var isWideCard = false
     @State private var wrapRecenterTask: Task<Void, Never>?
 
@@ -166,7 +168,12 @@ struct TrailerHero: View {
     }
 
     private var isEffectivelyActive: Bool {
-        isVisible && isPageActive && selectedTab == .home && scenePhase == .active && !isUserScrolling
+        isVisible
+            && isPageActive
+            && selectedTab == .home
+            && scenePhase == .active
+            && !isUserScrolling
+            && openActionsMenuCount == 0
     }
 
     private var showsPageControl: Bool {
@@ -244,6 +251,7 @@ struct TrailerHero: View {
             isVisible = false
             wrapRecenterTask?.cancel()
             isUserScrolling = false
+            openActionsMenuCount = 0
             dragOffset = 0
         }
         .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
@@ -379,7 +387,6 @@ struct TrailerHero: View {
                 }
             }
         }
-        .clipped()
     }
 
     @ViewBuilder
@@ -527,40 +534,40 @@ struct TrailerHero: View {
 
     private func actionButtons(for item: BaseItemDto, isWide: Bool) -> some View {
         let isFav = isFavorite(for: item)
+        let isOnline = serverViewModel.isOnline
+        let canOrganize = serverViewModel.canOrganize(item)
+        let playState = heroPlayState(for: item)
 
         return GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                Button {
-                    playItem(item)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "play.fill")
-                        Text("Play")
-                    }
-                    .font(.system(size: isWide ? 16 : 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.black)
-                    .frame(width: isWide ? 140 : 136, height: isWide ? 44 : 40)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(
-                    .regular.tint(.white.opacity(0.95)).interactive(),
-                    in: Capsule()
-                )
-                .disabled(playbackManager.isPreparing)
-                .opacity(playbackManager.isPreparing ? 0.65 : 1)
-                .accessibilityLabel("Play \(item.name ?? "item")")
-
-                HeroFavoriteButton(
-                    isFavorite: isFav,
+                HeroPlayButton(
+                    itemName: item.name ?? "item",
+                    episodeLabel: playState.episodeLabel,
                     isWide: isWide,
-                    itemName: item.name ?? "item"
+                    isPreparing: playbackManager.isPreparing,
+                    playbackProgress: playState.progress
                 ) {
-                    toggleFavorite(for: item)
+                    playItem(item)
                 }
+
+                HeroActionsButton(
+                    isFavorite: isOnline ? isFav : nil,
+                    isWide: isWide,
+                    itemName: item.name ?? "item",
+                    onToggleFavorite: isOnline ? { toggleFavorite(for: item) } : nil,
+                    onAddToCollection: canOrganize ? { presentOrganizationSheet(.collection(item)) } : nil,
+                    onAddToPlaylist: canOrganize ? { presentOrganizationSheet(.playlist(item)) } : nil,
+                    onMenuPresentedChange: { isPresented in
+                        if isPresented {
+                            openActionsMenuCount += 1
+                        } else {
+                            openActionsMenuCount = max(0, openActionsMenuCount - 1)
+                        }
+                    }
+                )
             }
         }
-        .padding(.horizontal, isWide ? 0 : 40)
+        .padding(.horizontal, isWide ? 0 : 20)
     }
 
     /// Prefers the item's transparent title logo from Jellyfin metadata, falling back to its name.
@@ -711,17 +718,38 @@ struct TrailerHero: View {
         }
     }
 
+    private func resolvedSeriesTargetEpisode(for seriesID: String) -> (episode: BaseItemDto?, queue: [String]) {
+        let resumeEpisode = libraryViewModel.resumeShowIDs
+            .compactMap { libraryViewModel.item(for: $0) }
+            .first { $0.seriesID == seriesID }
+        let sortedEpisodes = libraryViewModel
+            .episodes(forSeriesID: seriesID)
+            .sortedBySeasonAndEpisode()
+        let episode = resumeEpisode
+            ?? sortedEpisodes.nextPlayableID(fromBeginning: false).flatMap { libraryViewModel.item(for: $0) }
+        return (episode, sortedEpisodes.compactMap(\.id))
+    }
+
+    private func heroPlayState(for item: BaseItemDto) -> (episodeLabel: String?, progress: ItemPlaybackProgress?) {
+        let targetItem: BaseItemDto?
+        let episodeLabel: String?
+        if item.type == .series, let seriesID = item.id {
+            let episode = resolvedSeriesTargetEpisode(for: seriesID).episode
+            targetItem = episode
+            episodeLabel = episode?.formattedEpisodeNumber
+        } else {
+            targetItem = item
+            episodeLabel = nil
+        }
+
+        return (episodeLabel, targetItem?.playbackProgressSummary)
+    }
+
     private func playItem(_ item: BaseItemDto) {
         if item.type == .series, let seriesID = item.id {
-            let resumeEpisode = libraryViewModel.resumeShowIDs
-                .compactMap { libraryViewModel.item(for: $0) }
-                .first { $0.seriesID == seriesID }
-            let sortedEpisodes = libraryViewModel
-                .episodes(forSeriesID: seriesID)
-                .sortedBySeasonAndEpisode()
-            let queue = sortedEpisodes.compactMap(\.id)
+            let resolved = resolvedSeriesTargetEpisode(for: seriesID)
 
-            if let episode = resumeEpisode ?? sortedEpisodes.nextPlayableID(fromBeginning: false).flatMap({ libraryViewModel.item(for: $0) }),
+            if let episode = resolved.episode,
                let episodeID = episode.id {
                 if playbackManager.client == nil {
                     playbackManager.client = serverViewModel.client
@@ -730,8 +758,8 @@ struct TrailerHero: View {
                 playbackManager.play(
                     itemID: episodeID,
                     fromBeginning: false,
-                    queue: queue.isEmpty ? nil : queue,
-                    queueIndex: queue.firstIndex(of: episodeID)
+                    queue: resolved.queue.isEmpty ? nil : resolved.queue,
+                    queueIndex: resolved.queue.firstIndex(of: episodeID)
                 )
                 return
             }
@@ -923,9 +951,9 @@ private struct HorizontalSwipeGestureView: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard isEnabled, let probeView, probeView.window != nil else { return false }
+            guard isEnabled, let probeView, probeView.window != nil, probeView.bounds.height > 0 else { return false }
             let location = touch.location(in: probeView)
-            return probeView.bounds.contains(location)
+            return location.y >= 0 && location.y <= probeView.bounds.height
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -944,28 +972,336 @@ private struct HorizontalSwipeGestureView: UIViewRepresentable {
     }
 }
 
-// MARK: - Favorite Button
+// MARK: - Play Button
 
-private struct HeroFavoriteButton: View {
-    let isFavorite: Bool
-    let isWide: Bool
+private struct HeroPlayButton: View {
     let itemName: String
+    let episodeLabel: String?
+    let isWide: Bool
+    let isPreparing: Bool
+    let playbackProgress: ItemPlaybackProgress?
     let action: () -> Void
+
+    private var height: CGFloat {
+        isWide ? 44 : 40
+    }
+
+    private var width: CGFloat {
+        if let playbackProgress {
+            let hasHours = playbackProgress.remainingMinutes >= 60
+            if episodeLabel != nil {
+                if hasHours {
+                    return isWide ? 232 : 208
+                }
+                return isWide ? 208 : 186
+            }
+            if hasHours {
+                return isWide ? 184 : 172
+            }
+            return isWide ? 160 : 150
+        }
+        return isWide ? 140 : 136
+    }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isFavorite ? "checkmark" : "plus")
-                .font(.system(size: isWide ? 16 : 15, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.snappy(duration: 0.25), value: isFavorite)
-                .foregroundStyle(.white)
-                .frame(width: isWide ? 44 : 40, height: isWide ? 44 : 40)
-                .contentShape(Circle())
+            Group {
+                if let playbackProgress {
+                    HStack(spacing: episodeLabel != nil ? (isWide ? 8 : 7) : (isWide ? 9 : 8)) {
+                        HStack(spacing: isWide ? 7 : 6) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: isWide ? 15 : 14, weight: .semibold))
+
+                            if let episodeLabel {
+                                Text(episodeLabel)
+                                    .font(.system(size: isWide ? 15 : 14, weight: .semibold, design: .rounded))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+
+                        HeroPlayProgressBar(
+                            progress: playbackProgress.progress,
+                            isWide: isWide
+                        )
+
+                        Text(playbackProgress.remainingText)
+                            .font(.system(size: isWide ? 15 : 14, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, episodeLabel != nil ? (isWide ? 15 : 13) : (isWide ? 16 : 14))
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "play.fill")
+                        Text(episodeLabel ?? "Play")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .font(.system(size: isWide ? 16 : 15, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 12)
+                }
+            }
+            .foregroundStyle(.black)
+            .frame(width: width, height: height)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(.clear.interactive(), in: Circle())
-        .environment(\.colorScheme, .dark)
-        .accessibilityLabel(isFavorite ? "Remove \(itemName) from favorites" : "Add \(itemName) to favorites")
+        .glassEffect(
+            .regular.tint(.white.opacity(0.95)).interactive(),
+            in: Capsule()
+        )
+        .disabled(isPreparing)
+        .opacity(isPreparing ? 0.65 : 1)
+        .animation(.snappy(duration: 0.25), value: playbackProgress != nil)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        switch (playbackProgress, episodeLabel) {
+        case let (.some(progress), .some(episode)):
+            return "Continue watching \(itemName), \(episode), \(progress.accessibilityRemainingText)"
+        case let (.some(progress), .none):
+            return "Continue watching \(itemName), \(progress.accessibilityRemainingText)"
+        case let (.none, .some(episode)):
+            return "Play \(itemName), \(episode)"
+        case (.none, .none):
+            return "Play \(itemName)"
+        }
+    }
+}
+
+private struct HeroPlayProgressBar: View {
+    let progress: Double
+    let isWide: Bool
+
+    private var trackHeight: CGFloat {
+        isWide ? 6 : 5
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let totalWidth = max(proxy.size.width, trackHeight)
+            let clamped = min(max(progress, 0), 1)
+            let fillWidth = max(trackHeight, totalWidth * clamped)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.black.opacity(0.18))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(.black)
+                    .frame(width: fillWidth, height: trackHeight)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .frame(height: trackHeight)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Actions Menu Button
+
+private struct HeroActionsButton: UIViewRepresentable {
+    let isFavorite: Bool?
+    let isWide: Bool
+    let itemName: String
+    let onToggleFavorite: (() -> Void)?
+    let onAddToCollection: (() -> Void)?
+    let onAddToPlaylist: (() -> Void)?
+    let onMenuPresentedChange: (Bool) -> Void
+
+    private var buttonSize: CGFloat {
+        isWide ? 44 : 40
+    }
+
+    private var hasAnyAction: Bool {
+        onAddToCollection != nil
+            || onAddToPlaylist != nil
+            || (isFavorite != nil && onToggleFavorite != nil)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> HeroActionsUIButton {
+        let button = HeroActionsUIButton(type: .system)
+        button.showsMenuAsPrimaryAction = true
+        button.overrideUserInterfaceStyle = .dark
+        updateButtonAppearance(button, coordinator: context.coordinator)
+        updateUIView(button, context: context)
+        return button
+    }
+
+    func updateUIView(_ uiView: HeroActionsUIButton, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.isFavorite = isFavorite
+        coordinator.onToggleFavorite = onToggleFavorite
+        coordinator.onAddToCollection = onAddToCollection
+        coordinator.onAddToPlaylist = onAddToPlaylist
+        coordinator.onMenuPresentedChange = onMenuPresentedChange
+
+        uiView.onMenuPresentedChange = { [weak coordinator] isPresented in
+            guard let coordinator else { return }
+            coordinator.isMenuPresented = isPresented
+            coordinator.onMenuPresentedChange?(isPresented)
+            if !isPresented, coordinator.pendingMenuRefresh {
+                coordinator.pendingMenuRefresh = false
+                uiView.menu = coordinator.makeMenu()
+            }
+        }
+
+        if coordinator.lastIsWide != isWide {
+            updateButtonAppearance(uiView, coordinator: coordinator)
+        }
+
+        let signature = MenuSignature(
+            isFavorite: isFavorite,
+            hasCollection: onAddToCollection != nil,
+            hasPlaylist: onAddToPlaylist != nil,
+            hasFavorite: isFavorite != nil && onToggleFavorite != nil
+        )
+        if coordinator.lastMenuSignature != signature {
+            coordinator.lastMenuSignature = signature
+            if coordinator.isMenuPresented {
+                coordinator.pendingMenuRefresh = true
+            } else {
+                uiView.menu = coordinator.makeMenu()
+            }
+        }
+
+        let enabled = hasAnyAction
+        uiView.isEnabled = enabled
+        uiView.alpha = enabled ? 1 : 0.45
+        uiView.accessibilityLabel = "Add \(itemName) to favorites, collection, or playlist"
+    }
+
+    static func dismantleUIView(_ uiView: HeroActionsUIButton, coordinator: Coordinator) {
+        uiView.reportMenuPresented(false)
+        uiView.onMenuPresentedChange = nil
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HeroActionsUIButton, context: Context) -> CGSize? {
+        CGSize(width: buttonSize, height: buttonSize)
+    }
+
+    private func updateButtonAppearance(_ button: HeroActionsUIButton, coordinator: Coordinator) {
+        coordinator.lastIsWide = isWide
+        var configuration = UIButton.Configuration.clearGlass()
+        configuration.cornerStyle = .capsule
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = .white
+        configuration.image = UIImage(
+            systemName: "plus",
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: isWide ? 16 : 15,
+                weight: .semibold
+            )
+        )
+        button.configuration = configuration
+    }
+
+    struct MenuSignature: Equatable {
+        let isFavorite: Bool?
+        let hasCollection: Bool
+        let hasPlaylist: Bool
+        let hasFavorite: Bool
+    }
+
+    @MainActor
+    final class Coordinator {
+        var isFavorite: Bool?
+        var onToggleFavorite: (() -> Void)?
+        var onAddToCollection: (() -> Void)?
+        var onAddToPlaylist: (() -> Void)?
+        var onMenuPresentedChange: ((Bool) -> Void)?
+        var lastIsWide: Bool?
+        var lastMenuSignature: MenuSignature?
+        var isMenuPresented = false
+        var pendingMenuRefresh = false
+
+        func makeMenu() -> UIMenu? {
+            var actions: [UIAction] = []
+
+            if onAddToCollection != nil {
+                actions.append(
+                    UIAction(
+                        title: "Add to Collection",
+                        image: UIImage(systemName: "square.stack.3d.up")
+                    ) { [weak self] _ in
+                        self?.onAddToCollection?()
+                    }
+                )
+            }
+
+            if onAddToPlaylist != nil {
+                actions.append(
+                    UIAction(
+                        title: "Add to Playlist",
+                        image: UIImage(systemName: "music.note.list")
+                    ) { [weak self] _ in
+                        self?.onAddToPlaylist?()
+                    }
+                )
+            }
+
+            if let isFavorite, onToggleFavorite != nil {
+                actions.append(
+                    UIAction(
+                        title: isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                        image: UIImage(systemName: isFavorite ? "star.fill" : "star")
+                    ) { [weak self] _ in
+                        self?.onToggleFavorite?()
+                    }
+                )
+            }
+
+            guard !actions.isEmpty else { return nil }
+            return UIMenu(children: actions)
+        }
+    }
+}
+
+@MainActor
+private final class HeroActionsUIButton: UIButton {
+    var onMenuPresentedChange: ((Bool) -> Void)?
+    private var isReportingMenuPresented = false
+    private var presentationGeneration = 0
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        presentationGeneration += 1
+        reportMenuPresented(true)
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willEndFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        let expectedGeneration = presentationGeneration
+        if let animator {
+            animator.addCompletion { [weak self] in
+                guard let self, self.presentationGeneration == expectedGeneration else { return }
+                self.reportMenuPresented(false)
+            }
+        } else {
+            reportMenuPresented(false)
+        }
+    }
+
+    func reportMenuPresented(_ isPresented: Bool) {
+        guard isReportingMenuPresented != isPresented else { return }
+        isReportingMenuPresented = isPresented
+        onMenuPresentedChange?(isPresented)
     }
 }
 

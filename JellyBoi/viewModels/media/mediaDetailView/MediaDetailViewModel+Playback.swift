@@ -139,24 +139,113 @@ extension MediaDetailViewModel {
 
     // MARK: - Server-derived Playback State
 
-    /// True when the server reports progress that has not reached the played threshold.
+    private var targetProgressItem: BaseItemDto? {
+        guard let item = displayItem else { return nil }
+        if item.type == .series, let seriesID = item.id {
+            let loadedEpisodes = episodes.compactMap { library[$0] }
+            if let playableID = loadedEpisodes.nextPlayableID(fromBeginning: false),
+               let episode = library[playableID] {
+                return episode
+            }
+            if let resumeEpisode = library.resumeShowIDs
+                .compactMap({ library[$0] })
+                .first(where: { $0.seriesID == seriesID }) {
+                return resumeEpisode
+            }
+            let cachedEpisodes = library.episodes(forSeriesID: seriesID).sortedBySeasonAndEpisode()
+            if let playableID = cachedEpisodes.nextPlayableID(fromBeginning: false),
+               let episode = library[playableID] {
+                return episode
+            }
+            return nil
+        }
+        return playableItem()
+    }
+
+    /// Progress and remaining time for the active movie, episode, or current series episode.
+    var targetPlaybackProgress: ItemPlaybackProgress? {
+        targetProgressItem?.playbackProgressSummary
+    }
+
+    /// True when the displayed item (or entire series) is marked as watched.
+    var isDisplayItemWatched: Bool {
+        guard let item = displayItem else { return false }
+        if item.type == .series {
+            return item.isSeriesWatched(allEpisodes: episodes.compactMap { library[$0] })
+        }
+        return item.isWatched
+    }
+
+    /// True when playback progress exists on the item or its active target episode without completion.
     var isInProgress: Bool {
-        displayItem?.isInProgress ?? false
+        !isDisplayItemWatched && ((displayItem?.isInProgress ?? false) || targetPlaybackProgress != nil)
     }
 
     /// Whether the progress ring should be shown; always on once the item is finished.
     var progressVisible: Bool {
-        displayItem?.isProgressVisible ?? false
+        isDisplayItemWatched || targetPlaybackProgress != nil || (displayItem?.isProgressVisible ?? false)
     }
 
-    /// Progress ring fill amount, derived from the server's percentage.
+    /// Progress ring fill amount, preferring the active target episode/movie progress when in progress.
     var progressValue: Double {
-        Double(displayItem?.progressPercentage ?? 0) / 100.0
+        if isDisplayItemWatched { return 1.0 }
+        if let targetPlaybackProgress { return targetPlaybackProgress.progress }
+        if displayItem?.type == .series,
+           let seriesProgress = displayItem?.seriesWatchProgress(allEpisodes: episodes.compactMap { library[$0] }) {
+            return seriesProgress
+        }
+        return Double(displayItem?.progressPercentage ?? 0) / 100.0
     }
 
     /// Formatted percentage label, e.g. "45%".
     var percentText: String {
         displayItem?.percentText ?? ""
+    }
+
+    /// Label inside the progress ring: remaining time for active playback, falling back to percentage.
+    var progressRingText: String {
+        targetPlaybackProgress?.circleRemainingText ?? percentText
+    }
+
+    /// Season and episode badge (e.g. "S1 E4") for an episode detail view or the next playable episode of an in-progress series.
+    var targetEpisodeLabel: String? {
+        guard let item = displayItem else { return nil }
+        if item.type == .episode {
+            return item.formattedEpisodeNumber
+        }
+        guard item.type == .series, !isDisplayItemWatched else { return nil }
+        return targetProgressItem?.formattedEpisodeNumber
+    }
+
+    /// Watched vs total episode counts for a series detail screen.
+    var seriesEpisodeCompletion: (watched: Int, total: Int)? {
+        guard let item = displayItem, item.type == .series else { return nil }
+        let episodeItems = episodes.compactMap { library[$0] }
+        if !episodeItems.isEmpty {
+            let watched = episodeItems.filter(\.isWatched).count
+            return (watched: watched, total: episodeItems.count)
+        }
+        if let total = item.recursiveItemCount ?? item.episodeCount, total > 0,
+           let unplayed = item.userData?.unplayedItemCount {
+            let watched = max(0, min(total, total - unplayed))
+            return (watched: watched, total: total)
+        }
+        return nil
+    }
+
+    /// VoiceOver description for the progress ring button.
+    var progressAccessibilityLabel: String {
+        if isDisplayItemWatched {
+            return "Watched"
+        }
+        if let targetPlaybackProgress {
+            if displayItem?.type == .series,
+               let episodeLabel = targetProgressItem?.formattedEpisodeNumber {
+                return "\(episodeLabel), \(targetPlaybackProgress.accessibilityRemainingText)"
+            }
+            return targetPlaybackProgress.accessibilityRemainingText
+        }
+        return "\(percentText) watched"
     }
 
     func targetPlayableTitle() -> String {

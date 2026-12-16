@@ -9,6 +9,43 @@ import Foundation
 import CoreGraphics
 import JellyfinAPI
 
+/// Normalized playback progress and remaining-time summary for an in-progress playable item.
+struct ItemPlaybackProgress: Equatable, Sendable {
+    let progress: Double
+    let remainingMinutes: Int
+
+    var remainingText: String {
+        let hours = remainingMinutes / 60
+        let minutes = remainingMinutes % 60
+        if hours > 0 {
+            return minutes > 0 ? "\(hours)hr \(minutes)m" : "\(hours)hr"
+        }
+        return "\(remainingMinutes)m"
+    }
+
+    var circleRemainingText: String {
+        let hours = remainingMinutes / 60
+        let minutes = remainingMinutes % 60
+        if hours > 0 {
+            return minutes > 0 ? "\(hours)hr\n\(minutes)m" : "\(hours)hr"
+        }
+        return "\(remainingMinutes)m"
+    }
+
+    var accessibilityRemainingText: String {
+        let hours = remainingMinutes / 60
+        let minutes = remainingMinutes % 60
+        switch (hours, minutes) {
+        case (0, _):
+            return "\(remainingMinutes) \(remainingMinutes == 1 ? "minute" : "minutes") left"
+        case (_, 0):
+            return "\(hours) \(hours == 1 ? "hour" : "hours") left"
+        default:
+            return "\(hours) \(hours == 1 ? "hour" : "hours") \(minutes) \(minutes == 1 ? "minute" : "minutes") left"
+        }
+    }
+}
+
 extension BaseItemDto {
 
     /// Number of Jellyfin ticks in one second (100-nanosecond intervals).
@@ -253,6 +290,33 @@ extension BaseItemDto {
     /// Whether a progress indicator (ring or bar) should be drawn. Watched items stay visible at 100%.
     var isProgressVisible: Bool {
         progressPercentage > 0
+    }
+
+    /// Progress fraction and rounded time remaining for an in-progress playable item.
+    var playbackProgressSummary: ItemPlaybackProgress? {
+        guard isInProgress else { return nil }
+        guard let rawRuntimeTicks = runTimeTicks, rawRuntimeTicks > 0 else { return nil }
+
+        let totalTicks = Int(rawRuntimeTicks)
+        let positionTicks = resumePlaybackTicks
+        let progress: Double
+        if let watchProgress {
+            progress = min(max(watchProgress, 0), 1)
+        } else if positionTicks > 0 {
+            progress = min(max(Double(positionTicks) / Double(totalTicks), 0), 1)
+        } else {
+            return nil
+        }
+
+        let resolvedPositionTicks = positionTicks > 0
+            ? positionTicks
+            : Int(Double(totalTicks) * progress)
+        let remainingTicks = max(0, totalTicks - resolvedPositionTicks)
+        let remainingSeconds = Self.seconds(fromTicks: remainingTicks)
+        guard remainingSeconds > 0 else { return nil }
+
+        let remainingMinutes = max(1, Int(ceil(remainingSeconds / 60.0)))
+        return ItemPlaybackProgress(progress: progress, remainingMinutes: remainingMinutes)
     }
 
     // MARK: - Cumulative & Series Progress Helpers

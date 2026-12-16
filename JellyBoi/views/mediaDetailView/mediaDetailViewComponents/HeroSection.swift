@@ -120,12 +120,6 @@ extension MediaDetailView {
             }
         }
         .animatableAspectRatio(currentRatio)
-        .overlay(alignment: .bottomTrailing) {
-            if displayItem.type == .episode, let episodeNumber = displayItem.formattedEpisodeNumber {
-                EpisodeBadge(text: episodeNumber)
-                    .padding(8)
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .frame(maxWidth: .infinity)
         .onChange(of: isUsingWideTitlePoster, initial: true) { _, isWide in
