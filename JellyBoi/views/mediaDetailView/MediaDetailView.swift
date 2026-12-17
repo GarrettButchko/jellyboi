@@ -43,6 +43,13 @@ struct MediaDetailView: View {
     @State var screenHeight: CGFloat = 0
     @State var viewAppearDate: Date? = nil
     @State var isWideLayout: Bool? = nil
+    @State private var selectedDetailTab: DetailTabSection = .episodes
+
+    enum DetailTabSection: String, CaseIterable, Hashable {
+        case episodes = "Episodes"
+        case more = "More"
+        case details = "Details"
+    }
 
     private nonisolated struct ViewportMetrics: Equatable, Sendable {
         let isWideLayout: Bool
@@ -59,7 +66,6 @@ struct MediaDetailView: View {
     @Namespace var relatedTransition
     @Namespace var collectionTransition
     @Namespace var playlistTransition
-    @Namespace var glassNamespace
     @State var episodeZoomID: AnyHashable?
     @State var specialFeatureZoomID: AnyHashable?
     @State var relatedZoomID: AnyHashable?
@@ -101,6 +107,39 @@ struct MediaDetailView: View {
         return true
     }
 
+    private var availableDetailTabs: [DetailTabSection] {
+        var tabs: [DetailTabSection] = []
+        if shouldIncludeEpisodes {
+            tabs.append(.episodes)
+        }
+        if shouldIncludeSpecialFeatures || shouldIncludeSimilarItems {
+            tabs.append(.more)
+        }
+        if shouldIncludeCast || shouldIncludeTags || detailVM.hasExtraInfo {
+            tabs.append(.details)
+        }
+        return tabs
+    }
+
+    private var resolvedDetailTab: DetailTabSection {
+        if availableDetailTabs.contains(selectedDetailTab) {
+            return selectedDetailTab
+        }
+        return availableDetailTabs.first ?? .details
+    }
+
+    private var detailTabSelection: Binding<DetailTabSection> {
+        Binding(
+            get: { resolvedDetailTab },
+            set: { newTab in
+                guard newTab != selectedDetailTab else { return }
+                withAnimation(.contentReveal) {
+                    selectedDetailTab = newTab
+                }
+            }
+        )
+    }
+
     var body: some View {
         @Bindable var detailVM = detailVM
         ScreenLoadingReveal(
@@ -114,25 +153,51 @@ struct MediaDetailView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         overviewSection
 
-                        if displayItem.type == .series {
-                            episodesSection
-                        }
-                        castSection
-                        specialFeaturesSection
                         if displayItem.type == .boxSet {
                             collectionSection
                         }
                         if displayItem.type == .playlist {
                             playlistSection
                         }
-                        similarItemsSection
-                        tagsSection
-                        extraInfoSection
+
+                        if !availableDetailTabs.isEmpty {
+                            VStack(alignment: .leading, spacing: 20) {
+                                if availableDetailTabs.count > 1 {
+                                    Picker("Section", selection: detailTabSelection) {
+                                        ForEach(availableDetailTabs, id: \.self) { tab in
+                                            Text(tab.rawValue).tag(tab)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .padding(.horizontal, 16)
+                                }
+
+                                switch resolvedDetailTab {
+                                case .episodes:
+                                    episodesSection
+                                case .more:
+                                    VStack(alignment: .leading, spacing: 24) {
+                                        specialFeaturesSection
+                                        similarItemsSection
+                                    }
+                                case .details:
+                                    VStack(alignment: .leading, spacing: 24) {
+                                        castSection
+                                        tagsSection
+                                        extraInfoSection
+                                    }
+                                }
+                            }
+                        }
                     }
                     .padding(.top, 16)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.contentReveal, value: detailVM.heroAspectRatio)
+            }
+        }
+        .onChange(of: availableDetailTabs) { _, newTabs in
+            if !newTabs.contains(selectedDetailTab), let first = newTabs.first {
+                selectedDetailTab = first
             }
         }
         .background(Color.bg.ignoresSafeArea())

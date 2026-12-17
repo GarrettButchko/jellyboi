@@ -13,9 +13,13 @@ import JellyfinAPI
 
 extension MediaDetailView {
 
+    var shouldIncludeTags: Bool {
+        !detailVM.areTagsHidden && !(displayItem.tags ?? []).isEmpty
+    }
+
     @ViewBuilder
     var tagsSection: some View {
-        if !detailVM.areTagsHidden, let tags = displayItem.tags, !tags.isEmpty {
+        if shouldIncludeTags, let tags = displayItem.tags, !tags.isEmpty {
             tagsContent(tags)
                 .padding(.horizontal, 20)
         }

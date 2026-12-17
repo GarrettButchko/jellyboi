@@ -436,17 +436,14 @@ struct TrailerHero: View {
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: .black.opacity(0.28), location: 0.34),
-                    .init(color: .black.opacity(0.76), location: 0.70),
-                    .init(color: .black.opacity(0.96), location: 0.90),
-                    .init(color: .black, location: 1.0)
+                    .init(color: .black.opacity(0.28), location: 0.52),
+                    .init(color: .black.opacity(0.62), location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(width: proxy.size.width + 8, height: proxy.size.height * 0.60)
+            .frame(height: proxy.size.height * 0.5)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .offset(y: 4)
         }
         .allowsHitTesting(false)
     }
@@ -1291,7 +1288,7 @@ private struct HeroPageControl: UIViewRepresentable {
 /// Loads a hero card's artwork off-screen, detects its visual focal center on-device
 /// via Vision (when supported by the device), and fades the image in already centered
 /// on the subject so it never shifts after appearing.
-private struct HeroArtworkView: View {
+struct HeroArtworkView: View {
     let url: URL
     let isActive: Bool
     let focalAnchor: CGPoint

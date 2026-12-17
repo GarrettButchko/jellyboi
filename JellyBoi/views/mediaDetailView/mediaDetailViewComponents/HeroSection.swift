@@ -14,102 +14,68 @@ extension MediaDetailView {
 
     // MARK: - Hero Section
 
-    /// Whether this item has a vertical poster that should always be preferred over widescreen artwork.
-    private var hasVerticalPoster: Bool {
-        guard displayItem.type != .episode else { return false }
-        if let ratio = displayItem.primaryImageAspectRatio, ratio > 0 {
-            return ratio <= 1.0
-        }
-        if let tags = displayItem.imageTags, !tags.keys.contains("Primary") {
-            return false
-        }
-        return displayItem.type != .video && displayItem.type != .trailer
-    }
-
-    /// Widescreen artwork (Thumb or Backdrop fallback) used only for non-episode items without a vertical poster.
-    private var widescreenFallbackURL: URL? {
+    /// Clean hero artwork without a baked-in title (episode thumbnail for episodes, backdrop first for others).
+    private var heroArtworkURL: URL? {
         #if DEBUG
         if debugSettings.hidePoster { return nil }
         #endif
-        guard displayItem.type != .episode, !hasVerticalPoster else { return nil }
-        if let thumbURL = displayItem.imageWithTitleURL(
-            client: serverViewModel.client,
-            maxWidth: 1600,
-            quality: 100
-        ) {
-            return thumbURL
-        }
-        if displayItem.imageTags?.keys.contains("Primary") != true {
-            return displayItem.backdropImageURL(
+        if displayItem.type == .episode {
+            return displayItem.thumbnailURL(
                 client: serverViewModel.client,
-                parameters: .backdrop(maxWidth: 1600, quality: 100)
+                parameters: .thumbnail(maxWidth: 1600, quality: 100)
+            ) ?? displayItem.heroBackdropURL(client: serverViewModel.client, maxWidth: 1920, quality: 100)
+        }
+        return displayItem.heroBackdropURL(client: serverViewModel.client, maxWidth: 1920, quality: 100)
+            ?? displayItem.thumbnailURL(
+                client: serverViewModel.client,
+                parameters: .thumbnail(maxWidth: 1600, quality: 100)
             )
-        }
-        return nil
+            ?? displayItem.posterURL(
+                client: serverViewModel.client,
+                parameters: .detailPoster(quality: 100)
+            )
     }
 
-    private var isUsingWideTitlePoster: Bool {
-        widescreenFallbackURL != nil
-    }
-
-    private var heroPosterURL: URL? {
-        #if DEBUG
-        if debugSettings.hidePoster { return nil }
-        #endif
-        if let wideURL = widescreenFallbackURL {
-            return wideURL
-        }
-        // Main detail artwork is always requested at full quality.
-        return displayItem.detailPosterURL(
-            client: serverViewModel.client,
-            thumbnailParameters: .thumbnail(maxWidth: 360, quality: 100),
-            posterParameters: .detailPoster(quality: 100)
-        )
-    }
-
-    /// The exact image URL loaded by the source card (cached in memory for instant display during transitions).
-    private var cardPosterURL: URL? {
-        #if DEBUG
-        if debugSettings.hidePoster { return nil }
-        #endif
-        guard !isUsingWideTitlePoster else { return nil }
-        return displayItem.detailPosterURL(
-            client: serverViewModel.client,
-            posterParameters: .poster(maxWidth: 280, quality: 65)
-        )
+    private var heroLogoURL: URL? {
+        guard displayItem.type != .episode else { return nil }
+        return displayItem.logoURL(client: serverViewModel.client, maxWidth: 1200, quality: 100)
     }
 
     private var heroBackdropURLs: [URL] {
+        #if DEBUG
+        if debugSettings.hidePoster { return [] }
+        #endif
         var urls: [URL] = []
-        if let heroPosterURL { urls.append(heroPosterURL) }
-        if let cardPosterURL, !urls.contains(cardPosterURL) { urls.append(cardPosterURL) }
+        if let heroArtworkURL { urls.append(heroArtworkURL) }
+        if let fallbackURL = displayItem.posterURL(
+            client: serverViewModel.client,
+            parameters: .poster(maxWidth: 280, quality: 65)
+        ), !urls.contains(fallbackURL) {
+            urls.append(fallbackURL)
+        }
         return urls
     }
 
-    private var isWideHeroImage: Bool {
-        detailVM.heroAspectRatio > 1.0
-    }
-
-    private var maxHeroImageHeight: CGFloat? {
-        guard screenHeight > 0 else { return nil }
-        return screenHeight * (3.0 / 5.0)
+    private var heroCardHeight: CGFloat {
+        guard screenHeight > 0 else { return 260 }
+        return min(max(screenHeight * 0.31, 180), 290)
     }
 
     var heroSection: some View {
-        Group {
-            if isWideHeroImage {
-                VStack(alignment: .center, spacing: 12) {
-                    heroImage
-                    buttonRow
-                }
-            } else {
-                HStack(alignment: .bottom, spacing: 8) {
-                    heroImage
-                    buttonColumn
-                }
+        DetailHeroHeaderContent(
+            itemTitle: displayItem.name ?? "",
+            artworkURL: heroArtworkURL,
+            logoURL: heroLogoURL,
+            cardHeight: heroCardHeight,
+            artworkCache: dependencies.artworkCache,
+            hasInfoChips: hasMetadataContent,
+            infoChips: {
+                infoChipsScrollView
+            },
+            playButton: {
+                playButtonSection
             }
-        }
-        .padding(.horizontal, 16)
+        )
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             if preferences.showDetailBlurredBackdrop {
@@ -124,67 +90,54 @@ extension MediaDetailView {
             }
         }
     }
+}
 
-    // MARK: - Hero Image
+// MARK: - DetailHeroHeaderContent
 
-    @ViewBuilder
-    var heroImage: some View {
-        let currentRatio = detailVM.heroAspectRatio
+private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent: View>: View {
+    let itemTitle: String
+    let artworkURL: URL?
+    let logoURL: URL?
+    let cardHeight: CGFloat
+    let artworkCache: any ArtworkCacheServiceProtocol
+    let hasInfoChips: Bool
+    @ViewBuilder let infoChips: () -> InfoChipsContent
+    @ViewBuilder let playButton: () -> PlayButtonContent
 
-        heroArtworkContent(url: heroPosterURL)
-            .animatableAspectRatio(currentRatio, maxHeight: maxHeroImageHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .onChange(of: isUsingWideTitlePoster, initial: true) { _, isWide in
-                detailVM.setUsingWideTitlePoster(isWide, for: displayItem)
-            }
+    @State private var logoLoadFailed = false
+
+    private var maxLogoWidth: CGFloat {
+        300
     }
 
-    @ViewBuilder
-    private func heroArtworkContent(url: URL?) -> some View {
-        heroPlaceholder
-            .overlay {
-                if let url {
-                    WebImage(
-                        url: url,
-                        transaction: Transaction(animation: .contentReveal)
-                    ) { phase in
-                        if let image = phase.image {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                                .transition(.opacity)
-                        }
-                    }
-                    .onSuccess { image, _, _ in
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                            detailVM.updateHeroAspectRatio(from: image.size, forWideTitlePoster: isUsingWideTitlePoster)
-                        }
-                    }
-                    .id(url)
+    private var showsOverlayLogo: Bool {
+        logoURL != nil && !logoLoadFailed
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            heroCard
+                .padding(.horizontal, 10)
+
+            VStack(spacing: 14) {
+                if hasInfoChips {
+                    infoChips()
                 }
+
+                playButton()
+                    .padding(.top, 2)
             }
-            .clipped()
+            .padding(.top, 16)
+        }
+        .onChange(of: logoURL) { _, _ in
+            logoLoadFailed = false
+        }
     }
 
-    @ViewBuilder
-    private var heroPlaceholder: some View {
-        staticHeroPlaceholder
-            .overlay {
-                if let cardURL = cardPosterURL {
-                    WebImage(url: cardURL) { phase in
-                        if let image = phase.image {
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        }
-                    }
-                }
-            }
-            .clipped()
-    }
+    private var heroCard: some View {
+        let shape = RoundedRectangle(cornerRadius: TrailerHeroLayout.cardCornerRadius, style: .continuous)
 
-    private var staticHeroPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return shape
             .fill(Color.sub)
             .overlay {
                 Image("Jellyboi")
@@ -196,5 +149,71 @@ extension MediaDetailView {
                     .foregroundStyle(Color.mainOpp.opacity(0.05))
                     .rotationEffect(.degrees(45))
             }
+            .overlay {
+                if let artworkURL {
+                    HeroArtworkView(
+                        url: artworkURL,
+                        isActive: true,
+                        focalAnchor: CGPoint(x: 0.5, y: 0.5),
+                        artworkCache: artworkCache
+                    )
+                    .id(artworkURL)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showsOverlayLogo || !itemTitle.isEmpty {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black.opacity(0.28), location: 0.52),
+                            .init(color: .black.opacity(0.62), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: cardHeight * 0.5)
+                    .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                titleOverlay
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .frame(maxWidth: 620)
+            .frame(height: cardHeight)
+            .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 8)
+    }
+
+    @ViewBuilder
+    private var titleOverlay: some View {
+        if let logoURL, !logoLoadFailed {
+            WebImage(
+                url: logoURL,
+                transaction: Transaction(animation: .contentReveal)
+            ) { phase in
+                if let image = phase.image {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
+                        .transition(.opacity)
+                }
+            }
+            .onFailure { _ in
+                logoLoadFailed = true
+            }
+            .id(logoURL)
+            .frame(maxWidth: maxLogoWidth, maxHeight: 84, alignment: .bottom)
+        } else if !itemTitle.isEmpty {
+            Text(itemTitle)
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 6, x: 0, y: 2)
+        }
     }
 }

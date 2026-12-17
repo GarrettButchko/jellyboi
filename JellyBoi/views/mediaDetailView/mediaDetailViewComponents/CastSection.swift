@@ -15,7 +15,7 @@ import JellyfinAPI
 extension MediaDetailView {
 
     /// The cast row only renders once the primary details (which carry the cast list) resolve.
-    private var shouldIncludeCast: Bool {
+    var shouldIncludeCast: Bool {
         displayItem.type != .boxSet
             && displayItem.type != .playlist
             && !detailVM.isCastHidden

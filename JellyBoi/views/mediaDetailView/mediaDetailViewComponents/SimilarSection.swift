@@ -17,9 +17,13 @@ extension MediaDetailView {
         detailVM.secondaryStatus.isLoaded || detailVM.secondaryStatus.isEmpty
     }
 
+    var shouldIncludeSimilarItems: Bool {
+        !detailVM.areSimilarItemsHidden && hasResolvedSimilarItems && !detailVM.similarItems.isEmpty
+    }
+
     @ViewBuilder
     var similarItemsSection: some View {
-        if !detailVM.areSimilarItemsHidden, hasResolvedSimilarItems, !detailVM.similarItems.isEmpty {
+        if shouldIncludeSimilarItems {
             SectionRow(title: "More Like This") {
                 similarItemsContent
             }
@@ -27,21 +31,29 @@ extension MediaDetailView {
     }
 
     private var similarItemsContent: some View {
-        SectionRowMediaList(
-            itemIDs: detailVM.similarItems,
-            namespace: relatedTransition,
-            rowKey: "related",
-            scrollKey: detailScrollKey("related"),
-            onSelect: { relatedItem, zoomID in
-                relatedZoomID = zoomID
-                selectedRelatedItem = libraryViewModel[relatedItem]
-            },
-            posterURL: { relatedItem in
-                relatedItem.posterURL(
-                    client: serverViewModel.client,
+        LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: horizontalSizeClass), spacing: 16) {
+            ForEach(detailVM.similarItems, id: \.self) { itemID in
+                let item = libraryViewModel[itemID]
+                let zoomID = item?.zoomTransitionID(rowKey: "related") ?? AnyHashable(itemID)
+                MediaCard(
+                    itemID: itemID,
+                    posterURL: item?.posterURL(
+                        client: serverViewModel.client,
+                        preferSeriesPosterForEpisodes: true
+                    ),
+                    namespace: relatedTransition,
+                    onSelect: {
+                        relatedZoomID = zoomID
+                        selectedRelatedItem = item
+                    },
+                    zoomID: zoomID,
+                    imageAspectRatio: MediaAspectRatio.poster,
                     preferSeriesPosterForEpisodes: true
                 )
+                .equatable()
             }
-        )
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 24)
     }
 }

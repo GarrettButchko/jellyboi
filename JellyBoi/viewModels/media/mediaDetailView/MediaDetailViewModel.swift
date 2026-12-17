@@ -61,11 +61,6 @@ class MediaDetailViewModel {
     @ObservationIgnored
     var hasUserScrolledEpisodes: Bool = false
 
-    var heroAspectRatio: CGFloat = MediaAspectRatio.poster
-    var hasDetectedBitmapRatio = false
-    var isUsingWideTitlePoster = false
-    @ObservationIgnored
-    private var lastDetectedWideTitlePoster: Bool? = nil
     var mediaSources: [MediaSourceInfo] = []
     var selectedMediaSourceID: String?
     var selectedAudioStreamIndex: Int?
@@ -221,7 +216,6 @@ class MediaDetailViewModel {
                 self.secondaryStatus = .empty
             }
 
-            self.heroAspectRatio = item.imageAspectRatio
             if let sources = item.mediaSources, !sources.isEmpty {
                 self.mediaSources = sources
                 configureInitialStreamSelection()
@@ -318,10 +312,22 @@ class MediaDetailViewModel {
     var hasExtraInfo: Bool {
         guard let item = displayItem else { return false }
         let people = item.people ?? []
+        let (badgeItem, badgeSource, _) = activeBadgeMediaSource
+        let streams = badgeSource?.mediaStreams ?? badgeItem?.mediaStreams ?? []
         return !(item.genres ?? []).isEmpty
             || !people.filter({ $0.type == .director }).isEmpty
             || !people.filter({ $0.type == .writer }).isEmpty
             || !(item.studios ?? []).isEmpty
+            || !(item.seriesStudio ?? "").isEmpty
+            || item.productionYear != nil
+            || item.premiereDate != nil
+            || infoRuntimeText != nil
+            || !(item.officialRating ?? "").isEmpty
+            || !(item.productionLocations ?? []).isEmpty
+            || !(item.originalTitle ?? "").isEmpty
+            || !(item.originalLanguage ?? "").isEmpty
+            || !streams.isEmpty
+            || badgeItem?.hasSubtitles == true
     }
 
     func episodeSeasonTitle() -> String? {
@@ -372,27 +378,7 @@ class MediaDetailViewModel {
     var isSpecialFeaturesHidden: Bool { false }
     #endif
 
-    // MARK: - Images & Aspect Ratio
-
-    func updateHeroAspectRatio(from size: CGSize, forWideTitlePoster: Bool = false) {
-        guard size.height > 0 else { return }
-        let ratio = size.width / size.height
-        isUsingWideTitlePoster = forWideTitlePoster
-        lastDetectedWideTitlePoster = forWideTitlePoster
-        hasDetectedBitmapRatio = true
-        if abs(heroAspectRatio - ratio) > 0.005 {
-            heroAspectRatio = ratio
-        }
-    }
-
-    func setUsingWideTitlePoster(_ isWide: Bool, for item: BaseItemDto?) {
-        guard isUsingWideTitlePoster != isWide else { return }
-        isUsingWideTitlePoster = isWide
-        if lastDetectedWideTitlePoster != isWide {
-            hasDetectedBitmapRatio = false
-            heroAspectRatio = isWide ? MediaAspectRatio.thumbnail : (item?.imageAspectRatio ?? MediaAspectRatio.poster)
-        }
-    }
+    // MARK: - Item Caching
 
     func cacheItems(_ items: [BaseItemDto], overwriteExisting: Bool = true) {
         for item in items {
@@ -478,7 +464,9 @@ class MediaDetailViewModel {
 
         // STAGE 1 & 2 in parallel: Fetch essential details and series/collections concurrently
         let actors = (currentItem.people ?? []).filter { $0.type == .actor }
-        let hasCompleteDetails = !actors.isEmpty && !(currentItem.overview ?? "").isEmpty
+        let requiresMediaSources = !isSeries && !isBoxSet && !isPlaylist
+        let hasPlayableSources = !requiresMediaSources || !(currentItem.mediaSources ?? []).isEmpty
+        let hasCompleteDetails = !actors.isEmpty && !(currentItem.overview ?? "").isEmpty && hasPlayableSources
 
         async let fetchedItemTask: BaseItemDto? = {
             guard !hasCompleteDetails else { return nil }
@@ -512,13 +500,6 @@ class MediaDetailViewModel {
             if let sources = activeItem.mediaSources, !sources.isEmpty {
                 self.mediaSources = sources
                 configureInitialStreamSelection()
-            }
-
-            if !isUsingWideTitlePoster, !hasDetectedBitmapRatio, let ratio = activeItem.primaryImageAspectRatio, ratio > 0 {
-                let newRatio = CGFloat(ratio)
-                if abs(heroAspectRatio - newRatio) > 0.02 {
-                    heroAspectRatio = newRatio
-                }
             }
         }
 

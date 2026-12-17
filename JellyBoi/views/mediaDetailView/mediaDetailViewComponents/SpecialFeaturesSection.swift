@@ -21,9 +21,13 @@ extension MediaDetailView {
         specialFeatureCardHeight + 46
     }
 
+    var shouldIncludeSpecialFeatures: Bool {
+        !detailVM.isSpecialFeaturesHidden && !detailVM.specialFeatures.isEmpty
+    }
+
     @ViewBuilder
     var specialFeaturesSection: some View {
-        if !detailVM.isSpecialFeaturesHidden, !detailVM.specialFeatures.isEmpty {
+        if shouldIncludeSpecialFeatures {
             SectionRow(title: "Special Features") {
                 specialFeaturesContent(detailVM.specialFeatures)
             }

@@ -18,6 +18,8 @@ struct HeroPlayButton: View {
     let playbackProgress: ItemPlaybackProgress?
     var customHeight: CGFloat? = nil
     var customWidth: CGFloat? = nil
+    var fillsAvailableWidth: Bool = false
+    var progressBarWidth: CGFloat? = nil
     var foregroundColor: Color = .black
     var trackColor: Color = .black.opacity(0.18)
     var fillColor: Color = .black
@@ -84,7 +86,8 @@ struct HeroPlayButton: View {
                             progress: playbackProgress.progress,
                             isWide: isWide || customHeight != nil,
                             trackColor: trackColor,
-                            fillColor: fillColor
+                            fillColor: fillColor,
+                            barWidth: progressBarWidth
                         )
 
                         Text(playbackProgress.remainingText)
@@ -106,7 +109,8 @@ struct HeroPlayButton: View {
                 }
             }
             .foregroundStyle(foregroundColor)
-            .frame(width: width, height: height)
+            .frame(width: fillsAvailableWidth ? nil : width, height: height)
+            .frame(maxWidth: fillsAvailableWidth ? .infinity : nil)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -148,6 +152,7 @@ struct HeroPlayProgressBar: View {
     let isWide: Bool
     var trackColor: Color = .black.opacity(0.18)
     var fillColor: Color = .black
+    var barWidth: CGFloat? = nil
 
     private var trackHeight: CGFloat {
         isWide ? 6 : 5
@@ -171,6 +176,7 @@ struct HeroPlayProgressBar: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .frame(height: trackHeight)
-        .frame(maxWidth: .infinity)
+        .frame(width: barWidth)
+        .frame(maxWidth: barWidth == nil ? .infinity : nil)
     }
 }

@@ -162,6 +162,32 @@ extension MediaDetailViewModel {
         return playableItem()
     }
 
+    /// The episode that will play if the user taps the play button for a series.
+    var activeTargetEpisode: BaseItemDto? {
+        guard let item = displayItem, item.type == .series else { return nil }
+        let fromBeginning = item.isWatched
+        if let targetID = nextPlayableItem(fromBeginning: fromBeginning),
+           let episode = library[targetID] {
+            return episode
+        }
+        return targetProgressItem
+    }
+
+    /// The item and media source whose technical badges (resolution, HDR, audio, subtitles, AD)
+    /// reflect what plays when tapping the hero play button.
+    var activeBadgeMediaSource: (item: BaseItemDto?, source: MediaSourceInfo?, preferredAudioIndex: Int?) {
+        guard let item = displayItem else { return (nil, nil, nil) }
+        if item.type == .series {
+            let episode = activeTargetEpisode
+            return (episode, episode?.mediaSources?.first, nil)
+        }
+        if item.type == .boxSet || item.type == .playlist {
+            return (nil, nil, nil)
+        }
+        let source = selectedMediaSource ?? item.mediaSources?.first
+        return (item, source, selectedAudioStreamIndex)
+    }
+
     /// Progress and remaining time for the active movie, episode, or current series episode.
     var targetPlaybackProgress: ItemPlaybackProgress? {
         targetProgressItem?.playbackProgressSummary
@@ -179,32 +205,6 @@ extension MediaDetailViewModel {
     /// True when playback progress exists on the item or its active target episode without completion.
     var isInProgress: Bool {
         !isDisplayItemWatched && ((displayItem?.isInProgress ?? false) || targetPlaybackProgress != nil)
-    }
-
-    /// Whether the progress ring should be shown; always on once the item is finished.
-    var progressVisible: Bool {
-        isDisplayItemWatched || targetPlaybackProgress != nil || (displayItem?.isProgressVisible ?? false)
-    }
-
-    /// Progress ring fill amount, preferring the active target episode/movie progress when in progress.
-    var progressValue: Double {
-        if isDisplayItemWatched { return 1.0 }
-        if let targetPlaybackProgress { return targetPlaybackProgress.progress }
-        if displayItem?.type == .series,
-           let seriesProgress = displayItem?.seriesWatchProgress(allEpisodes: episodes.compactMap { library[$0] }) {
-            return seriesProgress
-        }
-        return Double(displayItem?.progressPercentage ?? 0) / 100.0
-    }
-
-    /// Formatted percentage label, e.g. "45%".
-    var percentText: String {
-        displayItem?.percentText ?? ""
-    }
-
-    /// Label inside the progress ring: remaining time for active playback, falling back to percentage.
-    var progressRingText: String {
-        targetPlaybackProgress?.circleRemainingText ?? percentText
     }
 
     /// Season and episode badge (e.g. "S1 E4") for an episode detail view or the next playable episode of an in-progress series.
@@ -231,21 +231,6 @@ extension MediaDetailViewModel {
             return (watched: watched, total: total)
         }
         return nil
-    }
-
-    /// VoiceOver description for the progress ring button.
-    var progressAccessibilityLabel: String {
-        if isDisplayItemWatched {
-            return "Watched"
-        }
-        if let targetPlaybackProgress {
-            if displayItem?.type == .series,
-               let episodeLabel = targetProgressItem?.formattedEpisodeNumber {
-                return "\(episodeLabel), \(targetPlaybackProgress.accessibilityRemainingText)"
-            }
-            return targetPlaybackProgress.accessibilityRemainingText
-        }
-        return "\(percentText) watched"
     }
 
     func targetPlayableTitle() -> String {

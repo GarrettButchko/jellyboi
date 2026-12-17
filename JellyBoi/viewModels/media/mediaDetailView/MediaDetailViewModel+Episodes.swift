@@ -26,6 +26,17 @@ extension MediaDetailViewModel {
         return BaseItemDto.formattedRuntime(fromTicks: totalTicks)
     }
 
+    var seasonCount: Int? {
+        guard displayItem?.type == .series else { return nil }
+        if !seasons.isEmpty {
+            return seasons.count
+        }
+        if let count = displayItem?.childCount, count > 0 {
+            return count
+        }
+        return nil
+    }
+
     // MARK: - Seasons Derivation
 
     static func deriveSeasons(from episodes: [BaseItemDto], seriesID: String? = nil) -> [BaseItemDto] {
@@ -176,12 +187,16 @@ extension MediaDetailViewModel {
         return nil
     }
 
-    func firstEpisode(forSeasonIndex index: Int) -> BaseItemDto? {
-        guard seasons.indices.contains(index) else { return nil }
+    var episodesForSelectedSeason: [BaseItemDto] {
+        episodesForSeason(at: selectedSeasonIndex)
+    }
+
+    func episodesForSeason(at index: Int) -> [BaseItemDto] {
+        let allEpisodes = episodes.compactMap { library[$0] }
+        guard seasons.indices.contains(index) else { return allEpisodes }
         let season = seasons[index]
         let targetSeasonNum = season.indexNumber ?? season.parentIndexNumber
-        let epItems = episodes.compactMap { library[$0] }
-        return epItems.first { ep in
+        return allEpisodes.filter { ep in
             if let sID = season.id, let epSeasonID = ep.seasonID, sID == epSeasonID {
                 return true
             }
@@ -193,6 +208,10 @@ extension MediaDetailViewModel {
             }
             return false
         }
+    }
+
+    func firstEpisode(forSeasonIndex index: Int) -> BaseItemDto? {
+        episodesForSeason(at: index).first
     }
 
     func loadCollectionItems(client: JellyfinClient, userID: String?) async {
