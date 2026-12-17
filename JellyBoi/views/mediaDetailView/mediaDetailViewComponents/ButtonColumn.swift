@@ -14,35 +14,11 @@ extension MediaDetailView {
     var buttonColumn: some View {
         VStack(spacing: 12) {
             if let episodeLabel = detailVM.targetEpisodeLabel {
-                Text(episodeLabel)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.mainOpp)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 4)
-                    .frame(width: 50)
-                    .glassEffect(.regular, in: Capsule())
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .accessibilityLabel(detailVM.displayItem?.type == .series ? "Up next \(episodeLabel)" : episodeLabel)
+                episodeBadge(episodeLabel)
             }
 
             if detailVM.shouldShowOptionsButton {
-                let isOptionsDisabled = detailVM.isPlayDisabled
-                Button {
-                    showOptionsSheet = true
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.mainOpp.opacity(isOptionsDisabled ? 0.35 : 1.0))
-                        .frame(width: 50, height: 50)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isOptionsDisabled)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Playback Settings")
-                .animation(.contentReveal, value: isOptionsDisabled)
+                optionsButton
             }
 
             GlassEffectContainer(spacing: 8) {
@@ -78,6 +54,99 @@ extension MediaDetailView {
         }
         .animation(.contentReveal, value: detailVM.progressVisible)
         .animation(.contentReveal, value: detailVM.targetEpisodeLabel)
+    }
+
+    var buttonRow: some View {
+        HStack(spacing: 12) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    let isPlayDisabled = detailVM.isPlayDisabled || playbackManager.isPreparing
+                    let playWidth: CGFloat = detailVM.progressVisible
+                        ? (horizontalSizeClass == .regular ? 120 : 112)
+                        : (horizontalSizeClass == .regular ? 150 : 140)
+                    HeroPlayButton(
+                        itemName: detailVM.displayItem?.name ?? "item",
+                        episodeLabel: nil,
+                        isWide: horizontalSizeClass == .regular,
+                        isPreparing: playbackManager.isPreparing,
+                        isDisabled: detailVM.isPlayDisabled,
+                        playbackProgress: nil,
+                        customHeight: 50,
+                        customWidth: playWidth,
+                        foregroundColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
+                        trackColor: Color.main.opacity(0.18),
+                        fillColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
+                        usesExternalGlass: true
+                    ) {
+                        detailVM.handlePlayTap()
+                    }
+                    .glassEffect(.regular.tint(.mainOpp.opacity(0.9)).interactive())
+                    .glassEffectUnion(id: "rowBut", namespace: glassNamespace)
+                    .contentShape(.contextMenuPreview, Capsule())
+                    .contextMenu {
+                        playbackMenuContent
+                    }
+                    .animation(.contentReveal, value: isPlayDisabled)
+
+                    if detailVM.progressVisible {
+                        progressRingButton
+                            .glassEffect(.regular.tint(.mainOpp.opacity(0.9)).interactive())
+                            .glassEffectUnion(id: "rowBut", namespace: glassNamespace)
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    }
+                }
+            }
+            .anchorPreference(key: PlaybackGroupBoundsKey.self, value: .bounds) { $0 }
+
+            if detailVM.shouldShowOptionsButton {
+                optionsButton
+            }
+        }
+        .overlayPreferenceValue(PlaybackGroupBoundsKey.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor, let episodeLabel = detailVM.targetEpisodeLabel {
+                    let groupRect = proxy[anchor]
+                    episodeBadge(episodeLabel)
+                        .position(x: groupRect.midX, y: groupRect.maxY)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .padding(.bottom, detailVM.targetEpisodeLabel != nil ? 10 : 0)
+        .animation(.contentReveal, value: detailVM.progressVisible)
+        .animation(.contentReveal, value: detailVM.targetEpisodeLabel)
+    }
+
+    private func episodeBadge(_ episodeLabel: String) -> some View {
+        Text(episodeLabel)
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundStyle(Color.mainOpp)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .frame(minWidth: 50)
+            .glassEffect(.regular, in: Capsule())
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            .accessibilityLabel(detailVM.displayItem?.type == .series ? "Up next \(episodeLabel)" : episodeLabel)
+    }
+
+    private var optionsButton: some View {
+        let isOptionsDisabled = detailVM.isPlayDisabled
+        return Button {
+            showOptionsSheet = true
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.mainOpp.opacity(isOptionsDisabled ? 0.35 : 1.0))
+                .frame(width: 50, height: 50)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isOptionsDisabled)
+        .glassEffect(.regular.interactive(), in: Circle())
+        .accessibilityLabel("Playback Settings")
+        .animation(.contentReveal, value: isOptionsDisabled)
     }
 
     // MARK: - Progress Ring Button
@@ -159,5 +228,13 @@ extension MediaDetailView {
                 }
             }
         )
+    }
+}
+
+private struct PlaybackGroupBoundsKey: PreferenceKey {
+    nonisolated static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }

@@ -14,28 +14,49 @@ extension MediaDetailView {
 
     // MARK: - Hero Section
 
-    /// Widescreen poster with title (Thumb artwork) used on wide layouts for non-episode items.
-    private var wideTitlePosterURL: URL? {
+    /// Whether this item has a vertical poster that should always be preferred over widescreen artwork.
+    private var hasVerticalPoster: Bool {
+        guard displayItem.type != .episode else { return false }
+        if let ratio = displayItem.primaryImageAspectRatio, ratio > 0 {
+            return ratio <= 1.0
+        }
+        if let tags = displayItem.imageTags, !tags.keys.contains("Primary") {
+            return false
+        }
+        return displayItem.type != .video && displayItem.type != .trailer
+    }
+
+    /// Widescreen artwork (Thumb or Backdrop fallback) used only for non-episode items without a vertical poster.
+    private var widescreenFallbackURL: URL? {
         #if DEBUG
         if debugSettings.hidePoster { return nil }
         #endif
-        guard usesWideLayout, displayItem.type != .episode else { return nil }
-        return displayItem.imageWithTitleURL(
+        guard displayItem.type != .episode, !hasVerticalPoster else { return nil }
+        if let thumbURL = displayItem.imageWithTitleURL(
             client: serverViewModel.client,
             maxWidth: 1600,
             quality: 100
-        )
+        ) {
+            return thumbURL
+        }
+        if displayItem.imageTags?.keys.contains("Primary") != true {
+            return displayItem.backdropImageURL(
+                client: serverViewModel.client,
+                parameters: .backdrop(maxWidth: 1600, quality: 100)
+            )
+        }
+        return nil
     }
 
     private var isUsingWideTitlePoster: Bool {
-        wideTitlePosterURL != nil
+        widescreenFallbackURL != nil
     }
 
     private var heroPosterURL: URL? {
         #if DEBUG
         if debugSettings.hidePoster { return nil }
         #endif
-        if let wideURL = wideTitlePosterURL {
+        if let wideURL = widescreenFallbackURL {
             return wideURL
         }
         // Main detail artwork is always requested at full quality.
@@ -65,10 +86,28 @@ extension MediaDetailView {
         return urls
     }
 
+    private var isWideHeroImage: Bool {
+        detailVM.heroAspectRatio > 1.0
+    }
+
+    private var maxHeroImageHeight: CGFloat? {
+        guard screenHeight > 0 else { return nil }
+        return screenHeight * (3.0 / 5.0)
+    }
+
     var heroSection: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            heroImage
-            buttonColumn
+        Group {
+            if isWideHeroImage {
+                VStack(alignment: .center, spacing: 12) {
+                    heroImage
+                    buttonRow
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    heroImage
+                    buttonColumn
+                }
+            }
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
@@ -92,11 +131,19 @@ extension MediaDetailView {
     var heroImage: some View {
         let currentRatio = detailVM.heroAspectRatio
 
-        Group {
-            if let url = heroPosterURL {
-                ZStack {
-                    heroPlaceholder
+        heroArtworkContent(url: heroPosterURL)
+            .animatableAspectRatio(currentRatio, maxHeight: maxHeroImageHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .onChange(of: isUsingWideTitlePoster, initial: true) { _, isWide in
+                detailVM.setUsingWideTitlePoster(isWide, for: displayItem)
+            }
+    }
 
+    @ViewBuilder
+    private func heroArtworkContent(url: URL?) -> some View {
+        heroPlaceholder
+            .overlay {
+                if let url {
                     WebImage(
                         url: url,
                         transaction: Transaction(animation: .contentReveal)
@@ -115,33 +162,25 @@ extension MediaDetailView {
                     }
                     .id(url)
                 }
-            } else {
-                heroPlaceholder
             }
-        }
-        .animatableAspectRatio(currentRatio)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .frame(maxWidth: .infinity)
-        .onChange(of: isUsingWideTitlePoster, initial: true) { _, isWide in
-            detailVM.setUsingWideTitlePoster(isWide, for: displayItem)
-        }
+            .clipped()
     }
 
     @ViewBuilder
     private var heroPlaceholder: some View {
-        if let cardURL = cardPosterURL {
-            WebImage(url: cardURL) { phase in
-                if let image = phase.image {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    staticHeroPlaceholder
+        staticHeroPlaceholder
+            .overlay {
+                if let cardURL = cardPosterURL {
+                    WebImage(url: cardURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    }
                 }
             }
-        } else {
-            staticHeroPlaceholder
-        }
+            .clipped()
     }
 
     private var staticHeroPlaceholder: some View {

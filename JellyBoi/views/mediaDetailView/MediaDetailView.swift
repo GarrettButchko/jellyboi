@@ -40,9 +40,14 @@ struct MediaDetailView: View {
     @State var showOptionsSheet: Bool = false
     @State var optionsSheetHeight: CGFloat = 0
     
-    @State var heroArtworkHeight: CGFloat = 0
+    @State var screenHeight: CGFloat = 0
     @State var viewAppearDate: Date? = nil
     @State var isWideLayout: Bool? = nil
+
+    private nonisolated struct ViewportMetrics: Equatable, Sendable {
+        let isWideLayout: Bool
+        let screenHeight: CGFloat
+    }
 
     var usesWideLayout: Bool {
         isWideLayout ?? false
@@ -220,10 +225,16 @@ struct MediaDetailView: View {
                 )
             }
         }
-        .onGeometryChange(for: Bool.self) { proxy in
-            AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass)
+        .onGeometryChange(for: ViewportMetrics.self) { proxy in
+            ViewportMetrics(
+                isWideLayout: AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass),
+                screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+            )
         } action: { _, newValue in
-            isWideLayout = newValue
+            isWideLayout = newValue.isWideLayout
+            if abs(screenHeight - newValue.screenHeight) > 0.5 {
+                screenHeight = newValue.screenHeight
+            }
         }
     }
 }
