@@ -44,14 +44,11 @@ extension MediaDetailView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(seasonEpisodes, id: \.id) { episode in
                             if let episodeID = episode.id {
-                                let zoomID = episode.zoomTransitionID(rowKey: "episode")
                                 EpisodeListRow(
                                     episode: episode,
                                     episodeID: episodeID,
                                     thumbnailURL: episode.thumbnailURL(client: serverViewModel.client),
                                     thumbnailWidth: episodeThumbnailWidth,
-                                    namespace: episodeTransition,
-                                    zoomID: zoomID,
                                     onPlay: {
                                         playbackManager.play(
                                             itemID: episodeID,
@@ -67,8 +64,7 @@ extension MediaDetailView {
                                         )
                                     },
                                     onOpenDetail: {
-                                        episodeZoomID = zoomID
-                                        selectedEpisode = episode
+                                        selectedDetailRoute = DetailDestination(item: episode, itemType: .episodeWithShow)
                                     }
                                 )
                             }
@@ -165,8 +161,6 @@ private struct EpisodeListRow: View {
     let episodeID: String
     let thumbnailURL: URL?
     let thumbnailWidth: CGFloat
-    let namespace: Namespace.ID
-    let zoomID: AnyHashable
     let onPlay: () -> Void
     let onStartFromBeginning: () -> Void
     let onOpenDetail: () -> Void
@@ -229,7 +223,6 @@ private struct EpisodeListRow: View {
         }
         .buttonStyle(PressFeedbackButtonStyle(scale: 0.97))
         .contentShape(shape)
-        .matchedTransitionSource(id: zoomID, in: namespace)
         .accessibilityLabel("Play \(titleLabel)")
     }
 
@@ -353,12 +346,11 @@ private struct EpisodeDownloadButton: View {
 
     @Environment(DownloadManager.self) private var downloadManager
     @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(NetworkMonitor.self) private var networkMonitor
 
     var body: some View {
         let isDownloaded = downloadManager.isDownloaded(id: episodeID)
         let isDownloading = downloadManager.isDownloading(id: episodeID)
-        let isOnline = serverViewModel.client != nil && networkMonitor.isConnected
+        let isOnline = serverViewModel.isOnline
 
         if isDownloaded {
             Menu {
@@ -430,7 +422,6 @@ private struct SeasonDownloadButton: View {
 
     @Environment(DownloadManager.self) private var downloadManager
     @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(NetworkMonitor.self) private var networkMonitor
 
     var body: some View {
         let episodeIDs = episodes.compactMap(\.id)
@@ -439,7 +430,7 @@ private struct SeasonDownloadButton: View {
             let downloadingIDs = episodeIDs.filter { downloadManager.isDownloading(id: $0) }
             let isAllDownloaded = downloadedIDs.count == episodeIDs.count
             let isDownloadingAny = !downloadingIDs.isEmpty
-            let isOnline = serverViewModel.client != nil && networkMonitor.isConnected
+            let isOnline = serverViewModel.isOnline
 
             if isAllDownloaded {
                 Menu {

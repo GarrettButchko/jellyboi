@@ -79,7 +79,6 @@ struct MediaResultsView: View {
 
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(AppDependencies.self) private var dependencies
-    @Namespace private var zoomTransition
     @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var isHeaderCollapsed: Bool = false
 
@@ -101,7 +100,7 @@ struct MediaResultsView: View {
                         message: emptyMessage
                     )
                 } else {
-                    MediaGrid(itemIDs: itemIDs, namespace: zoomTransition) { itemID in
+                    MediaGrid(itemIDs: itemIDs) { itemID in
                         if let item = libraryViewModel.item(for: itemID) {
                             selectedDetailSheet = MediaDetailSheetPresentation(item: item)
                         }

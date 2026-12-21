@@ -10,12 +10,13 @@ import BaseColors
 import JellyfinAPI
 
 struct HomeView: View {
+    private static let heroHeightChromeReserve: CGFloat = 72
+
     @Environment(AppDependencies.self) private var dependencies
     @Environment(ServerViewModel.self) private var serverViewModel
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(HomeTabViewModel.self) private var viewModel
     @Environment(AppPreferences.self) private var preferences
-    @Namespace private var zoomTransition
 
     @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var selectedStat: HomeStatCategory?
@@ -28,9 +29,6 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                Color.bg
-                    .ignoresSafeArea()
-
                 ScrollToTopScrollView(topInset: 8) {
                     LazyVStack(alignment: .leading, spacing: 24) {
                         if let error = viewModel.errorMessage, viewModel.movieIDs.isEmpty {
@@ -57,8 +55,7 @@ struct HomeView: View {
                                 HeroCarousel(
                                     itemIDs: viewModel.heroCarouselItemIDs,
                                     initialIndex: viewModel.heroCarouselIndex ?? 0,
-                                    namespace: zoomTransition,
-                                    containerHeight: max(viewportHeight - 72, 0),
+                                    containerHeight: max(viewportHeight - Self.heroHeightChromeReserve, 0),
                                     isPageActive: selectedDetailSheet == nil && selectedStat == nil,
                                     onOpenDetail: { itemID in
                                         if let item = libraryViewModel.item(for: itemID) {
@@ -99,10 +96,8 @@ struct HomeView: View {
                                 SectionRow(
                                     title: config.title,
                                     itemIDs: config.itemIDs,
-                                    namespace: zoomTransition,
-                                    rowKey: config.id,
                                     scrollKey: "home.row.\(config.id)",
-                                    onSelect: { itemID, _ in
+                                    onSelect: { itemID in
                                         if let item = libraryViewModel.item(for: itemID) {
                                             selectedDetailSheet = MediaDetailSheetPresentation(item: item)
                                         }
@@ -144,7 +139,6 @@ struct HomeView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
-            .background(Color.bg.ignoresSafeArea())
         }
         .background {
             Color.bg

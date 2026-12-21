@@ -109,16 +109,11 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
     @ViewBuilder let infoChips: () -> InfoChipsContent
     @ViewBuilder let playButton: () -> PlayButtonContent
 
-    @State private var logoLoadFailed = false
     @State private var titleHeight: CGFloat = 0
     @State private var artworkWidth: CGFloat = 0
 
-    private var maxLogoWidth: CGFloat {
-        310
-    }
-
-    private var showsOverlayLogo: Bool {
-        logoURL != nil && !logoLoadFailed
+    private var showsOverlayTitle: Bool {
+        logoURL != nil || !itemTitle.isEmpty
     }
 
     private var titleOverlapPadding: CGFloat {
@@ -131,18 +126,25 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
             heroArtwork
 
             VStack(spacing: 12) {
-                if showsOverlayLogo || !itemTitle.isEmpty {
-                    titleOverlay
-                        .padding(.horizontal, 24)
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height
-                        } action: { _, newHeight in
-                            if abs(titleHeight - newHeight) > 0.5 {
-                                titleHeight = newHeight
-                            }
+                if showsOverlayTitle {
+                    HeroTitleView(
+                        title: itemTitle,
+                        logoURL: logoURL,
+                        maxLogoWidth: 310,
+                        maxLogoHeight: 94,
+                        alignment: .center,
+                        fallbackFont: .system(.title2, design: .rounded, weight: .bold)
+                    )
+                    .padding(.horizontal, 24)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { _, newHeight in
+                        if abs(titleHeight - newHeight) > 0.5 {
+                            titleHeight = newHeight
                         }
-                        .padding(.top, titleOverlapPadding)
-                        .allowsHitTesting(false)
+                    }
+                    .padding(.top, titleOverlapPadding)
+                    .allowsHitTesting(false)
                 }
 
                 if hasInfoChips {
@@ -157,7 +159,6 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
             .zIndex(1)
         }
         .onChange(of: logoURL) { _, _ in
-            logoLoadFailed = false
             titleHeight = 0
         }
     }
@@ -182,17 +183,7 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
     private var heroArtwork: some View {
         HeroStretchContainer(overscroll: overscroll, baseHeight: artworkHeight) {
             ZStack {
-                Color.sub
-                    .overlay {
-                        Image("Jellyboi")
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 75, height: 75)
-                            //keep opacity like this please
-                            .foregroundStyle(Color.mainOpp.opacity(0.05))
-                            .rotationEffect(.degrees(45))
-                    }
+                HeroArtworkPlaceholder(iconSize: 75)
 
                 if let artworkURL {
                     HeroArtworkView(
@@ -226,7 +217,7 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
                 .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) {
-                if showsOverlayLogo || !itemTitle.isEmpty {
+                if showsOverlayTitle {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
@@ -253,36 +244,6 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
             }
         }
         .ignoresSafeArea(edges: [.top, .horizontal])
-    }
-
-    @ViewBuilder
-    private var titleOverlay: some View {
-        if let logoURL, !logoLoadFailed {
-            WebImage(
-                url: logoURL,
-                transaction: Transaction(animation: .contentReveal)
-            ) { phase in
-                if let image = phase.image {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
-                        .transition(.opacity)
-                }
-            }
-            .onFailure { _ in
-                logoLoadFailed = true
-            }
-            .id(logoURL)
-            .frame(maxWidth: maxLogoWidth, maxHeight: 94)
-        } else if !itemTitle.isEmpty {
-            Text(itemTitle)
-                .font(.system(.title2, design: .rounded, weight: .bold))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .foregroundStyle(Color.mainOpp)
-                .shadow(color: .black.opacity(0.22), radius: 6, x: 0, y: 1)
-        }
     }
 }
 

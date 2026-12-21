@@ -23,7 +23,6 @@ struct CastCrewView: View {
     // Navigation state
     @State private var selectedMediaItem: BaseItemDto?
     @State private var scrollOffset: CGFloat = 0
-    @Namespace private var mediaZoomTransition
 
     init(person: BaseItemPerson, dependencies: AppDependencies) {
         _viewModel = State(initialValue: dependencies.makeCastCrewViewModel(person: person))
@@ -78,7 +77,6 @@ struct CastCrewView: View {
                                         MediaCard(
                                             item: item,
                                             posterURL: item.posterURL(client: serverViewModel.client),
-                                            namespace: mediaZoomTransition,
                                             onSelect: {
                                                 selectedMediaItem = item
                                             }
@@ -102,7 +100,6 @@ struct CastCrewView: View {
                                         MediaCard(
                                             item: episode,
                                             posterURL: episode.seriesPosterURL(client: serverViewModel.client),
-                                            namespace: mediaZoomTransition,
                                             onSelect: {
                                                 selectedMediaItem = episode
                                             },

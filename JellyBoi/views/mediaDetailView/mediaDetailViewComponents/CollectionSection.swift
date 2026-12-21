@@ -45,20 +45,18 @@ extension MediaDetailView {
             )
             .padding(.top, 20)
         } else {
-            let canOrganize = serverViewModel.client != nil && networkMonitor.isConnected
+            let canOrganize = serverViewModel.isOnline
             LazyVGrid(columns: collectionColumns, spacing: 16) {
                 ForEach(detailVM.collectionItems, id: \.self) { itemID in
                     let item = libraryViewModel[itemID]
-                    let zoomID = item?.zoomTransitionID(rowKey: "collection") ?? AnyHashable(itemID)
                     MediaCard(
                         itemID: itemID,
                         posterURL: item?.posterURL(client: serverViewModel.client),
-                        namespace: collectionTransition,
                         onSelect: {
-                            collectionZoomID = zoomID
-                            selectedCollectionItem = item
+                            if let item {
+                                selectedDetailRoute = DetailDestination(item: item)
+                            }
                         },
-                        zoomID: zoomID,
                         removeFromParentTitle: canOrganize ? "Remove from Collection" : nil,
                         onRemoveFromParent: canOrganize ? {
                             detailVM.removeCollectionItem(itemID: itemID)

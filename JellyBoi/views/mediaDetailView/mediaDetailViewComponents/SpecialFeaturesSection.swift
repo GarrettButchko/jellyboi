@@ -41,19 +41,15 @@ extension MediaDetailView {
                     if let feature = libraryViewModel[featureID] {
                         let ratio = feature.imageAspectRatio
                         let cardWidth = specialFeatureCardHeight * ratio
-                        let zoomID = feature.zoomTransitionID(rowKey: "specialFeature")
 
                         VStack(alignment: .leading, spacing: 6) {
                             MediaCard(
                                 itemID: featureID,
                                 posterURL: feature.imageWithTitleURL(client: serverViewModel.client)
                                     ?? feature.thumbnailURL(client: serverViewModel.client),
-                                namespace: specialFeatureTransition,
                                 onSelect: {
-                                    specialFeatureZoomID = zoomID
-                                    selectedSpecialFeature = feature
+                                    selectedDetailRoute = DetailDestination(item: feature)
                                 },
-                                zoomID: zoomID,
                                 imageAspectRatio: ratio,
                                 onContinueWatching: {
                                     playbackManager.play(itemID: featureID, fromBeginning: false, queue: featureIDs)

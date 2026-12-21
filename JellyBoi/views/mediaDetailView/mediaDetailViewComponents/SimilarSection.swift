@@ -38,19 +38,17 @@ extension MediaDetailView {
         LazyVGrid(columns: similarColumns, spacing: 12) {
             ForEach(detailVM.similarItems, id: \.self) { itemID in
                 let item = libraryViewModel[itemID]
-                let zoomID = item?.zoomTransitionID(rowKey: "related") ?? AnyHashable(itemID)
                 MediaCard(
                     itemID: itemID,
                     posterURL: item?.posterURL(
                         client: serverViewModel.client,
                         preferSeriesPosterForEpisodes: true
                     ),
-                    namespace: relatedTransition,
                     onSelect: {
-                        relatedZoomID = zoomID
-                        selectedRelatedItem = item
+                        if let item {
+                            selectedDetailRoute = DetailDestination(item: item)
+                        }
                     },
-                    zoomID: zoomID,
                     imageAspectRatio: MediaAspectRatio.poster,
                     preferSeriesPosterForEpisodes: true
                 )

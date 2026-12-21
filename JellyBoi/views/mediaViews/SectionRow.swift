@@ -90,14 +90,12 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
     init(
         title: String,
         itemIDs: [String],
-        namespace: Namespace.ID? = nil,
-        rowKey: String? = nil,
         scrollKey: String? = nil,
         imageAspectRatio: CGFloat? = MediaAspectRatio.poster,
         cardHeight: CGFloat? = nil,
         horizontalSafeAreaInsets: EdgeInsets = EdgeInsets(),
         onTitleTap: (() -> Void)? = nil,
-        onSelect: ((String, AnyHashable) -> Void)? = nil,
+        onSelect: ((String) -> Void)? = nil,
         posterURL: ((BaseItemDto) -> URL?)? = nil
     ) {
         self.init(
@@ -108,8 +106,6 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
             content: {
                 SectionRowMediaList(
                     itemIDs: itemIDs,
-                    namespace: namespace,
-                    rowKey: rowKey,
                     scrollKey: scrollKey,
                     imageAspectRatio: imageAspectRatio,
                     cardHeight: cardHeight,
@@ -127,13 +123,11 @@ extension SectionRow where Content == SectionRowMediaList, HeaderAccessory == Em
 /// Standard horizontal scroll list of `MediaCard` items used by `SectionRow`.
 struct SectionRowMediaList: View {
     let itemIDs: [String]
-    var namespace: Namespace.ID? = nil
-    var rowKey: String? = nil
     var scrollKey: String? = nil
     var imageAspectRatio: CGFloat? = MediaAspectRatio.poster
     var cardHeight: CGFloat? = nil
     var horizontalSafeAreaInsets: EdgeInsets = EdgeInsets()
-    var onSelect: ((String, AnyHashable) -> Void)? = nil
+    var onSelect: ((String) -> Void)? = nil
     var posterURL: ((BaseItemDto) -> URL?)? = nil
 
     @Environment(LibraryViewModel.self) private var libraryViewModel
@@ -156,16 +150,13 @@ struct SectionRowMediaList: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 16) {
                 ForEach(itemIDs, id: \.self) { itemID in
-                    let zoomID = BaseItemDto.zoomTransitionID(itemID: itemID, rowKey: rowKey)
                     let item = libraryViewModel.item(for: itemID)
                     MediaCard(
                         itemID: itemID,
                         posterURL: item.flatMap { posterURL?($0) },
-                        namespace: namespace,
                         onSelect: {
-                            onSelect?(itemID, zoomID)
+                            onSelect?(itemID)
                         },
-                        zoomID: zoomID,
                         imageAspectRatio: imageAspectRatio
                     )
                     .equatable()

@@ -23,7 +23,6 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
     @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var scrollPosition = ScrollPosition()
     @State private var isHeaderCollapsed: Bool = false
-    @Namespace private var zoomTransition
 
     init(
         viewModel: MediaTabViewModel,
@@ -241,8 +240,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
         MediaGrid(
             itemIDs: itemIDs,
             fallbackItemsByID: fallbackItemsByID,
-            title: title,
-            namespace: zoomTransition
+            title: title
         ) { itemID in
             if let item = viewModel.item(for: itemID, isOffline: isOffline)
                 ?? fallbackItemsByID[itemID] {

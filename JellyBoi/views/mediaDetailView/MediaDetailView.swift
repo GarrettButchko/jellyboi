@@ -30,13 +30,13 @@ struct MediaDetailView: View {
 
     @State var detailVM: MediaDetailViewModel
     
+    struct DetailDestination: Hashable {
+        let item: BaseItemDto
+        var itemType: ItemType? = nil
+    }
+
     @State var selectedPerson: BaseItemPerson?
-    @State var selectedEpisode: BaseItemDto?
-    @State var selectedSpecialFeature: BaseItemDto?
-    @State var selectedRelatedItem: BaseItemDto?
-    @State var selectedCollectionItem: BaseItemDto?
-    @State var selectedPlaylistItem: BaseItemDto?
-    @State var selectedSeries: BaseItemDto?
+    @State var selectedDetailRoute: DetailDestination?
     
     @State var showOptionsSheet: Bool = false
     @State var optionsSheetHeight: CGFloat = 0
@@ -65,18 +65,6 @@ struct MediaDetailView: View {
     var usesWideLayout: Bool {
         isWideLayout ?? false
     }
-
-    // Zoom transitions
-    @Namespace var episodeTransition
-    @Namespace var specialFeatureTransition
-    @Namespace var relatedTransition
-    @Namespace var collectionTransition
-    @Namespace var playlistTransition
-    @State var episodeZoomID: AnyHashable?
-    @State var specialFeatureZoomID: AnyHashable?
-    @State var relatedZoomID: AnyHashable?
-    @State var collectionZoomID: AnyHashable?
-    @State var playlistZoomID: AnyHashable?
 
     init(item: BaseItemDto, itemType: ItemType? = nil, isSheetRoot: Bool = false, dependencies: AppDependencies) {
         self.isSheetRoot = isSheetRoot
@@ -258,25 +246,10 @@ struct MediaDetailView: View {
         .navigationDestination(item: $selectedPerson) { person in
             CastCrewView(person: person, dependencies: dependencies)
         }
-        .navigationDestination(item: $selectedSeries) { series in
-            MediaDetailView(item: series, dependencies: dependencies)
-        }
-        .navigationDestination(item: $selectedEpisode) { ep in
-            MediaDetailView(item: ep, itemType: .episodeWithShow, dependencies: dependencies)
-        }
-        .navigationDestination(item: $selectedSpecialFeature) { feat in
-            MediaDetailView(item: feat, dependencies: dependencies)
-        }
-        .navigationDestination(item: $selectedRelatedItem) { rel in
-            MediaDetailView(item: rel, dependencies: dependencies)
-        }
-        .navigationDestination(item: $selectedCollectionItem) { col in
-            MediaDetailView(item: col, dependencies: dependencies)
-        }
-        .navigationDestination(item: $selectedPlaylistItem) { playlistEntry in
+        .navigationDestination(item: $selectedDetailRoute) { destination in
             MediaDetailView(
-                item: playlistEntry,
-                itemType: playlistEntry.type == .episode ? .episodeWithoutShow : nil,
+                item: destination.item,
+                itemType: destination.itemType,
                 dependencies: dependencies
             )
         }

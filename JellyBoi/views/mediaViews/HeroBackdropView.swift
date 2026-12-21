@@ -64,7 +64,6 @@ struct HeroBackdropView: View {
 
     init(
         url: URL?,
-        itemID: String? = nil,
         height: CGFloat = 1150,
         blurRadius: CGFloat = 40,
         isFlipped: Bool = false,

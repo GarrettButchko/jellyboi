@@ -26,12 +26,13 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
     let playbackProgress: ItemPlaybackProgress?
     var floatingEpisodeLabel: String? = nil
     var badgeAccessibilityLabel: String? = nil
+    var reservesBadgeSpace: Bool = true
     let action: () -> Void
     private let hasContextMenu: Bool
     private let contextMenu: () -> ContextMenuContent
     private let trailing: () -> Trailing
 
-    init(
+    fileprivate init(
         itemName: String,
         isWide: Bool = false,
         isPreparing: Bool = false,
@@ -39,7 +40,9 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
         playbackProgress: ItemPlaybackProgress?,
         floatingEpisodeLabel: String? = nil,
         badgeAccessibilityLabel: String? = nil,
+        reservesBadgeSpace: Bool = true,
         action: @escaping () -> Void,
+        hasContextMenu: Bool,
         @ViewBuilder contextMenu: @escaping () -> ContextMenuContent,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
@@ -50,8 +53,9 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
         self.playbackProgress = playbackProgress
         self.floatingEpisodeLabel = floatingEpisodeLabel
         self.badgeAccessibilityLabel = badgeAccessibilityLabel
+        self.reservesBadgeSpace = reservesBadgeSpace
         self.action = action
-        self.hasContextMenu = true
+        self.hasContextMenu = hasContextMenu
         self.contextMenu = contextMenu
         self.trailing = trailing
     }
@@ -64,20 +68,25 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
         playbackProgress: ItemPlaybackProgress?,
         floatingEpisodeLabel: String? = nil,
         badgeAccessibilityLabel: String? = nil,
+        reservesBadgeSpace: Bool = true,
         action: @escaping () -> Void,
+        @ViewBuilder contextMenu: @escaping () -> ContextMenuContent,
         @ViewBuilder trailing: @escaping () -> Trailing
-    ) where ContextMenuContent == EmptyView {
-        self.itemName = itemName
-        self.isWide = isWide
-        self.isPreparing = isPreparing
-        self.isDisabled = isDisabled
-        self.playbackProgress = playbackProgress
-        self.floatingEpisodeLabel = floatingEpisodeLabel
-        self.badgeAccessibilityLabel = badgeAccessibilityLabel
-        self.action = action
-        self.hasContextMenu = false
-        self.contextMenu = { EmptyView() }
-        self.trailing = trailing
+    ) {
+        self.init(
+            itemName: itemName,
+            isWide: isWide,
+            isPreparing: isPreparing,
+            isDisabled: isDisabled,
+            playbackProgress: playbackProgress,
+            floatingEpisodeLabel: floatingEpisodeLabel,
+            badgeAccessibilityLabel: badgeAccessibilityLabel,
+            reservesBadgeSpace: reservesBadgeSpace,
+            action: action,
+            hasContextMenu: true,
+            contextMenu: contextMenu,
+            trailing: trailing
+        )
     }
 
     var body: some View {
@@ -94,17 +103,16 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
             GeometryReader { proxy in
                 if let anchor, let floatingEpisodeLabel {
                     let buttonRect = proxy[anchor]
-                    HeroEpisodeBadge(
-                        episodeLabel: floatingEpisodeLabel,
-                        accessibilityLabel: badgeAccessibilityLabel
-                    )
-                    .zIndex(1)
-                    .position(x: buttonRect.midX, y: buttonRect.maxY)
-                    .allowsHitTesting(false)
+                    EpisodeBadge(floatingEpisodeLabel, isCompact: true)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        .accessibilityLabel(badgeAccessibilityLabel ?? "Up next \(floatingEpisodeLabel)")
+                        .zIndex(1)
+                        .position(x: buttonRect.midX, y: buttonRect.maxY)
+                        .allowsHitTesting(false)
                 }
             }
         }
-        .padding(.bottom, floatingEpisodeLabel != nil ? HeroPlayButtonMetrics.badgeBottomPadding : 0)
+        .padding(.bottom, (reservesBadgeSpace && floatingEpisodeLabel != nil) ? HeroPlayButtonMetrics.badgeBottomPadding : 0)
     }
 
     @ViewBuilder
@@ -131,22 +139,33 @@ struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
     }
 }
 
-private struct HeroEpisodeBadge: View {
-    let episodeLabel: String
-    var accessibilityLabel: String? = nil
-
-    var body: some View {
-        Text(episodeLabel)
-            .font(.system(size: 9.5, weight: .bold, design: .rounded))
-            .foregroundStyle(Color.mainOpp)
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 3)
-            .frame(minWidth: 40)
-            .glassEffect(.regular, in: Capsule())
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-            .accessibilityLabel(accessibilityLabel ?? "Up next \(episodeLabel)")
+extension HeroPlayButtonRow where ContextMenuContent == EmptyView {
+    init(
+        itemName: String,
+        isWide: Bool = false,
+        isPreparing: Bool = false,
+        isDisabled: Bool = false,
+        playbackProgress: ItemPlaybackProgress?,
+        floatingEpisodeLabel: String? = nil,
+        badgeAccessibilityLabel: String? = nil,
+        reservesBadgeSpace: Bool = true,
+        action: @escaping () -> Void,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.init(
+            itemName: itemName,
+            isWide: isWide,
+            isPreparing: isPreparing,
+            isDisabled: isDisabled,
+            playbackProgress: playbackProgress,
+            floatingEpisodeLabel: floatingEpisodeLabel,
+            badgeAccessibilityLabel: badgeAccessibilityLabel,
+            reservesBadgeSpace: reservesBadgeSpace,
+            action: action,
+            hasContextMenu: false,
+            contextMenu: { EmptyView() },
+            trailing: trailing
+        )
     }
 }
 
@@ -225,7 +244,6 @@ private struct HeroPlayButton: View {
             in: Capsule()
         )
         .disabled(isPlayDisabled)
-        .opacity(isPlayDisabled ? 0.65 : 1)
         .animation(.snappy(duration: 0.25), value: playbackProgress != nil)
         .accessibilityLabel(accessibilityLabel)
     }

@@ -689,34 +689,3 @@ extension Array where Element == BaseItemDto {
         return first(where: isItemInProgress)?.id ?? first?.id
     }
 }
-
-// MARK: - Navigation Transition Helpers
-
-extension BaseItemDto {
-    /// Generates a unique transition identifier for navigation zoom animations.
-    /// - Parameters:
-    ///   - isHeroCarousel: Whether the item is displayed in the Home hero carousel.
-    ///   - rowKey: An optional row identifier (e.g. section row id) to distinguish shelf items.
-    /// - Returns: An `AnyHashable` identifier to use with `matchedTransitionSource` and `.zoom(sourceID:)`.
-    public func zoomTransitionID(isHeroCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
-        if let id {
-            return Self.zoomTransitionID(itemID: id, isHeroCarousel: isHeroCarousel, rowKey: rowKey)
-        }
-        if isHeroCarousel || rowKey != nil {
-            return Self.zoomTransitionID(itemID: nil, isHeroCarousel: isHeroCarousel, rowKey: rowKey)
-        }
-        return AnyHashable(self)
-    }
-
-    /// Generates a unique transition identifier for navigation zoom animations from an optional item ID.
-    public static func zoomTransitionID(itemID: String?, isHeroCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
-        let identifier = itemID ?? ""
-        if isHeroCarousel {
-            return AnyHashable("hero-carousel-\(identifier)")
-        }
-        if let rowKey {
-            return AnyHashable("\(rowKey)-\(identifier)")
-        }
-        return AnyHashable(identifier)
-    }
-}

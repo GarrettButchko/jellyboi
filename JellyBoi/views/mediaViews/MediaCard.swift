@@ -15,9 +15,7 @@ struct MediaCard: View, Equatable {
     let itemID: String?
     let fallbackItem: BaseItemDto?
     let posterURL: URL?
-    let namespace: Namespace.ID?
     let onSelect: () -> Void
-    var zoomID: AnyHashable? = nil
     var imageAspectRatio: CGFloat? = nil
     var preferSeriesPosterForEpisodes: Bool = false
     var onContinueWatching: (() -> Void)? = nil
@@ -30,9 +28,7 @@ struct MediaCard: View, Equatable {
     init(
         itemID: String,
         posterURL: URL? = nil,
-        namespace: Namespace.ID? = nil,
         onSelect: @escaping () -> Void = {},
-        zoomID: AnyHashable? = nil,
         imageAspectRatio: CGFloat? = nil,
         preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
@@ -44,9 +40,7 @@ struct MediaCard: View, Equatable {
         self.itemID = itemID
         self.fallbackItem = nil
         self.posterURL = posterURL
-        self.namespace = namespace
         self.onSelect = onSelect
-        self.zoomID = zoomID
         self.imageAspectRatio = imageAspectRatio
         self.preferSeriesPosterForEpisodes = preferSeriesPosterForEpisodes
         self.onContinueWatching = onContinueWatching
@@ -60,9 +54,7 @@ struct MediaCard: View, Equatable {
     init(
         item: BaseItemDto,
         posterURL: URL? = nil,
-        namespace: Namespace.ID? = nil,
         onSelect: @escaping () -> Void = {},
-        zoomID: AnyHashable? = nil,
         imageAspectRatio: CGFloat? = nil,
         preferSeriesPosterForEpisodes: Bool = false,
         onContinueWatching: (() -> Void)? = nil,
@@ -74,9 +66,7 @@ struct MediaCard: View, Equatable {
         self.itemID = item.id
         self.fallbackItem = item
         self.posterURL = posterURL
-        self.namespace = namespace
         self.onSelect = onSelect
-        self.zoomID = zoomID
         self.imageAspectRatio = imageAspectRatio
         self.preferSeriesPosterForEpisodes = preferSeriesPosterForEpisodes
         self.onContinueWatching = onContinueWatching
@@ -110,7 +100,6 @@ struct MediaCard: View, Equatable {
         lhs.fallbackItem?.userData?.isFavorite == rhs.fallbackItem?.userData?.isFavorite &&
         lhs.fallbackItem?.userData?.unplayedItemCount == rhs.fallbackItem?.userData?.unplayedItemCount &&
         lhs.posterURL == rhs.posterURL &&
-        lhs.zoomID == rhs.zoomID &&
         lhs.imageAspectRatio == rhs.imageAspectRatio &&
         lhs.preferSeriesPosterForEpisodes == rhs.preferSeriesPosterForEpisodes &&
         lhs.removeFromParentTitle == rhs.removeFromParentTitle
@@ -208,7 +197,7 @@ struct MediaCard: View, Equatable {
 
         let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-        let baseButton = Button(action: onSelect) {
+        Button(action: onSelect) {
             posterImageView(url: resolvedPosterURL)
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
                 .overlay(alignment: .bottomTrailing) {
@@ -270,13 +259,6 @@ struct MediaCard: View, Equatable {
         .animation(.easeInOut(duration: 0.2), value: isHovered)
         .onHover { isHovered = $0 }
         #endif
-
-        if let namespace {
-            baseButton
-                .matchedTransitionSource(id: zoomID ?? item.zoomTransitionID(), in: namespace)
-        } else {
-            baseButton
-        }
     }
 
     @ViewBuilder

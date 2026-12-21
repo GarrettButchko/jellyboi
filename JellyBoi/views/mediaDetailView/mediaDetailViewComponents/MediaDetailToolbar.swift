@@ -34,7 +34,7 @@ extension MediaDetailView {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     if let series = detailVM.parentSeries {
-                        selectedSeries = series
+                        selectedDetailRoute = DetailDestination(item: series)
                     }
                 } label: {
                     Image(systemName: "tv")
@@ -57,13 +57,12 @@ struct MediaDetailActionsMenu: View {
     let detailVM: MediaDetailViewModel
 
     @Environment(ServerViewModel.self) private var serverViewModel
-    @Environment(NetworkMonitor.self) private var networkMonitor
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     var body: some View {
         let currentItem = detailVM.displayItem
-        let isOnline = serverViewModel.client != nil && networkMonitor.isConnected
-        let canOrganize = isOnline && currentItem?.canOrganizeInLibrary == true
+        let isOnline = serverViewModel.isOnline
+        let canOrganize = serverViewModel.canOrganize(currentItem)
         let downloadAction = detailVM.detailDownloadMenuAction(isOnline: isOnline)
 
         let actions = MediaActionsMenuSection(

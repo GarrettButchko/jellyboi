@@ -7,11 +7,8 @@
 
 import SwiftUI
 import UIKit
-import Vision
-import ImageIO
 import BaseColors
 import SDWebImageSwiftUI
-import SDWebImage
 import JellyfinAPI
 
 // MARK: - Layout Constants
@@ -26,6 +23,8 @@ nonisolated enum HeroCarouselLayout {
     static let heightFraction: CGFloat = 0.65
     static let wideCardMinWidth: CGFloat = 560
     static let wideCardMinHeight: CGFloat = 360
+    /// Shifts the ambient blurred backdrop upward so it bleeds seamlessly behind the nav bar.
+    static let backdropVerticalOffset: CGFloat = -400
 
     /// Seconds each slide stays on screen before advancing.
     static let autoAdvanceInterval: TimeInterval = 12
@@ -63,7 +62,7 @@ private final class CarouselMotionState {
 
     @ObservationIgnored private(set) var currentSlot: Int
     @ObservationIgnored private var dragBaseProgress: CGFloat = 0
-    @ObservationIgnored private var currentPageWidth: CGFloat = 0
+    @ObservationIgnored private(set) var currentPageWidth: CGFloat = 0
 
     @ObservationIgnored private var displayLink: CADisplayLink?
     @ObservationIgnored private var lastTimestamp: CFTimeInterval?
@@ -98,13 +97,15 @@ private final class CarouselMotionState {
         if abs(currentPageWidth - width) > 0.5 {
             currentPageWidth = width
             if activeSpring != nil {
+                let settled = onSettled
                 stopSpring()
                 slotProgress = CGFloat(currentSlot)
+                settled?()
             }
         }
     }
 
-    func beginDrag(pageWidth: CGFloat, recenter: (Int) -> Int?) {
+    func beginDrag(recenter: (Int) -> Int?) {
         stopSpring()
         var live = slotProgress
 
@@ -267,7 +268,6 @@ private struct AspectCappedCardLayout: Layout {
 struct HeroCarousel: View {
     let itemIDs: [String]
     let initialIndex: Int
-    let namespace: Namespace.ID
     let containerHeight: CGFloat
     let isPageActive: Bool
     let onOpenDetail: (String) -> Void
@@ -287,7 +287,6 @@ struct HeroCarousel: View {
 
     @State private var activeIndex: Int
     @State private var motion: CarouselMotionState
-    @State private var carouselPageWidth: CGFloat = 0
     @State private var loadedItemIDs: [String] = []
     @State private var favoriteOverrides: [String: Bool] = [:]
     @State private var inFlightFavoriteIDs: Set<String> = []
@@ -300,7 +299,6 @@ struct HeroCarousel: View {
     init(
         itemIDs: [String],
         initialIndex: Int,
-        namespace: Namespace.ID,
         containerHeight: CGFloat = 0,
         isPageActive: Bool,
         onOpenDetail: @escaping (String) -> Void,
@@ -308,7 +306,6 @@ struct HeroCarousel: View {
     ) {
         self.itemIDs = itemIDs
         self.initialIndex = initialIndex
-        self.namespace = namespace
         self.containerHeight = containerHeight
         self.isPageActive = isPageActive
         self.onOpenDetail = onOpenDetail
@@ -433,7 +430,7 @@ struct HeroCarousel: View {
                 blurRadius: 15,
                 isFlipped: true
             )
-            .offset(y: -400)
+            .offset(y: HeroCarouselLayout.backdropVerticalOffset)
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
@@ -474,11 +471,10 @@ struct HeroCarousel: View {
 
     // MARK: - Portrait Card
 
-    @ViewBuilder
-    private func heroCard(for item: BaseItemDto, isActive: Bool, isCanonical: Bool) -> some View {
+    private func heroCard(for item: BaseItemDto, isActive: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: HeroCarouselLayout.cardCornerRadius, style: .continuous)
 
-        let card = ZStack(alignment: isWideCard ? .bottomLeading : .bottom) {
+        return ZStack(alignment: isWideCard ? .bottomLeading : .bottom) {
             Button {
                 guard let itemID = item.id else { return }
                 onOpenDetail(itemID)
@@ -509,15 +505,6 @@ struct HeroCarousel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
-
-        if isCanonical {
-            card.matchedTransitionSource(
-                id: item.zoomTransitionID(isHeroCarousel: true),
-                in: namespace
-            )
-        } else {
-            card
-        }
     }
 
     private var portraitScrollCarousel: some View {
@@ -538,11 +525,10 @@ struct HeroCarousel: View {
                                 if let item = libraryViewModel.item(for: slot.itemID) {
                                     heroCard(
                                         for: item,
-                                        isActive: slot.itemIndex == activeIndex,
-                                        isCanonical: !slot.isSentinel
+                                        isActive: slot.itemIndex == activeIndex
                                     )
                                 } else {
-                                    placeholderLayer
+                                    HeroArtworkPlaceholder(iconSize: 90)
                                         .clipShape(
                                             RoundedRectangle(
                                                 cornerRadius: HeroCarouselLayout.cardCornerRadius,
@@ -560,7 +546,7 @@ struct HeroCarousel: View {
 
                 HorizontalSwipeGestureView(
                     isEnabled: isPageActive && !itemIDs.isEmpty,
-                    onBegin: { beginCarouselDrag(pageWidth: pageWidth) },
+                    onBegin: { beginCarouselDrag() },
                     onChanged: { translation in
                         motion.updateDrag(
                             translation: translation,
@@ -581,9 +567,6 @@ struct HeroCarousel: View {
             }
             .onChange(of: pageWidth, initial: true) { _, newWidth in
                 motion.updatePageWidth(newWidth)
-                if abs(carouselPageWidth - newWidth) > 0.5 {
-                    carouselPageWidth = newWidth
-                }
             }
             .onChange(of: wideCard, initial: true) { _, newValue in
                 if isWideCard != newValue {
@@ -600,7 +583,7 @@ struct HeroCarousel: View {
         focalAnchor: CGPoint
     ) -> some View {
         ZStack {
-            placeholderLayer
+            HeroArtworkPlaceholder(iconSize: 90)
 
             if let url = cardArtworkURL(for: item) {
                 HeroArtworkView(
@@ -620,38 +603,19 @@ struct HeroCarousel: View {
         item.heroCardArtworkURL(client: serverViewModel.client)
     }
 
-    private var placeholderLayer: some View {
-        Rectangle()
-            .fill(Color.sub)
-            .overlay {
-                Image("Jellyboi")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 90, height: 90)
-                    .foregroundStyle(Color.mainOpp.opacity(0.06))
-                    .rotationEffect(.degrees(45))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     private func bottomScrim(isWide: Bool) -> some View {
         let midOpacity = isWide ? 0.22 : 0.36
         let bottomOpacity = isWide ? 0.56 : 0.84
 
-        return GeometryReader { proxy in
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.0),
-                    .init(color: .black.opacity(midOpacity), location: 0.52),
-                    .init(color: .black.opacity(bottomOpacity), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: proxy.size.height * 0.65)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        }
+        return LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0.35),
+                .init(color: .black.opacity(midOpacity), location: 0.69),
+                .init(color: .black.opacity(bottomOpacity), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
         .allowsHitTesting(false)
     }
 
@@ -710,8 +674,11 @@ struct HeroCarousel: View {
             parts.append(rating)
         }
         let genreLimit = parts.count >= 2 ? 2 : 3
-        parts.append(contentsOf: (item.genres ?? []).prefix(genreLimit))
-        return parts.joined(separator: "  •  ")
+        let genres = (item.genres ?? []).prefix(genreLimit)
+        if !genres.isEmpty {
+            parts.append(genres.joined(separator: ", "))
+        }
+        return parts.joined(separator: " • ")
     }
 
     private func cardOverlay(for item: BaseItemDto) -> some View {
@@ -722,7 +689,7 @@ struct HeroCarousel: View {
                 titleView(for: item, maxWidth: 280, alignment: .center)
 
                 if !genres.isEmpty {
-                    Text(genres.joined(separator: "  •  "))
+                    Text(genres.joined(separator: ", "))
                         .font(.system(size: 13, weight: .medium, design: .rounded))
                         .foregroundStyle(.white.opacity(0.86))
                         .lineLimit(1)
@@ -749,13 +716,13 @@ struct HeroCarousel: View {
             isPreparing: playbackManager.isPreparing,
             playbackProgress: playState.progress,
             floatingEpisodeLabel: playState.episodeLabel,
+            reservesBadgeSpace: false,
             action: {
                 playItem(item)
             },
             trailing: {
                 HeroActionsButton(
                     isFavorite: isOnline ? isFav : nil,
-                    isWide: isWide,
                     itemName: item.name ?? "item",
                     onToggleFavorite: isOnline ? { toggleFavorite(for: item) } : nil,
                     onAddToCollection: canOrganize ? { presentOrganizationSheet(.collection(item)) } : nil,
@@ -771,52 +738,29 @@ struct HeroCarousel: View {
             }
         )
         .environment(\.colorScheme, .dark)
-        // Cancel HeroPlayButtonRow's badge bottom reserve so show cards keep the exact same button Y as movie cards.
-        .padding(.bottom, playState.episodeLabel != nil ? -HeroPlayButtonMetrics.badgeBottomPadding : 0)
     }
 
     /// Prefers the item's transparent title logo from Jellyfin metadata, falling back to its name.
-    @ViewBuilder
     private func titleView(
         for item: BaseItemDto,
         maxWidth: CGFloat,
         alignment: HorizontalAlignment
     ) -> some View {
-        let frameAlignment: Alignment = alignment == .leading ? .leading : .center
-
-        if let logoURL = item.logoURL(client: serverViewModel.client, maxWidth: 1600, quality: 100) {
-            WebImage(url: logoURL) { phase in
-                if let image = phase.image {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
-                } else {
-                    titleText(for: item, alignment: alignment)
-                }
-            }
-            .frame(maxWidth: maxWidth, maxHeight: alignment == .leading ? 76 : 68, alignment: frameAlignment)
-            .frame(maxWidth: .infinity, alignment: frameAlignment)
-        } else {
-            titleText(for: item, alignment: alignment)
-        }
-    }
-
-    private func titleText(for item: BaseItemDto, alignment: HorizontalAlignment) -> some View {
         let isLeading = alignment == .leading
-        return Text(item.name ?? "")
-            .font(.system(isLeading ? .title : .title2, design: .rounded, weight: .bold))
-            .multilineTextAlignment(isLeading ? .leading : .center)
-            .lineLimit(2)
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
-            .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)
+        return HeroTitleView(
+            title: item.name ?? "",
+            logoURL: item.logoURL(client: serverViewModel.client, maxWidth: 1600, quality: 100),
+            maxLogoWidth: maxWidth,
+            maxLogoHeight: isLeading ? 76 : 68,
+            alignment: alignment,
+            fallbackFont: .system(isLeading ? .title : .title2, design: .rounded, weight: .bold)
+        )
     }
 
     // MARK: - Actions & Navigation
 
-    private func beginCarouselDrag(pageWidth: CGFloat) {
-        motion.beginDrag(pageWidth: pageWidth) { slot in
+    private func beginCarouselDrag() {
+        motion.beginDrag { slot in
             canonicalSlotIfSentinel(slot)
         }
         isUserScrolling = true
@@ -874,49 +818,33 @@ struct HeroCarousel: View {
         guard itemIDs.count > 1 else { return }
         let isWrappingForward = activeIndex == itemIDs.count - 1
         let next = (activeIndex + 1) % itemIDs.count
-        let pageWidth = max(carouselPageWidth, 1)
-
-        if isWrappingForward {
-            let wrapSlot = canonicalSlot(forItemIndex: itemIDs.count - 1) + 1
-            activeIndex = next
-            if carouselPageWidth > 0 {
-                motion.animate(
-                    toSlot: wrapSlot,
-                    pageWidth: pageWidth,
-                    spring: HeroCarouselLayout.programmaticSpring,
-                    onSettled: { recenterSentinelSlotIfNeeded() }
-                )
-            } else {
-                setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: next))
-            }
-        } else {
-            activeIndex = next
-            if carouselPageWidth > 0 {
-                motion.animate(
-                    toSlot: canonicalSlot(forItemIndex: next),
-                    pageWidth: pageWidth,
-                    spring: HeroCarouselLayout.programmaticSpring
-                )
-            } else {
-                setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: next))
-            }
-        }
-        notifyActiveItem()
+        let targetSlot = isWrappingForward
+            ? canonicalSlot(forItemIndex: itemIDs.count - 1) + 1
+            : canonicalSlot(forItemIndex: next)
+        move(
+            toItemIndex: next,
+            targetSlot: targetSlot,
+            onSettled: isWrappingForward ? { recenterSentinelSlotIfNeeded() } : nil
+        )
     }
 
     private func selectSlide(at target: Int) {
         guard itemIDs.indices.contains(target), target != activeIndex else { return }
         interactionToken = UUID()
-        activeIndex = target
-        let targetSlot = canonicalSlot(forItemIndex: target)
-        if carouselPageWidth > 0 {
+        move(toItemIndex: target, targetSlot: canonicalSlot(forItemIndex: target))
+    }
+
+    private func move(toItemIndex itemIndex: Int, targetSlot: Int, onSettled: (() -> Void)? = nil) {
+        activeIndex = itemIndex
+        if motion.currentPageWidth > 0 {
             motion.animate(
                 toSlot: targetSlot,
-                pageWidth: max(carouselPageWidth, 1),
-                spring: HeroCarouselLayout.programmaticSpring
+                pageWidth: motion.currentPageWidth,
+                spring: HeroCarouselLayout.programmaticSpring,
+                onSettled: onSettled
             )
         } else {
-            setDisplaySlotWithoutAnimation(targetSlot)
+            setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: itemIndex))
         }
         notifyActiveItem()
     }
@@ -944,14 +872,29 @@ struct HeroCarousel: View {
         }
     }
 
-    private func resolvedSeriesTargetEpisode(for seriesID: String) -> (episode: BaseItemDto?, queue: [String]) {
-        let resumeEpisode = libraryViewModel.resumeShowIDs
+    private func resumeEpisode(forSeriesID seriesID: String) -> BaseItemDto? {
+        libraryViewModel.resumeShowIDs
             .compactMap { libraryViewModel.item(for: $0) }
             .first { $0.seriesID == seriesID }
+    }
+
+    private func nextEpisode(forSeriesID seriesID: String) -> BaseItemDto? {
+        if let resume = resumeEpisode(forSeriesID: seriesID) {
+            return resume
+        }
         let sortedEpisodes = libraryViewModel
             .episodes(forSeriesID: seriesID)
             .sortedBySeasonAndEpisode()
-        let episode = resumeEpisode
+        return sortedEpisodes
+            .nextPlayableID(fromBeginning: false)
+            .flatMap { libraryViewModel.item(for: $0) }
+    }
+
+    private func resolvedSeriesTargetEpisode(for seriesID: String) -> (episode: BaseItemDto?, queue: [String]) {
+        let sortedEpisodes = libraryViewModel
+            .episodes(forSeriesID: seriesID)
+            .sortedBySeasonAndEpisode()
+        let episode = resumeEpisode(forSeriesID: seriesID)
             ?? sortedEpisodes.nextPlayableID(fromBeginning: false).flatMap { libraryViewModel.item(for: $0) }
         return (episode, sortedEpisodes.compactMap(\.id))
     }
@@ -960,7 +903,7 @@ struct HeroCarousel: View {
         let targetItem: BaseItemDto?
         let episodeLabel: String?
         if item.type == .series, let seriesID = item.id {
-            let episode = resolvedSeriesTargetEpisode(for: seriesID).episode
+            let episode = nextEpisode(forSeriesID: seriesID)
             targetItem = episode
             episodeLabel = episode?.formattedEpisodeNumber
         } else {
@@ -1207,7 +1150,6 @@ private struct HorizontalSwipeGestureView: UIViewRepresentable {
 
 private struct HeroActionsButton: UIViewRepresentable {
     let isFavorite: Bool?
-    let isWide: Bool
     let itemName: String
     let onToggleFavorite: (() -> Void)?
     let onAddToCollection: (() -> Void)?
@@ -1230,7 +1172,7 @@ private struct HeroActionsButton: UIViewRepresentable {
         let button = HeroActionsUIButton(type: .system)
         button.showsMenuAsPrimaryAction = true
         button.overrideUserInterfaceStyle = .dark
-        updateButtonAppearance(button, coordinator: context.coordinator)
+        updateButtonAppearance(button, isEnabled: hasAnyAction)
         updateUIView(button, context: context)
         return button
     }
@@ -1253,10 +1195,6 @@ private struct HeroActionsButton: UIViewRepresentable {
             }
         }
 
-        if coordinator.lastIsWide != isWide {
-            updateButtonAppearance(uiView, coordinator: coordinator)
-        }
-
         let signature = MenuSignature(
             isFavorite: isFavorite,
             hasCollection: onAddToCollection != nil,
@@ -1273,8 +1211,10 @@ private struct HeroActionsButton: UIViewRepresentable {
         }
 
         let enabled = hasAnyAction
-        uiView.isEnabled = enabled
-        uiView.alpha = enabled ? 1 : 0.45
+        if uiView.isEnabled != enabled {
+            uiView.isEnabled = enabled
+            updateButtonAppearance(uiView, isEnabled: enabled)
+        }
         uiView.accessibilityLabel = "Add \(itemName) to favorites, collection, or playlist"
     }
 
@@ -1287,12 +1227,11 @@ private struct HeroActionsButton: UIViewRepresentable {
         CGSize(width: buttonSize, height: buttonSize)
     }
 
-    private func updateButtonAppearance(_ button: HeroActionsUIButton, coordinator: Coordinator) {
-        coordinator.lastIsWide = isWide
-        var configuration = UIButton.Configuration.clearGlass()
+    private func updateButtonAppearance(_ button: HeroActionsUIButton, isEnabled: Bool) {
+        var configuration = UIButton.Configuration.glass()
         configuration.cornerStyle = .capsule
         configuration.contentInsets = .zero
-        configuration.baseForegroundColor = .white
+        configuration.baseForegroundColor = UIColor.white.withAlphaComponent(isEnabled ? 1.0 : 0.35)
         configuration.image = UIImage(
             systemName: "plus",
             withConfiguration: UIImage.SymbolConfiguration(
@@ -1317,7 +1256,6 @@ private struct HeroActionsButton: UIViewRepresentable {
         var onAddToCollection: (() -> Void)?
         var onAddToPlaylist: (() -> Void)?
         var onMenuPresentedChange: ((Bool) -> Void)?
-        var lastIsWide: Bool?
         var lastMenuSignature: MenuSignature?
         var isMenuPresented = false
         var pendingMenuRefresh = false
@@ -1326,10 +1264,11 @@ private struct HeroActionsButton: UIViewRepresentable {
             var actions: [UIAction] = []
 
             if onAddToCollection != nil {
+                let descriptor = MediaActionDescriptor.addToCollection
                 actions.append(
                     UIAction(
-                        title: "Add to Collection",
-                        image: UIImage(systemName: "square.stack.3d.up")
+                        title: descriptor.title,
+                        image: UIImage(systemName: descriptor.systemImage)
                     ) { [weak self] _ in
                         self?.onAddToCollection?()
                     }
@@ -1337,10 +1276,11 @@ private struct HeroActionsButton: UIViewRepresentable {
             }
 
             if onAddToPlaylist != nil {
+                let descriptor = MediaActionDescriptor.addToPlaylist
                 actions.append(
                     UIAction(
-                        title: "Add to Playlist",
-                        image: UIImage(systemName: "music.note.list")
+                        title: descriptor.title,
+                        image: UIImage(systemName: descriptor.systemImage)
                     ) { [weak self] _ in
                         self?.onAddToPlaylist?()
                     }
@@ -1348,10 +1288,11 @@ private struct HeroActionsButton: UIViewRepresentable {
             }
 
             if let isFavorite, onToggleFavorite != nil {
+                let descriptor = MediaActionDescriptor.favorite(isFavorite: isFavorite)
                 actions.append(
                     UIAction(
-                        title: isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                        image: UIImage(systemName: isFavorite ? "star.fill" : "star")
+                        title: descriptor.title,
+                        image: UIImage(systemName: descriptor.systemImage)
                     ) { [weak self] _ in
                         self?.onToggleFavorite?()
                     }
@@ -1515,266 +1456,3 @@ private struct HeroPageControl: UIViewRepresentable {
     }
 }
 
-// MARK: - Smart Focal-Centered Artwork
-
-/// Loads a hero card's artwork off-screen, detects its visual focal center on-device
-/// via Vision (when supported by the device), and fades the image in already centered
-/// on the subject so it never shifts after appearing.
-struct HeroArtworkView: View {
-    let url: URL
-    let isActive: Bool
-    let focalAnchor: CGPoint
-    let artworkCache: any ArtworkCacheServiceProtocol
-
-    @State private var loadedImage: UIImage?
-    @State private var loadedURL: URL?
-    @State private var focalCenter: CGPoint
-    @State private var imageOpacity: Double
-
-    init(
-        url: URL,
-        isActive: Bool,
-        focalAnchor: CGPoint = CGPoint(x: 0.5, y: 0.5),
-        artworkCache: any ArtworkCacheServiceProtocol
-    ) {
-        self.url = url
-        self.isActive = isActive
-        self.focalAnchor = focalAnchor
-        self.artworkCache = artworkCache
-
-        if let cachedImage = artworkCache.memoryCachedImage(for: url),
-           let cachedCenter = HeroArtworkCenterCache.center(for: url) {
-            _loadedImage = State(initialValue: cachedImage)
-            _loadedURL = State(initialValue: url)
-            _focalCenter = State(initialValue: cachedCenter)
-            _imageOpacity = State(initialValue: 1.0)
-        } else {
-            _loadedImage = State(initialValue: nil)
-            _loadedURL = State(initialValue: nil)
-            _focalCenter = State(initialValue: CGPoint(x: 0.5, y: 0.5))
-            _imageOpacity = State(initialValue: 0.0)
-        }
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            Color.clear
-                .overlay {
-                    if let image = loadedImage {
-                        croppedImage(image, in: proxy.size)
-                            .opacity(imageOpacity)
-                    }
-                }
-                .clipped()
-        }
-        .task(id: url) {
-            await loadAndCenterArtwork()
-        }
-    }
-
-    @ViewBuilder
-    private func croppedImage(_ image: UIImage, in size: CGSize) -> some View {
-        let imgSize = image.size
-        if imgSize.width > 0, imgSize.height > 0, size.width > 0, size.height > 0 {
-            let scale = max(size.width / imgSize.width, size.height / imgSize.height)
-            let renderedW = imgSize.width * scale
-            let renderedH = imgSize.height * scale
-            let excessW = max(0, renderedW - size.width)
-            let excessH = max(0, renderedH - size.height)
-            let rawDX = (focalAnchor.x - 0.5) * size.width - (focalCenter.x - 0.5) * renderedW
-            let rawDY = (focalAnchor.y - 0.5) * size.height - (focalCenter.y - 0.5) * renderedH
-            let dx = min(max(rawDX, -excessW / 2), excessW / 2)
-            let dy = min(max(rawDY, -excessH / 2), excessH / 2)
-
-            Image(uiImage: image)
-                .resizable()
-                .frame(width: renderedW, height: renderedH)
-                .offset(x: dx, y: dy)
-                .frame(width: size.width, height: size.height)
-                .clipped()
-        }
-    }
-
-    private func loadAndCenterArtwork() async {
-        if loadedURL == url, loadedImage != nil {
-            if imageOpacity < 1 {
-                imageOpacity = 1
-            }
-            return
-        }
-
-        let options: SDWebImageOptions = isActive
-            ? [.avoidAutoSetImage, .retryFailed, .highPriority]
-            : [.avoidAutoSetImage, .retryFailed]
-        let image = await artworkCache.loadImage(for: url, options: options, context: nil)
-
-        guard !Task.isCancelled, let image else { return }
-
-        let resolvedCenter: CGPoint
-        if let cachedCenter = HeroArtworkCenterCache.center(for: url) {
-            resolvedCenter = cachedCenter
-        } else if let cgImage = image.cgImage {
-            let orientation = HeroFocalPointDetector.cgImageOrientation(from: image.imageOrientation)
-            let detected = await HeroFocalPointDetector.detectFocalCenter(
-                cgImage: cgImage,
-                orientation: orientation
-            )
-            guard !Task.isCancelled else { return }
-            resolvedCenter = detected ?? CGPoint(x: 0.5, y: 0.5)
-            HeroArtworkCenterCache.store(resolvedCenter, for: url)
-        } else {
-            resolvedCenter = CGPoint(x: 0.5, y: 0.5)
-            HeroArtworkCenterCache.store(resolvedCenter, for: url)
-        }
-
-        focalCenter = resolvedCenter
-        loadedImage = image
-        loadedURL = url
-
-        if imageOpacity < 1 {
-            withAnimation(.contentReveal) {
-                imageOpacity = 1
-            }
-        }
-    }
-}
-
-@MainActor
-private enum HeroArtworkCenterCache {
-    private static var centers: [URL: CGPoint] = [:]
-    private static var order: [URL] = []
-    private static let maxEntries = 48
-
-    static func center(for url: URL) -> CGPoint? {
-        centers[url]
-    }
-
-    static func store(_ center: CGPoint, for url: URL) {
-        if centers[url] == nil {
-            order.append(url)
-            if order.count > maxEntries {
-                let evicted = order.removeFirst()
-                centers.removeValue(forKey: evicted)
-            }
-        }
-        centers[url] = center
-    }
-}
-
-private nonisolated enum HeroFocalPointDetector {
-    static func cgImageOrientation(from orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
-        switch orientation {
-        case .up: return .up
-        case .down: return .down
-        case .left: return .left
-        case .right: return .right
-        case .upMirrored: return .upMirrored
-        case .downMirrored: return .downMirrored
-        case .leftMirrored: return .leftMirrored
-        case .rightMirrored: return .rightMirrored
-        @unknown default: return .up
-        }
-    }
-
-    static func detectFocalCenter(
-        cgImage: CGImage,
-        orientation: CGImagePropertyOrientation
-    ) async -> CGPoint? {
-        await withTaskGroup(of: CGPoint?.self) { group in
-            group.addTask(priority: .userInitiated) {
-                await runVisionDetection(cgImage: cgImage, orientation: orientation)
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(2))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
-    }
-
-    private static func runVisionDetection(
-        cgImage: CGImage,
-        orientation: CGImagePropertyOrientation
-    ) async -> CGPoint? {
-        if !DetectFaceRectanglesRequest.supportedRevisions.isEmpty {
-            do {
-                let faceRequest = DetectFaceRectanglesRequest()
-                let faces = try await faceRequest.perform(on: cgImage, orientation: orientation)
-                if let faceCenter = focalCenter(
-                    from: faces.map(\.boundingBox.cgRect),
-                    minArea: 0.004,
-                    secondaryAreaRatio: 0.35,
-                    maxSpreadWidth: 0.55,
-                    maxSpreadHeight: 0.50
-                ) {
-                    return faceCenter
-                }
-            } catch {
-                // On-device face model unavailable or failed; fall through gracefully.
-            }
-        }
-
-        if !GenerateAttentionBasedSaliencyImageRequest.supportedRevisions.isEmpty {
-            do {
-                let saliencyRequest = GenerateAttentionBasedSaliencyImageRequest()
-                let observation = try await saliencyRequest.perform(on: cgImage, orientation: orientation)
-                let salientRects = observation.salientObjects.map(\.boundingBox.cgRect)
-                if let salientCenter = focalCenter(
-                    from: salientRects,
-                    minArea: 0.005,
-                    secondaryAreaRatio: 0.35,
-                    maxSpreadWidth: 0.65,
-                    maxSpreadHeight: 0.55
-                ) {
-                    return salientCenter
-                }
-            } catch {
-                // On-device saliency model unavailable or failed; fall back to geometric center.
-            }
-        }
-
-        return nil
-    }
-
-    private static func focalCenter(
-        from rects: [CGRect],
-        minArea: CGFloat,
-        secondaryAreaRatio: CGFloat,
-        maxSpreadWidth: CGFloat,
-        maxSpreadHeight: CGFloat
-    ) -> CGPoint? {
-        let valid = rects.filter { $0.width * $0.height >= minArea }
-        guard let largest = valid.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
-            return nil
-        }
-
-        let largestArea = largest.width * largest.height
-        let significant = valid.filter { ($0.width * $0.height) >= largestArea * secondaryAreaRatio }
-        let union = significant.reduce(largest) { $0.union($1) }
-
-        let targetX: CGFloat
-        let targetY: CGFloat
-        if union.width <= maxSpreadWidth && union.height <= maxSpreadHeight {
-            var totalWeight: CGFloat = 0
-            var weightedX: CGFloat = 0
-            var weightedY: CGFloat = 0
-            for rect in significant {
-                let area = rect.width * rect.height
-                totalWeight += area
-                weightedX += rect.midX * area
-                weightedY += rect.midY * area
-            }
-            targetX = totalWeight > 0 ? weightedX / totalWeight : largest.midX
-            targetY = totalWeight > 0 ? weightedY / totalWeight : largest.midY
-        } else {
-            targetX = largest.midX
-            targetY = largest.midY
-        }
-
-        let x = min(max(targetX, 0), 1)
-        let y = min(max(1.0 - targetY, 0), 1)
-        return CGPoint(x: x, y: y)
-    }
-}

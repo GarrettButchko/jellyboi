@@ -16,20 +16,17 @@ struct MediaGrid: View {
     let itemIDs: [String]
     var fallbackItemsByID: [String: BaseItemDto] = [:]
     var title: String? = nil
-    var namespace: Namespace.ID? = nil
     var onSelect: ((String) -> Void)? = nil
 
     init(
         itemIDs: [String],
         fallbackItemsByID: [String: BaseItemDto] = [:],
         title: String? = nil,
-        namespace: Namespace.ID? = nil,
         onSelect: ((String) -> Void)? = nil
     ) {
         self.itemIDs = itemIDs
         self.fallbackItemsByID = fallbackItemsByID
         self.title = title
-        self.namespace = namespace
         self.onSelect = onSelect
     }
 
@@ -48,7 +45,6 @@ struct MediaGrid: View {
                        libraryViewModel.item(for: itemID) == nil {
                         MediaCard(
                             item: fallbackItem,
-                            namespace: namespace,
                             onSelect: {
                                 onSelect?(itemID)
                             },
@@ -59,7 +55,6 @@ struct MediaGrid: View {
                     } else {
                         MediaCard(
                             itemID: itemID,
-                            namespace: namespace,
                             onSelect: {
                                 onSelect?(itemID)
                             },

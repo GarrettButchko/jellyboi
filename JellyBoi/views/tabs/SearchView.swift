@@ -11,7 +11,6 @@ struct SearchView: View {
     @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var selectedGenre: String?
     @State private var scrollPosition = ScrollPosition()
-    @Namespace private var zoomTransition
 
     var body: some View {
         @Bindable var viewModel = viewModel
@@ -79,7 +78,7 @@ struct SearchView: View {
                 )
                 .transition(.opacity)
             } else {
-                MediaGrid(itemIDs: viewModel.resultIDs, namespace: zoomTransition) { itemID in
+                MediaGrid(itemIDs: viewModel.resultIDs) { itemID in
                     if let item = libraryViewModel.item(for: itemID) {
                         selectedDetailSheet = MediaDetailSheetPresentation(item: item)
                     }

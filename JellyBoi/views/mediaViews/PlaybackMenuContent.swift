@@ -17,6 +17,30 @@ enum MediaDownloadMenuAction: Equatable {
     case remove
 }
 
+// MARK: - Shared Action Metadata
+
+enum MediaActionDescriptor {
+    case addToCollection
+    case addToPlaylist
+    case favorite(isFavorite: Bool)
+
+    var title: String {
+        switch self {
+        case .addToCollection: "Add to Collection"
+        case .addToPlaylist: "Add to Playlist"
+        case .favorite(let isFavorite): isFavorite ? "Remove from Favorites" : "Add to Favorites"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .addToCollection: "square.stack.3d.up"
+        case .addToPlaylist: "music.note.list"
+        case .favorite(let isFavorite): isFavorite ? "star.fill" : "star"
+        }
+    }
+}
+
 // MARK: - Shared Library & Download Actions Section
 
 struct MediaActionsMenuSection: View {
@@ -39,26 +63,26 @@ struct MediaActionsMenuSection: View {
 
     var body: some View {
         if let onAddToCollection {
+            let descriptor = MediaActionDescriptor.addToCollection
             Button(action: onAddToCollection) {
-                Label("Add to Collection", systemImage: "square.stack.3d.up")
+                Label(descriptor.title, systemImage: descriptor.systemImage)
                     .tint(Color.mainOpp)
             }
         }
 
         if let onAddToPlaylist {
+            let descriptor = MediaActionDescriptor.addToPlaylist
             Button(action: onAddToPlaylist) {
-                Label("Add to Playlist", systemImage: "music.note.list")
+                Label(descriptor.title, systemImage: descriptor.systemImage)
                     .tint(Color.mainOpp)
             }
         }
 
         if let isFavorite, let onToggleFavorite {
+            let descriptor = MediaActionDescriptor.favorite(isFavorite: isFavorite)
             Button(action: onToggleFavorite) {
-                Label(
-                    isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                    systemImage: isFavorite ? "star.fill" : "star"
-                )
-                .tint(Color.mainOpp)
+                Label(descriptor.title, systemImage: descriptor.systemImage)
+                    .tint(Color.mainOpp)
             }
         }
 
