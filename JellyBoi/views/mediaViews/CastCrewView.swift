@@ -131,10 +131,6 @@ struct CastCrewView: View {
         .background(Color.bg.ignoresSafeArea())
         .navigationDestination(item: $selectedMediaItem) { item in
             MediaDetailView(item: item, dependencies: dependencies)
-                .navigationTransition(.zoom(
-                    sourceID: item.zoomTransitionID(),
-                    in: mediaZoomTransition
-                ))
         }
         .task {
             await viewModel.loadData()

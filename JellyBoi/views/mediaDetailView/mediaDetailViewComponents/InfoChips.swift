@@ -138,14 +138,14 @@ extension MediaDetailView {
         let chips = infoChipData
         let summary = metadataSummaryText
 
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if !chips.isEmpty {
                 content(chips: chips)
             }
 
             if let summary {
                 Text(summary)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Color.mainOpp.opacity(0.75))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -357,9 +357,9 @@ struct InfoCapsule: View {
             }
         }
         .foregroundStyle(Color.mainOpp)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(Color.mainOpp.opacity(0.08), in: Capsule())
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5.5)
+        .background(Color.mainOpp.opacity(0.12), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabelText ?? text)
     }

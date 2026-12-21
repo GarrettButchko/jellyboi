@@ -80,7 +80,7 @@ struct MediaResultsView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(AppDependencies.self) private var dependencies
     @Namespace private var zoomTransition
-    @State private var selectedItemID: String?
+    @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var isHeaderCollapsed: Bool = false
 
     var body: some View {
@@ -102,18 +102,15 @@ struct MediaResultsView: View {
                     )
                 } else {
                     MediaGrid(itemIDs: itemIDs, namespace: zoomTransition) { itemID in
-                        selectedItemID = itemID
+                        if let item = libraryViewModel.item(for: itemID) {
+                            selectedDetailSheet = MediaDetailSheetPresentation(item: item)
+                        }
                     }
                     .transition(.opacity)
                 }
             }
         }
-        .navigationDestination(item: $selectedItemID) { itemID in
-            if let item = libraryViewModel.item(for: itemID) {
-                MediaDetailView(item: item, dependencies: dependencies)
-                    .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
-            }
-        }
+        .mediaDetailSheet(item: $selectedDetailSheet)
         .navigationTitle(title)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {

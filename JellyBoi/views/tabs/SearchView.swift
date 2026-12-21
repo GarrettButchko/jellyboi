@@ -8,7 +8,7 @@ struct SearchView: View {
     @Environment(LibraryViewModel.self) private var libraryViewModel
     @Environment(SearchTabViewModel.self) private var viewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var selectedItemID: String?
+    @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var selectedGenre: String?
     @State private var scrollPosition = ScrollPosition()
     @Namespace private var zoomTransition
@@ -30,12 +30,7 @@ struct SearchView: View {
                 }
             }
             .animation(.smooth(duration: 0.25), value: viewModel.searchText.isEmpty)
-            .navigationDestination(item: $selectedItemID) { itemID in
-                if let item = libraryViewModel.item(for: itemID) {
-                    MediaDetailView(item: item, dependencies: dependencies)
-                        .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
-                }
-            }
+            .mediaDetailSheet(item: $selectedDetailSheet)
             .navigationDestination(item: $selectedGenre) { genre in
                 MediaResultsView(genre: genre, itemIDs: viewModel.itemIDs(inGenre: genre))
             }
@@ -85,7 +80,9 @@ struct SearchView: View {
                 .transition(.opacity)
             } else {
                 MediaGrid(itemIDs: viewModel.resultIDs, namespace: zoomTransition) { itemID in
-                    selectedItemID = itemID
+                    if let item = libraryViewModel.item(for: itemID) {
+                        selectedDetailSheet = MediaDetailSheetPresentation(item: item)
+                    }
                 }
                 .transition(.opacity)
             }

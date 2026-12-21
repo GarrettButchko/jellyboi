@@ -30,8 +30,12 @@ extension MediaDetailView {
         }
     }
 
+    private var similarColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 150 : 100), spacing: 12)]
+    }
+
     private var similarItemsContent: some View {
-        LazyVGrid(columns: GridItem.adaptiveMediaColumns(for: horizontalSizeClass), spacing: 16) {
+        LazyVGrid(columns: similarColumns, spacing: 12) {
             ForEach(detailVM.similarItems, id: \.self) { itemID in
                 let item = libraryViewModel[itemID]
                 let zoomID = item?.zoomTransitionID(rowKey: "related") ?? AnyHashable(itemID)

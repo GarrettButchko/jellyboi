@@ -582,6 +582,7 @@ struct TrailerHero: View {
                     image
                         .resizable()
                         .scaledToFit()
+                        .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
                 } else {
                     titleText(for: item, alignment: alignment)
                 }
@@ -600,6 +601,7 @@ struct TrailerHero: View {
             .multilineTextAlignment(isLeading ? .leading : .center)
             .lineLimit(2)
             .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 2)
             .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)
     }
 

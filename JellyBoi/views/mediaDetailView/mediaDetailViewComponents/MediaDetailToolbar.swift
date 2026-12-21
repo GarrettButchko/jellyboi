@@ -19,6 +19,17 @@ extension MediaDetailView {
     /// applies `glassEffect` of its own.
     @ToolbarContentBuilder
     var mediaDetailToolbar: some ToolbarContent {
+        if isSheetRoot {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel("Close")
+            }
+        }
+
         if detailVM.shouldShowSeriesButton {
             ToolbarItem(placement: .topBarLeading) {
                 Button {

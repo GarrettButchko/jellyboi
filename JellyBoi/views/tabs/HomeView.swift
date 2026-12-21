@@ -17,8 +17,7 @@ struct HomeView: View {
     @Environment(AppPreferences.self) private var preferences
     @Namespace private var zoomTransition
 
-    @State private var selectedItemID: String?
-    @State private var zoomSourceID: AnyHashable?
+    @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var selectedStat: HomeStatCategory?
     @State private var viewportHeight: CGFloat = 0
 
@@ -60,11 +59,11 @@ struct HomeView: View {
                                     initialIndex: viewModel.trailerHeroIndex ?? 0,
                                     namespace: zoomTransition,
                                     containerHeight: max(viewportHeight - 72, 0),
-                                    isPageActive: selectedItemID == nil && selectedStat == nil,
+                                    isPageActive: selectedDetailSheet == nil && selectedStat == nil,
                                     onOpenDetail: { itemID in
-                                        let item = libraryViewModel.item(for: itemID)
-                                        zoomSourceID = item?.zoomTransitionID(isTrailerHero: true)
-                                        selectedItemID = itemID
+                                        if let item = libraryViewModel.item(for: itemID) {
+                                            selectedDetailSheet = MediaDetailSheetPresentation(item: item)
+                                        }
                                     },
                                     onActiveItemChange: { index, _ in
                                         if let client = serverViewModel.client {
@@ -103,9 +102,10 @@ struct HomeView: View {
                                     namespace: zoomTransition,
                                     rowKey: config.id,
                                     scrollKey: "home.row.\(config.id)",
-                                    onSelect: { itemID, zoomID in
-                                        zoomSourceID = zoomID
-                                        selectedItemID = itemID
+                                    onSelect: { itemID, _ in
+                                        if let item = libraryViewModel.item(for: itemID) {
+                                            selectedDetailSheet = MediaDetailSheetPresentation(item: item)
+                                        }
                                     }
                                 ) { item in
                                     guard let client = serverViewModel.client else { return nil }
@@ -125,16 +125,7 @@ struct HomeView: View {
                         await viewModel.refresh(using: client)
                     }
                 }
-                .navigationDestination(item: $selectedItemID) { itemID in
-                    if let item = libraryViewModel.item(for: itemID) {
-                        if let zoomSourceID {
-                            MediaDetailView(item: item, dependencies: dependencies)
-                                .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomTransition))
-                        } else {
-                            MediaDetailView(item: item, dependencies: dependencies)
-                        }
-                    }
-                }
+                .mediaDetailSheet(item: $selectedDetailSheet)
                 .navigationDestination(item: $selectedStat) { stat in
                     statResultsView(for: stat)
                 }

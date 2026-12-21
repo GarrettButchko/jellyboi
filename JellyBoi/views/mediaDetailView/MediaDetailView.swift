@@ -16,6 +16,7 @@ import LoggingKit
 struct MediaDetailView: View {
 
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Environment(\.dismiss) var dismiss
     @Environment(ServerViewModel.self) var serverViewModel
     @Environment(LibraryViewModel.self) var libraryViewModel
     @Environment(PlaybackManager.self) var playbackManager
@@ -41,9 +42,13 @@ struct MediaDetailView: View {
     @State var optionsSheetHeight: CGFloat = 0
     
     @State var screenHeight: CGFloat = 0
+    @State var heroSafeAreaInsets: EdgeInsets = EdgeInsets()
     @State var viewAppearDate: Date? = nil
     @State var isWideLayout: Bool? = nil
+    @State private var isHeaderCollapsed: Bool = false
+    @State var heroOverscroll = ScrollOverscrollState()
     @State private var selectedDetailTab: DetailTabSection = .episodes
+    let isSheetRoot: Bool
 
     enum DetailTabSection: String, CaseIterable, Hashable {
         case episodes = "Episodes"
@@ -54,6 +59,7 @@ struct MediaDetailView: View {
     private nonisolated struct ViewportMetrics: Equatable, Sendable {
         let isWideLayout: Bool
         let screenHeight: CGFloat
+        let safeAreaInsets: EdgeInsets
     }
 
     var usesWideLayout: Bool {
@@ -72,7 +78,8 @@ struct MediaDetailView: View {
     @State var collectionZoomID: AnyHashable?
     @State var playlistZoomID: AnyHashable?
 
-    init(item: BaseItemDto, itemType: ItemType? = nil, dependencies: AppDependencies) {
+    init(item: BaseItemDto, itemType: ItemType? = nil, isSheetRoot: Bool = false, dependencies: AppDependencies) {
+        self.isSheetRoot = isSheetRoot
         _detailVM = State(initialValue: dependencies.makeMediaDetailViewModel(
             itemID: item.id ?? "",
             itemType: itemType,
@@ -80,7 +87,8 @@ struct MediaDetailView: View {
         ))
     }
 
-    init(itemID: String, itemType: ItemType? = nil, dependencies: AppDependencies) {
+    init(itemID: String, itemType: ItemType? = nil, isSheetRoot: Bool = false, dependencies: AppDependencies) {
+        self.isSheetRoot = isSheetRoot
         _detailVM = State(initialValue: dependencies.makeMediaDetailViewModel(
             itemID: itemID,
             itemType: itemType
@@ -146,7 +154,10 @@ struct MediaDetailView: View {
             isReady: isDetailReady,
             layoutTransitionKey: isWideLayout.map(AnyHashable.init)
         ) {
-            ScrollToTopScrollView {
+            ScrollToTopScrollView(
+                isHeaderCollapsed: $isHeaderCollapsed,
+                overscroll: heroOverscroll
+            ) {
                 VStack(alignment: .leading, spacing: 0) {
                     heroSection
 
@@ -190,10 +201,15 @@ struct MediaDetailView: View {
                             }
                         }
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 18)
+                    .padding(.leading, heroSafeAreaInsets.leading)
+                    .padding(.trailing, heroSafeAreaInsets.trailing)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .ignoresSafeArea(edges: [.top, .horizontal])
+            .contentMargins(.top, 56, for: .scrollIndicators)
+            .scrollEdgeEffectHidden(!isHeaderCollapsed, for: .top)
         }
         .onChange(of: availableDetailTabs) { _, newTabs in
             if !newTabs.contains(selectedDetailTab), let first = newTabs.first {
@@ -247,19 +263,15 @@ struct MediaDetailView: View {
         }
         .navigationDestination(item: $selectedEpisode) { ep in
             MediaDetailView(item: ep, itemType: .episodeWithShow, dependencies: dependencies)
-                .navigationTransition(.zoom(sourceID: episodeZoomID ?? AnyHashable(ep), in: episodeTransition))
         }
         .navigationDestination(item: $selectedSpecialFeature) { feat in
             MediaDetailView(item: feat, dependencies: dependencies)
-                .navigationTransition(.zoom(sourceID: specialFeatureZoomID ?? AnyHashable(feat), in: specialFeatureTransition))
         }
         .navigationDestination(item: $selectedRelatedItem) { rel in
             MediaDetailView(item: rel, dependencies: dependencies)
-                .navigationTransition(.zoom(sourceID: relatedZoomID ?? AnyHashable(rel), in: relatedTransition))
         }
         .navigationDestination(item: $selectedCollectionItem) { col in
             MediaDetailView(item: col, dependencies: dependencies)
-                .navigationTransition(.zoom(sourceID: collectionZoomID ?? AnyHashable(col), in: collectionTransition))
         }
         .navigationDestination(item: $selectedPlaylistItem) { playlistEntry in
             MediaDetailView(
@@ -267,7 +279,6 @@ struct MediaDetailView: View {
                 itemType: playlistEntry.type == .episode ? .episodeWithoutShow : nil,
                 dependencies: dependencies
             )
-                .navigationTransition(.zoom(sourceID: playlistZoomID ?? AnyHashable(playlistEntry), in: playlistTransition))
         }
         .onAppear {
             viewAppearDate = Date()
@@ -293,12 +304,21 @@ struct MediaDetailView: View {
         .onGeometryChange(for: ViewportMetrics.self) { proxy in
             ViewportMetrics(
                 isWideLayout: AdaptiveLayout.isWideLayout(for: proxy.size, horizontalSizeClass: horizontalSizeClass),
-                screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                screenHeight: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
+                safeAreaInsets: EdgeInsets(
+                    top: proxy.safeAreaInsets.top,
+                    leading: proxy.safeAreaInsets.leading,
+                    bottom: 0,
+                    trailing: proxy.safeAreaInsets.trailing
+                )
             )
         } action: { _, newValue in
             isWideLayout = newValue.isWideLayout
             if abs(screenHeight - newValue.screenHeight) > 0.5 {
                 screenHeight = newValue.screenHeight
+            }
+            if heroSafeAreaInsets != newValue.safeAreaInsets {
+                heroSafeAreaInsets = newValue.safeAreaInsets
             }
         }
     }

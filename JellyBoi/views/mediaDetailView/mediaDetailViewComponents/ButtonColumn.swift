@@ -22,13 +22,13 @@ extension MediaDetailView {
                 isPreparing: playbackManager.isPreparing,
                 isDisabled: detailVM.isPlayDisabled,
                 playbackProgress: detailVM.targetPlaybackProgress,
-                customHeight: 50,
+                customHeight: 52,
                 fillsAvailableWidth: true,
                 progressBarWidth: 70,
                 foregroundColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
                 trackColor: Color.main.opacity(0.18),
                 fillColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
-                glassTint: .mainOpp.opacity(0.9),
+                glassTint: .mainOpp.opacity(0.95),
                 usesExternalGlass: false
             ) {
                 detailVM.handlePlayTap()
@@ -67,9 +67,9 @@ extension MediaDetailView {
             showOptionsSheet = true
         } label: {
             Image(systemName: "gearshape.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color.mainOpp.opacity(isOptionsDisabled ? 0.35 : 1.0))
-                .frame(width: 50, height: 50)
+                .frame(width: 52, height: 52)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

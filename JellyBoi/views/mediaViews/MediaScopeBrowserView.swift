@@ -20,7 +20,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
 
     @Environment(AppDependencies.self) private var dependencies
 
-    @State private var selectedItemID: String?
+    @State private var selectedDetailSheet: MediaDetailSheetPresentation?
     @State private var scrollPosition = ScrollPosition()
     @State private var isHeaderCollapsed: Bool = false
     @Namespace private var zoomTransition
@@ -125,12 +125,7 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
             .overlay(alignment: .bottom) {
                 bottomOverlay()
             }
-            .navigationDestination(item: $selectedItemID) { itemID in
-                if let item = viewModel.item(for: itemID, isOffline: isOffline) {
-                    MediaDetailView(item: item, dependencies: dependencies)
-                        .navigationTransition(.zoom(sourceID: item.zoomTransitionID(), in: zoomTransition))
-                }
-            }
+            .mediaDetailSheet(item: $selectedDetailSheet)
             .navigationTitle(scope.title)
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
@@ -249,7 +244,10 @@ struct MediaScopeBrowserView<BottomOverlay: View>: View {
             title: title,
             namespace: zoomTransition
         ) { itemID in
-            selectedItemID = itemID
+            if let item = viewModel.item(for: itemID, isOffline: isOffline)
+                ?? fallbackItemsByID[itemID] {
+                selectedDetailSheet = MediaDetailSheetPresentation(item: item)
+            }
         }
     }
 }

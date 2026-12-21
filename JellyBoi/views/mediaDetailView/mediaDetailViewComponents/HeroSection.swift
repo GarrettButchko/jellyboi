@@ -56,9 +56,9 @@ extension MediaDetailView {
         return urls
     }
 
-    private var heroCardHeight: CGFloat {
-        guard screenHeight > 0 else { return 260 }
-        return min(max(screenHeight * 0.31, 180), 290)
+    private var heroArtworkHeight: CGFloat {
+        guard screenHeight > 0 else { return 360 }
+        return min(max(screenHeight * 0.43, 260), 460)
     }
 
     var heroSection: some View {
@@ -66,8 +66,10 @@ extension MediaDetailView {
             itemTitle: displayItem.name ?? "",
             artworkURL: heroArtworkURL,
             logoURL: heroLogoURL,
-            cardHeight: heroCardHeight,
+            artworkHeight: heroArtworkHeight,
+            safeAreaInsets: heroSafeAreaInsets,
             artworkCache: dependencies.artworkCache,
+            overscroll: heroOverscroll,
             hasInfoChips: hasMetadataContent,
             infoChips: {
                 infoChipsScrollView
@@ -79,12 +81,13 @@ extension MediaDetailView {
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             if preferences.showDetailBlurredBackdrop {
-                HeroBackdropView(
-                    urls: heroBackdropURLs,
-                    blurRadius: 15,
-                    isFlipped: true
-                )
-                .offset(y: -400)
+                HeroBackdropPinContainer(overscroll: heroOverscroll) {
+                    HeroBackdropView(
+                        urls: heroBackdropURLs,
+                        blurRadius: 15,
+                        isFlipped: true
+                    )
+                }
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             }
@@ -98,93 +101,158 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
     let itemTitle: String
     let artworkURL: URL?
     let logoURL: URL?
-    let cardHeight: CGFloat
+    let artworkHeight: CGFloat
+    let safeAreaInsets: EdgeInsets
     let artworkCache: any ArtworkCacheServiceProtocol
+    let overscroll: ScrollOverscrollState
     let hasInfoChips: Bool
     @ViewBuilder let infoChips: () -> InfoChipsContent
     @ViewBuilder let playButton: () -> PlayButtonContent
 
     @State private var logoLoadFailed = false
+    @State private var titleHeight: CGFloat = 0
+    @State private var artworkWidth: CGFloat = 0
 
     private var maxLogoWidth: CGFloat {
-        300
+        310
     }
 
     private var showsOverlayLogo: Bool {
         logoURL != nil && !logoLoadFailed
     }
 
+    private var titleOverlapPadding: CGFloat {
+        guard titleHeight > 0 else { return 0 }
+        return -(titleHeight / 2)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            heroCard
-                .padding(.horizontal, 10)
+            heroArtwork
 
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                if showsOverlayLogo || !itemTitle.isEmpty {
+                    titleOverlay
+                        .padding(.horizontal, 24)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { _, newHeight in
+                            if abs(titleHeight - newHeight) > 0.5 {
+                                titleHeight = newHeight
+                            }
+                        }
+                        .padding(.top, titleOverlapPadding)
+                        .allowsHitTesting(false)
+                }
+
                 if hasInfoChips {
                     infoChips()
                 }
 
                 playButton()
-                    .padding(.top, 2)
+                    .padding(.top, 6)
             }
-            .padding(.top, 16)
+            .padding(.leading, safeAreaInsets.leading)
+            .padding(.trailing, safeAreaInsets.trailing)
+            .zIndex(1)
         }
         .onChange(of: logoURL) { _, _ in
             logoLoadFailed = false
+            titleHeight = 0
         }
     }
 
-    private var heroCard: some View {
-        let shape = RoundedRectangle(cornerRadius: TrailerHeroLayout.cardCornerRadius, style: .continuous)
+    /// Centers the focal anchor within the region of the hero not covered by top or side safe areas.
+    private var heroFocalAnchor: CGPoint {
+        let height = max(artworkHeight, 1)
+        let safeTop = min(max(safeAreaInsets.top, 0), height * 0.4)
+        let centerY = (safeTop + height) * 0.5
+        let anchorY = min(max(centerY / height, 0), 1)
 
-        return shape
-            .fill(Color.sub)
-            .overlay {
-                Image("Jellyboi")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 75, height: 75)
-                    //keep opacity like this please
-                    .foregroundStyle(Color.mainOpp.opacity(0.05))
-                    .rotationEffect(.degrees(45))
-            }
-            .overlay {
+        guard artworkWidth > 0 else {
+            return CGPoint(x: 0.5, y: anchorY)
+        }
+        let safeLeading = min(max(safeAreaInsets.leading, 0), artworkWidth * 0.4)
+        let safeTrailing = min(max(safeAreaInsets.trailing, 0), artworkWidth * 0.4)
+        let centerX = (safeLeading + (artworkWidth - safeTrailing)) * 0.5
+        let anchorX = min(max(centerX / artworkWidth, 0), 1)
+        return CGPoint(x: anchorX, y: anchorY)
+    }
+
+    private var heroArtwork: some View {
+        HeroStretchContainer(overscroll: overscroll, baseHeight: artworkHeight) {
+            ZStack {
+                Color.sub
+                    .overlay {
+                        Image("Jellyboi")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 75, height: 75)
+                            //keep opacity like this please
+                            .foregroundStyle(Color.mainOpp.opacity(0.05))
+                            .rotationEffect(.degrees(45))
+                    }
+
                 if let artworkURL {
                     HeroArtworkView(
                         url: artworkURL,
                         isActive: true,
-                        focalAnchor: CGPoint(x: 0.5, y: 0.5),
+                        focalAnchor: heroFocalAnchor,
                         artworkCache: artworkCache
                     )
                     .id(artworkURL)
                 }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: artworkHeight)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { _, newWidth in
+                if abs(artworkWidth - newWidth) > 0.5 {
+                    artworkWidth = newWidth
+                }
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.32), location: 0.0),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 90)
+                .allowsHitTesting(false)
             }
             .overlay(alignment: .bottom) {
                 if showsOverlayLogo || !itemTitle.isEmpty {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .black.opacity(0.28), location: 0.52),
-                            .init(color: .black.opacity(0.62), location: 1.0)
+                            .init(color: .black.opacity(0.24), location: 0.45),
+                            .init(color: .black.opacity(0.58), location: 1.0)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: cardHeight * 0.5)
+                    .frame(height: artworkHeight * 0.5)
                     .allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .bottom) {
-                titleOverlay
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
-                    .allowsHitTesting(false)
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0.0),
+                        .init(color: .black, location: 0.72),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
-            .clipShape(shape)
-            .frame(maxWidth: 620)
-            .frame(height: cardHeight)
-            .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 8)
+        }
+        .ignoresSafeArea(edges: [.top, .horizontal])
     }
 
     @ViewBuilder
@@ -206,14 +274,43 @@ private struct DetailHeroHeaderContent<InfoChipsContent: View, PlayButtonContent
                 logoLoadFailed = true
             }
             .id(logoURL)
-            .frame(maxWidth: maxLogoWidth, maxHeight: 84, alignment: .bottom)
+            .frame(maxWidth: maxLogoWidth, maxHeight: 94)
         } else if !itemTitle.isEmpty {
             Text(itemTitle)
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.4), radius: 6, x: 0, y: 2)
+                .foregroundStyle(Color.mainOpp)
+                .shadow(color: .black.opacity(0.22), radius: 6, x: 0, y: 1)
         }
+    }
+}
+
+/// Stretches the hero artwork upward from its bottom edge while the user rubber-bands at the top.
+private struct HeroStretchContainer<Content: View>: View {
+    let overscroll: ScrollOverscrollState
+    let baseHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    private var pullDownStretch: CGFloat {
+        let pull = min(max(overscroll.pullDown, 0), 240)
+        guard pull > 0, baseHeight > 0 else { return 0 }
+        return pull / baseHeight
+    }
+
+    var body: some View {
+        content()
+            .scaleEffect(1 + pullDownStretch, anchor: .bottom)
+    }
+}
+
+/// Keeps the ambient blurred backdrop pinned to the top edge during pull-down overscroll.
+private struct HeroBackdropPinContainer<Content: View>: View {
+    let overscroll: ScrollOverscrollState
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .offset(y: -overscroll.pullDown)
     }
 }

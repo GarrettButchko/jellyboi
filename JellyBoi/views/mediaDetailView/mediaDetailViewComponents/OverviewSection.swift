@@ -23,7 +23,7 @@ extension MediaDetailView {
     var overviewSection: some View {
         if isOverviewTextVisible, let overview = displayItem.overview, !overview.isEmpty {
             ExpandableText(overview)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
         }
     }
 }
