@@ -63,14 +63,15 @@ public final class AppPreferences: @unchecked Sendable {
     private(set) static weak var active: AppPreferences?
 
     private enum Keys {
-        static let showHomeTrailerHero = "app_pref_show_home_trailer_hero"
+        // Keep the existing UserDefaults key so saved preferences persist across the rename.
+        static let showHomeHero = "app_pref_show_home_trailer_hero"
         static let showDetailBlurredBackdrop = "app_pref_show_detail_blurred_backdrop"
         static let accentColor = "app_pref_accent_color"
     }
 
-    public var showHomeTrailerHero: Bool {
+    public var showHomeHero: Bool {
         didSet {
-            UserDefaults.standard.set(showHomeTrailerHero, forKey: Keys.showHomeTrailerHero)
+            UserDefaults.standard.set(showHomeHero, forKey: Keys.showHomeHero)
         }
     }
 
@@ -93,10 +94,10 @@ public final class AppPreferences: @unchecked Sendable {
     public init(registerAsActive: Bool = true) {
         let defaults = UserDefaults.standard
 
-        if defaults.object(forKey: Keys.showHomeTrailerHero) == nil {
-            self.showHomeTrailerHero = true
+        if defaults.object(forKey: Keys.showHomeHero) == nil {
+            self.showHomeHero = true
         } else {
-            self.showHomeTrailerHero = defaults.bool(forKey: Keys.showHomeTrailerHero)
+            self.showHomeHero = defaults.bool(forKey: Keys.showHomeHero)
         }
 
         if defaults.object(forKey: Keys.showDetailBlurredBackdrop) == nil {
@@ -118,7 +119,7 @@ public final class AppPreferences: @unchecked Sendable {
     }
 
     public func resetToDefaults() {
-        showHomeTrailerHero = true
+        showHomeHero = true
         showDetailBlurredBackdrop = true
         accentColorChoice = .indigo
     }

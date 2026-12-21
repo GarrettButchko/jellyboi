@@ -1,5 +1,5 @@
 //
-//  TrailerHero.swift
+//  HeroCarousel.swift
 //  JellyBoi
 //
 //  Created by Garrett Butchko on 12/1/26.
@@ -16,14 +16,14 @@ import JellyfinAPI
 
 // MARK: - Layout Constants
 
-nonisolated enum TrailerHeroLayout {
-    static let cardAspectRatio: CGFloat = 0.72
+nonisolated enum HeroCarouselLayout {
+    static let cardAspectRatio: CGFloat = 0.78
     static let cardCornerRadius: CGFloat = 22
     static let horizontalPadding: CGFloat = 16
     static let fallbackWidth: CGFloat = 420
-    static let minCardHeight: CGFloat = 360
-    static let maxCardHeight: CGFloat = 520
-    static let heightFraction: CGFloat = 0.70
+    static let minCardHeight: CGFloat = 306
+    static let maxCardHeight: CGFloat = 500
+    static let heightFraction: CGFloat = 0.65
     static let wideCardMinWidth: CGFloat = 560
     static let wideCardMinHeight: CGFloat = 360
 
@@ -124,7 +124,7 @@ private final class CarouselMotionState {
             slotProgress = rawProgress
         } else {
             let rawPt = (CGFloat(currentSlot) - rawProgress) * pageWidth
-            let resistedPt = TrailerHeroLayout.rubberBand(rawPt, dimension: pageWidth)
+            let resistedPt = HeroCarouselLayout.rubberBand(rawPt, dimension: pageWidth)
             slotProgress = CGFloat(currentSlot) - (resistedPt / pageWidth)
         }
     }
@@ -147,8 +147,8 @@ private final class CarouselMotionState {
 
         if let velocity {
             let clamped = min(
-                max(velocity, -TrailerHeroLayout.maxInitialSpringVelocity),
-                TrailerHeroLayout.maxInitialSpringVelocity
+                max(velocity, -HeroCarouselLayout.maxInitialSpringVelocity),
+                HeroCarouselLayout.maxInitialSpringVelocity
             )
             springVelocity = pageWidth > 0 ? Double(-clamped / pageWidth) : 0
         }
@@ -218,7 +218,7 @@ private final class CarouselMotionState {
     }
 }
 
-/// Leaf wrapper that isolates per-frame offset reads away from `TrailerHero` and its cards.
+/// Leaf wrapper that isolates per-frame offset reads away from `HeroCarousel` and its cards.
 private struct CarouselMotionTrack<Content: View>: View {
     let motion: CarouselMotionState
     let pageWidth: CGFloat
@@ -240,7 +240,7 @@ private struct AspectCappedCardLayout: Layout {
         subviews: Subviews,
         cache: inout ()
     ) -> CGSize {
-        let width = max(proposal.width ?? TrailerHeroLayout.fallbackWidth, 200)
+        let width = max(proposal.width ?? HeroCarouselLayout.fallbackWidth, 200)
         let maxHeight = proposal.height ?? (width / aspectRatio)
         let height = min(width / aspectRatio, maxHeight)
         return CGSize(width: width, height: height)
@@ -264,7 +264,7 @@ private struct AspectCappedCardLayout: Layout {
 /// Featured Home hero carousel displaying portrait-cropped cards over a matching
 /// blurred ambient backdrop, with title artwork, genres, Play and Favorite actions,
 /// and an auto-advancing page indicator.
-struct TrailerHero: View {
+struct HeroCarousel: View {
     let itemIDs: [String]
     let initialIndex: Int
     let namespace: Namespace.ID
@@ -376,7 +376,7 @@ struct TrailerHero: View {
 
     private var hideIndicator: Bool {
         #if DEBUG
-        return debugSettings.hideTrailerIndicator
+        return debugSettings.hideHeroCarouselIndicator
         #else
         return false
         #endif
@@ -384,7 +384,7 @@ struct TrailerHero: View {
 
     private var disableTimerAnimation: Bool {
         #if DEBUG
-        return debugSettings.disableTrailerTimer
+        return debugSettings.disableHeroCarouselTimer
         #else
         return false
         #endif
@@ -402,8 +402,8 @@ struct TrailerHero: View {
     private var resolvedCarouselHeight: CGFloat {
         let referenceHeight = containerHeight > 0
             ? containerHeight
-            : TrailerHeroLayout.maxCardHeight / TrailerHeroLayout.heightFraction
-        return TrailerHeroLayout.portraitHeight(forContainerHeight: referenceHeight)
+            : HeroCarouselLayout.maxCardHeight / HeroCarouselLayout.heightFraction
+        return HeroCarouselLayout.portraitHeight(forContainerHeight: referenceHeight)
     }
 
     var body: some View {
@@ -476,7 +476,7 @@ struct TrailerHero: View {
 
     @ViewBuilder
     private func heroCard(for item: BaseItemDto, isActive: Bool, isCanonical: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: TrailerHeroLayout.cardCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: HeroCarouselLayout.cardCornerRadius, style: .continuous)
 
         let card = ZStack(alignment: isWideCard ? .bottomLeading : .bottom) {
             Button {
@@ -487,9 +487,9 @@ struct TrailerHero: View {
                     artworkView(
                         for: item,
                         isActive: isActive,
-                        focalAnchor: isWideCard ? CGPoint(x: 0.58, y: 0.50) : CGPoint(x: 0.50, y: 0.50)
+                        focalAnchor: isWideCard ? CGPoint(x: 0.70, y: 0.50) : CGPoint(x: 0.50, y: 0.70)
                     )
-                    bottomScrim
+                    bottomScrim(isWide: isWideCard)
                     if isWideCard {
                         leadingScrim
                     }
@@ -512,7 +512,7 @@ struct TrailerHero: View {
 
         if isCanonical {
             card.matchedTransitionSource(
-                id: item.zoomTransitionID(isTrailerHero: true),
+                id: item.zoomTransitionID(isHeroCarousel: true),
                 in: namespace
             )
         } else {
@@ -523,8 +523,8 @@ struct TrailerHero: View {
     private var portraitScrollCarousel: some View {
         GeometryReader { proxy in
             let pageWidth = max(proxy.size.width, 1)
-            let wideCard = proxy.size.width >= TrailerHeroLayout.wideCardMinWidth
-                && proxy.size.height >= TrailerHeroLayout.wideCardMinHeight
+            let wideCard = proxy.size.width >= HeroCarouselLayout.wideCardMinWidth
+                && proxy.size.height >= HeroCarouselLayout.wideCardMinHeight
 
             ZStack(alignment: .leading) {
                 CarouselMotionTrack(
@@ -533,7 +533,7 @@ struct TrailerHero: View {
                     content: HStack(spacing: 0) {
                         ForEach(loopedSlots) { slot in
                             AspectCappedCardLayout(
-                                aspectRatio: TrailerHeroLayout.cardAspectRatio
+                                aspectRatio: HeroCarouselLayout.cardAspectRatio
                             ) {
                                 if let item = libraryViewModel.item(for: slot.itemID) {
                                     heroCard(
@@ -545,13 +545,13 @@ struct TrailerHero: View {
                                     placeholderLayer
                                         .clipShape(
                                             RoundedRectangle(
-                                                cornerRadius: TrailerHeroLayout.cardCornerRadius,
+                                                cornerRadius: HeroCarouselLayout.cardCornerRadius,
                                                 style: .continuous
                                             )
                                         )
                                 }
                             }
-                            .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
+                            .padding(.horizontal, HeroCarouselLayout.horizontalPadding)
                             .frame(width: pageWidth, height: proxy.size.height)
                         }
                     }
@@ -635,18 +635,21 @@ struct TrailerHero: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var bottomScrim: some View {
-        GeometryReader { proxy in
+    private func bottomScrim(isWide: Bool) -> some View {
+        let midOpacity = isWide ? 0.22 : 0.36
+        let bottomOpacity = isWide ? 0.56 : 0.84
+
+        return GeometryReader { proxy in
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: .black.opacity(0.28), location: 0.52),
-                    .init(color: .black.opacity(0.62), location: 1.0)
+                    .init(color: .black.opacity(midOpacity), location: 0.52),
+                    .init(color: .black.opacity(bottomOpacity), location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: proxy.size.height * 0.5)
+            .frame(height: proxy.size.height * 0.65)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .allowsHitTesting(false)
@@ -655,8 +658,8 @@ struct TrailerHero: View {
     private var leadingScrim: some View {
         LinearGradient(
             stops: [
-                .init(color: .black.opacity(0.68), location: 0.0),
-                .init(color: .black.opacity(0.38), location: 0.34),
+                .init(color: .black.opacity(0.44), location: 0.0),
+                .init(color: .black.opacity(0.22), location: 0.34),
                 .init(color: .clear, location: 0.65)
             ],
             startPoint: .leading,
@@ -684,6 +687,7 @@ struct TrailerHero: View {
             .allowsHitTesting(false)
 
             actionButtons(for: item, isWide: true)
+                .frame(maxWidth: 320)
         }
         .frame(maxWidth: 460, alignment: .leading)
         .padding(.horizontal, 24)
@@ -739,18 +743,16 @@ struct TrailerHero: View {
         let canOrganize = serverViewModel.canOrganize(item)
         let playState = heroPlayState(for: item)
 
-        return GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                HeroPlayButton(
-                    itemName: item.name ?? "item",
-                    episodeLabel: playState.episodeLabel,
-                    isWide: isWide,
-                    isPreparing: playbackManager.isPreparing,
-                    playbackProgress: playState.progress
-                ) {
-                    playItem(item)
-                }
-
+        return HeroPlayButtonRow(
+            itemName: item.name ?? "item",
+            isWide: isWide,
+            isPreparing: playbackManager.isPreparing,
+            playbackProgress: playState.progress,
+            floatingEpisodeLabel: playState.episodeLabel,
+            action: {
+                playItem(item)
+            },
+            trailing: {
                 HeroActionsButton(
                     isFavorite: isOnline ? isFav : nil,
                     isWide: isWide,
@@ -767,8 +769,10 @@ struct TrailerHero: View {
                     }
                 )
             }
-        }
-        .padding(.horizontal, isWide ? 0 : 20)
+        )
+        .environment(\.colorScheme, .dark)
+        // Cancel HeroPlayButtonRow's badge bottom reserve so show cards keep the exact same button Y as movie cards.
+        .padding(.bottom, playState.episodeLabel != nil ? -HeroPlayButtonMetrics.badgeBottomPadding : 0)
     }
 
     /// Prefers the item's transparent title logo from Jellyfin metadata, falling back to its name.
@@ -828,15 +832,15 @@ struct TrailerHero: View {
             motion.animate(
                 toSlot: motion.currentSlot,
                 pageWidth: pageWidth,
-                spring: TrailerHeroLayout.dragSettleSpring,
+                spring: HeroCarouselLayout.dragSettleSpring,
                 velocity: velocity * 0.35
             )
             return
         }
 
         let currentOffset = motion.currentOffsetPoints(forPageWidth: pageWidth)
-        let projected = currentOffset + velocity * TrailerHeroLayout.swipeVelocityProjection
-        let threshold = pageWidth * TrailerHeroLayout.swipeCommitFraction
+        let projected = currentOffset + velocity * HeroCarouselLayout.swipeVelocityProjection
+        let threshold = pageWidth * HeroCarouselLayout.swipeCommitFraction
         let step: Int
         if projected < -threshold {
             step = 1
@@ -860,7 +864,7 @@ struct TrailerHero: View {
         motion.animate(
             toSlot: targetSlot,
             pageWidth: pageWidth,
-            spring: TrailerHeroLayout.dragSettleSpring,
+            spring: HeroCarouselLayout.dragSettleSpring,
             velocity: velocity,
             onSettled: needsRecenter ? { recenterSentinelSlotIfNeeded() } : nil
         )
@@ -879,7 +883,7 @@ struct TrailerHero: View {
                 motion.animate(
                     toSlot: wrapSlot,
                     pageWidth: pageWidth,
-                    spring: TrailerHeroLayout.programmaticSpring,
+                    spring: HeroCarouselLayout.programmaticSpring,
                     onSettled: { recenterSentinelSlotIfNeeded() }
                 )
             } else {
@@ -891,7 +895,7 @@ struct TrailerHero: View {
                 motion.animate(
                     toSlot: canonicalSlot(forItemIndex: next),
                     pageWidth: pageWidth,
-                    spring: TrailerHeroLayout.programmaticSpring
+                    spring: HeroCarouselLayout.programmaticSpring
                 )
             } else {
                 setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: next))
@@ -909,7 +913,7 @@ struct TrailerHero: View {
             motion.animate(
                 toSlot: targetSlot,
                 pageWidth: max(carouselPageWidth, 1),
-                spring: TrailerHeroLayout.programmaticSpring
+                spring: HeroCarouselLayout.programmaticSpring
             )
         } else {
             setDisplaySlotWithoutAnimation(targetSlot)
@@ -934,7 +938,7 @@ struct TrailerHero: View {
     }
 
     private func notifyActiveItem() {
-        viewModel.trailerHeroIndex = activeIndex
+        viewModel.heroCarouselIndex = activeIndex
         if itemIDs.indices.contains(activeIndex) {
             onActiveItemChange(activeIndex, itemIDs[activeIndex])
         }
@@ -1210,9 +1214,7 @@ private struct HeroActionsButton: UIViewRepresentable {
     let onAddToPlaylist: (() -> Void)?
     let onMenuPresentedChange: (Bool) -> Void
 
-    private var buttonSize: CGFloat {
-        isWide ? 44 : 40
-    }
+    private var buttonSize: CGFloat { HeroPlayButtonMetrics.height }
 
     private var hasAnyAction: Bool {
         onAddToCollection != nil
@@ -1294,7 +1296,7 @@ private struct HeroActionsButton: UIViewRepresentable {
         configuration.image = UIImage(
             systemName: "plus",
             withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: isWide ? 16 : 15,
+                pointSize: 15,
                 weight: .semibold
             )
         )
@@ -1474,7 +1476,7 @@ private struct HeroPageControl: UIViewRepresentable {
     private func syncTimer(for control: UIPageControl, coordinator: Coordinator) {
         let shouldUseTimer = count > 1 && !disableTimerAnimation
         if shouldUseTimer, coordinator.timerProgress == nil {
-            let progress = UIPageControlTimerProgress(preferredDuration: TrailerHeroLayout.autoAdvanceInterval)
+            let progress = UIPageControlTimerProgress(preferredDuration: HeroCarouselLayout.autoAdvanceInterval)
             progress.resetsToInitialPageAfterEnd = true
             progress.delegate = coordinator
             control.progress = progress
@@ -1702,8 +1704,10 @@ private nonisolated enum HeroFocalPointDetector {
                 let faces = try await faceRequest.perform(on: cgImage, orientation: orientation)
                 if let faceCenter = focalCenter(
                     from: faces.map(\.boundingBox.cgRect),
-                    maxSpreadWidth: 0.45,
-                    maxSpreadHeight: 0.45
+                    minArea: 0.004,
+                    secondaryAreaRatio: 0.35,
+                    maxSpreadWidth: 0.55,
+                    maxSpreadHeight: 0.50
                 ) {
                     return faceCenter
                 }
@@ -1719,7 +1723,9 @@ private nonisolated enum HeroFocalPointDetector {
                 let salientRects = observation.salientObjects.map(\.boundingBox.cgRect)
                 if let salientCenter = focalCenter(
                     from: salientRects,
-                    maxSpreadWidth: 0.60,
+                    minArea: 0.005,
+                    secondaryAreaRatio: 0.35,
+                    maxSpreadWidth: 0.65,
                     maxSpreadHeight: 0.55
                 ) {
                     return salientCenter
@@ -1734,21 +1740,41 @@ private nonisolated enum HeroFocalPointDetector {
 
     private static func focalCenter(
         from rects: [CGRect],
+        minArea: CGFloat,
+        secondaryAreaRatio: CGFloat,
         maxSpreadWidth: CGFloat,
         maxSpreadHeight: CGFloat
     ) -> CGPoint? {
-        let valid = rects.filter { $0.width * $0.height >= 0.002 }
+        let valid = rects.filter { $0.width * $0.height >= minArea }
         guard let largest = valid.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
             return nil
         }
 
         let largestArea = largest.width * largest.height
-        let significant = valid.filter { ($0.width * $0.height) >= largestArea * 0.25 }
-        let union = significant.dropFirst().reduce(largest) { $0.union($1) }
-        let target = (union.width <= maxSpreadWidth && union.height <= maxSpreadHeight) ? union : largest
+        let significant = valid.filter { ($0.width * $0.height) >= largestArea * secondaryAreaRatio }
+        let union = significant.reduce(largest) { $0.union($1) }
 
-        let x = min(max(target.midX, 0), 1)
-        let y = min(max(1.0 - target.midY, 0), 1)
+        let targetX: CGFloat
+        let targetY: CGFloat
+        if union.width <= maxSpreadWidth && union.height <= maxSpreadHeight {
+            var totalWeight: CGFloat = 0
+            var weightedX: CGFloat = 0
+            var weightedY: CGFloat = 0
+            for rect in significant {
+                let area = rect.width * rect.height
+                totalWeight += area
+                weightedX += rect.midX * area
+                weightedY += rect.midY * area
+            }
+            targetX = totalWeight > 0 ? weightedX / totalWeight : largest.midX
+            targetY = totalWeight > 0 ? weightedY / totalWeight : largest.midY
+        } else {
+            targetX = largest.midX
+            targetY = largest.midY
+        }
+
+        let x = min(max(targetX, 0), 1)
+        let y = min(max(1.0 - targetY, 0), 1)
         return CGPoint(x: x, y: y)
     }
 }

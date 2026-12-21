@@ -51,7 +51,7 @@ struct PreferencesSettingsView: View {
 
             // MARK: - Home Screen Section
             Section {
-                Toggle(isOn: $bindablePreferences.showHomeTrailerHero) {
+                Toggle(isOn: $bindablePreferences.showHomeHero) {
                     SettingsIconLabel(
                         icon: "play.rectangle.fill",
                         color: .orange,

@@ -8,86 +8,192 @@
 import SwiftUI
 import BaseColors
 
-/// Capsule play button shared by the featured carousel (`TrailerHero`) and the horizontal detail action bar.
-struct HeroPlayButton: View {
+enum HeroPlayButtonMetrics {
+    static let height: CGFloat = 42
+    static let spacing: CGFloat = 9
+    static let badgeBottomPadding: CGFloat = 9
+}
+
+/// Shared play-button action row used by `HeroCarousel` and `MediaDetailView`.
+/// Renders the floating episode badge outside `GlassEffectContainer` so Liquid Glass
+/// never composites it behind the play button.
+struct HeroPlayButtonRow<Trailing: View, ContextMenuContent: View>: View {
+
     let itemName: String
-    let episodeLabel: String?
     var isWide: Bool = false
     var isPreparing: Bool = false
     var isDisabled: Bool = false
     let playbackProgress: ItemPlaybackProgress?
-    var customHeight: CGFloat? = nil
-    var customWidth: CGFloat? = nil
-    var fillsAvailableWidth: Bool = false
-    var progressBarWidth: CGFloat? = nil
-    var foregroundColor: Color = .black
-    var trackColor: Color = .black.opacity(0.18)
-    var fillColor: Color = .black
-    var glassTint: Color = .white.opacity(0.95)
-    var usesExternalGlass: Bool = false
+    var floatingEpisodeLabel: String? = nil
+    var badgeAccessibilityLabel: String? = nil
     let action: () -> Void
+    private let hasContextMenu: Bool
+    private let contextMenu: () -> ContextMenuContent
+    private let trailing: () -> Trailing
 
-    private var height: CGFloat {
-        customHeight ?? (isWide ? 44 : 40)
+    init(
+        itemName: String,
+        isWide: Bool = false,
+        isPreparing: Bool = false,
+        isDisabled: Bool = false,
+        playbackProgress: ItemPlaybackProgress?,
+        floatingEpisodeLabel: String? = nil,
+        badgeAccessibilityLabel: String? = nil,
+        action: @escaping () -> Void,
+        @ViewBuilder contextMenu: @escaping () -> ContextMenuContent,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.itemName = itemName
+        self.isWide = isWide
+        self.isPreparing = isPreparing
+        self.isDisabled = isDisabled
+        self.playbackProgress = playbackProgress
+        self.floatingEpisodeLabel = floatingEpisodeLabel
+        self.badgeAccessibilityLabel = badgeAccessibilityLabel
+        self.action = action
+        self.hasContextMenu = true
+        self.contextMenu = contextMenu
+        self.trailing = trailing
     }
 
-    private var width: CGFloat {
-        if let customWidth {
-            return customWidth
-        }
-        if let playbackProgress {
-            let hasHours = playbackProgress.remainingMinutes >= 60
-            if episodeLabel != nil {
-                if hasHours {
-                    return isWide ? 232 : 208
-                }
-                return isWide ? 208 : 186
-            }
-            if hasHours {
-                return isWide ? 184 : 172
-            }
-            return isWide ? 160 : 150
-        }
-        return isWide ? 140 : 136
-    }
-
-    private var progressFontSize: CGFloat {
-        if customHeight != nil {
-            return isWide ? 15 : 14.5
-        }
-        return isWide ? 15 : 14
-    }
-
-    private var labelFontSize: CGFloat {
-        if customHeight != nil {
-            return isWide ? 16 : 15.5
-        }
-        return isWide ? 16 : 15
+    init(
+        itemName: String,
+        isWide: Bool = false,
+        isPreparing: Bool = false,
+        isDisabled: Bool = false,
+        playbackProgress: ItemPlaybackProgress?,
+        floatingEpisodeLabel: String? = nil,
+        badgeAccessibilityLabel: String? = nil,
+        action: @escaping () -> Void,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) where ContextMenuContent == EmptyView {
+        self.itemName = itemName
+        self.isWide = isWide
+        self.isPreparing = isPreparing
+        self.isDisabled = isDisabled
+        self.playbackProgress = playbackProgress
+        self.floatingEpisodeLabel = floatingEpisodeLabel
+        self.badgeAccessibilityLabel = badgeAccessibilityLabel
+        self.action = action
+        self.hasContextMenu = false
+        self.contextMenu = { EmptyView() }
+        self.trailing = trailing
     }
 
     var body: some View {
-        let baseButton = Button(action: action) {
+        GlassEffectContainer(spacing: HeroPlayButtonMetrics.spacing) {
+            HStack(spacing: HeroPlayButtonMetrics.spacing) {
+                playButton
+                    .anchorPreference(key: HeroPlayButtonBoundsKey.self, value: .bounds) { $0 }
+
+                trailing()
+            }
+        }
+        // Render the episode badge outside GlassEffectContainer so Liquid Glass never composites it behind the button.
+        .overlayPreferenceValue(HeroPlayButtonBoundsKey.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor, let floatingEpisodeLabel {
+                    let buttonRect = proxy[anchor]
+                    HeroEpisodeBadge(
+                        episodeLabel: floatingEpisodeLabel,
+                        accessibilityLabel: badgeAccessibilityLabel
+                    )
+                    .zIndex(1)
+                    .position(x: buttonRect.midX, y: buttonRect.maxY)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .padding(.bottom, floatingEpisodeLabel != nil ? HeroPlayButtonMetrics.badgeBottomPadding : 0)
+    }
+
+    @ViewBuilder
+    private var playButton: some View {
+        let button = HeroPlayButton(
+            itemName: itemName,
+            isWide: isWide,
+            isPreparing: isPreparing,
+            isDisabled: isDisabled,
+            playbackProgress: playbackProgress,
+            height: HeroPlayButtonMetrics.height,
+            action: action
+        )
+
+        if hasContextMenu {
+            button
+                .contentShape(.contextMenuPreview, Capsule())
+                .contextMenu {
+                    contextMenu()
+                }
+        } else {
+            button
+        }
+    }
+}
+
+private struct HeroEpisodeBadge: View {
+    let episodeLabel: String
+    var accessibilityLabel: String? = nil
+
+    var body: some View {
+        Text(episodeLabel)
+            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+            .foregroundStyle(Color.mainOpp)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .padding(.horizontal, 5.5)
+            .padding(.vertical, 3)
+            .frame(minWidth: 40)
+            .glassEffect(.regular, in: Capsule())
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            .accessibilityLabel(accessibilityLabel ?? "Up next \(episodeLabel)")
+    }
+}
+
+private struct HeroPlayButtonBoundsKey: PreferenceKey {
+    nonisolated static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+private struct HeroPlayButton: View {
+    let itemName: String
+    let isWide: Bool
+    let isPreparing: Bool
+    let isDisabled: Bool
+    let playbackProgress: ItemPlaybackProgress?
+    let height: CGFloat
+    let action: () -> Void
+
+    private var isPlayDisabled: Bool {
+        isPreparing || isDisabled
+    }
+
+    private var progressFontSize: CGFloat {
+        isWide ? 12.5 : 12
+    }
+
+    private var labelFontSize: CGFloat {
+        isWide ? 13.5 : 13
+    }
+
+    private var activeTint: Color {
+        Color.main.opacity(isPlayDisabled ? 0.35 : 1.0)
+    }
+
+    var body: some View {
+        Button(action: action) {
             Group {
                 if let playbackProgress {
-                    HStack(spacing: episodeLabel != nil ? (isWide ? 8 : 7) : (isWide ? 9 : 8)) {
-                        HStack(spacing: isWide ? 7 : 6) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: progressFontSize, weight: .semibold))
-
-                            if let episodeLabel {
-                                Text(episodeLabel)
-                                    .font(.system(size: progressFontSize, weight: .semibold, design: .rounded))
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                        }
+                    HStack(spacing: isWide ? 9 : 8) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: progressFontSize, weight: .semibold))
 
                         HeroPlayProgressBar(
                             progress: playbackProgress.progress,
-                            isWide: isWide || customHeight != nil,
-                            trackColor: trackColor,
-                            fillColor: fillColor,
-                            barWidth: progressBarWidth
+                            fillColor: activeTint
                         )
 
                         Text(playbackProgress.remainingText)
@@ -96,11 +202,11 @@ struct HeroPlayButton: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, episodeLabel != nil ? (isWide ? 15 : 13) : (isWide ? 16 : 14))
+                    .padding(.horizontal, isWide ? 16 : 14)
                 } else {
                     HStack(spacing: 8) {
                         Image(systemName: "play.fill")
-                        Text(episodeLabel ?? "Play")
+                        Text("Play")
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
@@ -108,75 +214,54 @@ struct HeroPlayButton: View {
                     .padding(.horizontal, 12)
                 }
             }
-            .foregroundStyle(foregroundColor)
-            .frame(width: fillsAvailableWidth ? nil : width, height: height)
-            .frame(maxWidth: fillsAvailableWidth ? .infinity : nil)
+            .foregroundStyle(activeTint)
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-
-        if usesExternalGlass {
-            baseButton
-                .disabled(isPreparing || isDisabled)
-                .animation(.snappy(duration: 0.25), value: playbackProgress != nil)
-                .accessibilityLabel(accessibilityLabel)
-        } else {
-            baseButton
-                .glassEffect(
-                    .regular.tint(glassTint).interactive(),
-                    in: Capsule()
-                )
-                .disabled(isPreparing || isDisabled)
-                .opacity((isPreparing || isDisabled) ? 0.65 : 1)
-                .animation(.snappy(duration: 0.25), value: playbackProgress != nil)
-                .accessibilityLabel(accessibilityLabel)
-        }
+        .glassEffect(
+            .regular.tint(Color.mainOpp.opacity(0.95)).interactive(),
+            in: Capsule()
+        )
+        .disabled(isPlayDisabled)
+        .opacity(isPlayDisabled ? 0.65 : 1)
+        .animation(.snappy(duration: 0.25), value: playbackProgress != nil)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     private var accessibilityLabel: String {
-        switch (playbackProgress, episodeLabel) {
-        case let (.some(progress), .some(episode)):
-            return "Continue watching \(itemName), \(episode), \(progress.accessibilityRemainingText)"
-        case let (.some(progress), .none):
-            return "Continue watching \(itemName), \(progress.accessibilityRemainingText)"
-        case let (.none, .some(episode)):
-            return "Play \(itemName), \(episode)"
-        case (.none, .none):
-            return "Play \(itemName)"
+        if let playbackProgress {
+            return "Continue watching \(itemName), \(playbackProgress.accessibilityRemainingText)"
         }
+        return "Play \(itemName)"
     }
 }
 
-struct HeroPlayProgressBar: View {
-    let progress: Double
-    let isWide: Bool
-    var trackColor: Color = .black.opacity(0.18)
-    var fillColor: Color = .black
-    var barWidth: CGFloat? = nil
+private struct HeroPlayProgressBar: View {
+    private static let trackHeight: CGFloat = 5
+    private static let barWidth: CGFloat = 58
 
-    private var trackHeight: CGFloat {
-        isWide ? 6 : 5
-    }
+    let progress: Double
+    let fillColor: Color
 
     var body: some View {
         GeometryReader { proxy in
-            let totalWidth = max(proxy.size.width, trackHeight)
+            let totalWidth = max(proxy.size.width, Self.trackHeight)
             let clamped = min(max(progress, 0), 1)
-            let fillWidth = max(trackHeight, totalWidth * clamped)
+            let fillWidth = max(Self.trackHeight, totalWidth * clamped)
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(trackColor)
-                    .frame(height: trackHeight)
+                    .fill(Color.main.opacity(0.18))
+                    .frame(height: Self.trackHeight)
 
                 Capsule()
                     .fill(fillColor)
-                    .frame(width: fillWidth, height: trackHeight)
+                    .frame(width: fillWidth, height: Self.trackHeight)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .frame(height: trackHeight)
-        .frame(width: barWidth)
-        .frame(maxWidth: barWidth == nil ? .infinity : nil)
+        .frame(width: Self.barWidth, height: Self.trackHeight)
     }
 }

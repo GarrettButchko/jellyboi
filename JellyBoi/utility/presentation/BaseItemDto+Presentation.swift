@@ -695,24 +695,24 @@ extension Array where Element == BaseItemDto {
 extension BaseItemDto {
     /// Generates a unique transition identifier for navigation zoom animations.
     /// - Parameters:
-    ///   - isTrailerHero: Whether the item is displayed in the Home trailer hero.
+    ///   - isHeroCarousel: Whether the item is displayed in the Home hero carousel.
     ///   - rowKey: An optional row identifier (e.g. section row id) to distinguish shelf items.
     /// - Returns: An `AnyHashable` identifier to use with `matchedTransitionSource` and `.zoom(sourceID:)`.
-    public func zoomTransitionID(isTrailerHero: Bool = false, rowKey: String? = nil) -> AnyHashable {
+    public func zoomTransitionID(isHeroCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
         if let id {
-            return Self.zoomTransitionID(itemID: id, isTrailerHero: isTrailerHero, rowKey: rowKey)
+            return Self.zoomTransitionID(itemID: id, isHeroCarousel: isHeroCarousel, rowKey: rowKey)
         }
-        if isTrailerHero || rowKey != nil {
-            return Self.zoomTransitionID(itemID: nil, isTrailerHero: isTrailerHero, rowKey: rowKey)
+        if isHeroCarousel || rowKey != nil {
+            return Self.zoomTransitionID(itemID: nil, isHeroCarousel: isHeroCarousel, rowKey: rowKey)
         }
         return AnyHashable(self)
     }
 
     /// Generates a unique transition identifier for navigation zoom animations from an optional item ID.
-    public static func zoomTransitionID(itemID: String?, isTrailerHero: Bool = false, rowKey: String? = nil) -> AnyHashable {
+    public static func zoomTransitionID(itemID: String?, isHeroCarousel: Bool = false, rowKey: String? = nil) -> AnyHashable {
         let identifier = itemID ?? ""
-        if isTrailerHero {
-            return AnyHashable("trailer-hero-\(identifier)")
+        if isHeroCarousel {
+            return AnyHashable("hero-carousel-\(identifier)")
         }
         if let rowKey {
             return AnyHashable("\(rowKey)-\(identifier)")

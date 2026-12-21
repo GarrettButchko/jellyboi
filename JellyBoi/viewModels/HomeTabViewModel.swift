@@ -119,21 +119,21 @@ final class HomeTabViewModel {
         return library.isLibraryEmpty
     }
 
-    // MARK: - Trailer Hero Composition & State
+    // MARK: - Hero Carousel Composition & State
 
-    /// Item IDs shown in the Home trailer hero. Precomputed in background by
-    /// LibraryViewModel as a random selection of items with local trailers.
-    var trailerHeroItemIDs: [String] {
+    /// Item IDs shown in the Home hero carousel. Precomputed by LibraryViewModel
+    /// as a random selection of movies and TV shows from the library.
+    var heroCarouselItemIDs: [String] {
         #if DEBUG
-        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideTrailerHero == true { return [] }
+        if debugSettings?.hideAllHomeRows == true || debugSettings?.hideHeroCarousel == true { return [] }
         #endif
-        return library.trailerHeroItemIDs
+        return library.heroCarouselItemIDs
     }
 
     /// Preserved hero slide index so that navigating to another view and back
     /// does not reset the hero back to the first slide.
     @ObservationIgnored
-    var trailerHeroIndex: Int? = nil
+    var heroCarouselIndex: Int? = nil
 
     func item(for id: String) -> BaseItemDto? {
         library.item(for: id)

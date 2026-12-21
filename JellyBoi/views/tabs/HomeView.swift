@@ -21,8 +21,8 @@ struct HomeView: View {
     @State private var selectedStat: HomeStatCategory?
     @State private var viewportHeight: CGFloat = 0
 
-    private var showsTrailerHero: Bool {
-        preferences.showHomeTrailerHero && !viewModel.trailerHeroItemIDs.isEmpty
+    private var showsHeroCarousel: Bool {
+        preferences.showHomeHero && !viewModel.heroCarouselItemIDs.isEmpty
     }
 
     var body: some View {
@@ -53,10 +53,10 @@ struct HomeView: View {
                                 message: "Add movies or TV shows to your Jellyfin server to see them here."
                             )
                         } else {
-                            if showsTrailerHero {
-                                TrailerHero(
-                                    itemIDs: viewModel.trailerHeroItemIDs,
-                                    initialIndex: viewModel.trailerHeroIndex ?? 0,
+                            if showsHeroCarousel {
+                                HeroCarousel(
+                                    itemIDs: viewModel.heroCarouselItemIDs,
+                                    initialIndex: viewModel.heroCarouselIndex ?? 0,
                                     namespace: zoomTransition,
                                     containerHeight: max(viewportHeight - 72, 0),
                                     isPageActive: selectedDetailSheet == nil && selectedStat == nil,
@@ -69,7 +69,7 @@ struct HomeView: View {
                                         if let client = serverViewModel.client {
                                             libraryViewModel.prefetchBackdrops(
                                                 around: index,
-                                                itemIDs: viewModel.trailerHeroItemIDs,
+                                                itemIDs: viewModel.heroCarouselItemIDs,
                                                 client: client
                                             )
                                             libraryViewModel.prefetchPosters(around: index, client: client)
@@ -130,13 +130,6 @@ struct HomeView: View {
                     statResultsView(for: stat)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { _, newHeight in
-                if viewportHeight != newHeight {
-                    viewportHeight = newHeight
-                }
-            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Text("Home")
@@ -153,7 +146,17 @@ struct HomeView: View {
             }
             .background(Color.bg.ignoresSafeArea())
         }
-        .background(Color.bg.ignoresSafeArea())
+        .background {
+            Color.bg
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { _, newHeight in
+                    if abs(viewportHeight - newHeight) > 0.5 {
+                        viewportHeight = newHeight
+                    }
+                }
+        }
     }
 
     @ViewBuilder

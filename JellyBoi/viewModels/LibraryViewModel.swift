@@ -34,7 +34,7 @@ class LibraryViewModel {
     private(set) var recentlyAddedShowIDs: [String] = []
     private(set) var recentlyAddedIDs: [String] = []
     private(set) var resumeShowIDs: [String] = []
-    private(set) var trailerHeroItemIDs: [String] = []
+    private(set) var heroCarouselItemIDs: [String] = []
     private(set) var genres: [GenreCount] = []
     
     // stores episode ids with their series id as key
@@ -231,7 +231,7 @@ class LibraryViewModel {
         recentlyAddedShowIDs = []
         recentlyAddedIDs = []
         resumeShowIDs = []
-        trailerHeroItemIDs = []
+        heroCarouselItemIDs = []
         genres = []
         episodesBySeriesID = [:]
         errorMessage = nil
@@ -266,7 +266,7 @@ class LibraryViewModel {
             let snapshot = try await repository.fetchLibrarySnapshot(using: client, userID: effectiveUserID)
             apply(snapshot)
             errorMessage = nil
-            scheduleTrailerHeroPreparation()
+            scheduleHeroCarouselPreparation()
         } catch is CancellationError {
             return
         } catch {
@@ -469,14 +469,14 @@ class LibraryViewModel {
     // MARK: - Hero Selection
 
     /// Picks up to six random movies or TV shows from across the library each time it loads.
-    private func scheduleTrailerHeroPreparation() {
+    private func scheduleHeroCarouselPreparation() {
         let pool = movieIDs + tvShowIDs
         guard !pool.isEmpty else {
-            trailerHeroItemIDs = []
+            heroCarouselItemIDs = []
             return
         }
 
-        trailerHeroItemIDs = Array(pool.shuffled().prefix(6))
+        heroCarouselItemIDs = Array(pool.shuffled().prefix(6))
     }
 
     private static func computeGenres(
@@ -501,7 +501,7 @@ class LibraryViewModel {
     // MARK: - Prefetching & Artwork
 
     func prefetchBackdrops(around index: Int, itemIDs: [String]? = nil, client: JellyfinClient) {
-        let targetIDs = itemIDs ?? trailerHeroItemIDs
+        let targetIDs = itemIDs ?? heroCarouselItemIDs
         let neighbors = [index - 1, index, index + 1]
             .filter { $0 >= 0 && $0 < targetIDs.count }
         var cardURLs: [URL] = []
@@ -541,7 +541,7 @@ class LibraryViewModel {
 
     func prefetchArtwork(client: JellyfinClient) {
         var backdropURLs: [URL] = []
-        for id in trailerHeroItemIDs.prefix(10) {
+        for id in heroCarouselItemIDs.prefix(10) {
             if let cardURL = self[id]?.heroCardArtworkURL(client: client) {
                 backdropURLs.append(cardURL)
             }

@@ -14,48 +14,30 @@ extension MediaDetailView {
     var playButtonSection: some View {
         let isPlayDisabled = detailVM.isPlayDisabled || playbackManager.isPreparing
 
-        return HStack(spacing: 12) {
-            HeroPlayButton(
-                itemName: detailVM.displayItem?.name ?? "item",
-                episodeLabel: nil,
-                isWide: horizontalSizeClass == .regular,
-                isPreparing: playbackManager.isPreparing,
-                isDisabled: detailVM.isPlayDisabled,
-                playbackProgress: detailVM.targetPlaybackProgress,
-                customHeight: 52,
-                fillsAvailableWidth: true,
-                progressBarWidth: 70,
-                foregroundColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
-                trackColor: Color.main.opacity(0.18),
-                fillColor: Color.main.opacity(isPlayDisabled ? 0.35 : 1.0),
-                glassTint: .mainOpp.opacity(0.95),
-                usesExternalGlass: false
-            ) {
+        return HeroPlayButtonRow(
+            itemName: detailVM.displayItem?.name ?? "item",
+            isWide: horizontalSizeClass == .regular,
+            isPreparing: playbackManager.isPreparing,
+            isDisabled: detailVM.isPlayDisabled,
+            playbackProgress: detailVM.targetPlaybackProgress,
+            floatingEpisodeLabel: detailVM.targetEpisodeLabel,
+            badgeAccessibilityLabel: detailVM.targetEpisodeLabel.map {
+                detailVM.displayItem?.type == .series ? "Up next \($0)" : $0
+            },
+            action: {
                 detailVM.handlePlayTap()
-            }
-            .contentShape(.contextMenuPreview, Capsule())
-            .contextMenu {
+            },
+            contextMenu: {
                 playbackMenuContent
-            }
-            .anchorPreference(key: PlaybackGroupBoundsKey.self, value: .bounds) { $0 }
-
-            if detailVM.shouldShowOptionsButton {
-                optionsButton
-            }
-        }
-        .frame(maxWidth: 620)
-        .padding(.horizontal, 16)
-        .overlayPreferenceValue(PlaybackGroupBoundsKey.self) { anchor in
-            GeometryReader { proxy in
-                if let anchor, let episodeLabel = detailVM.targetEpisodeLabel {
-                    let groupRect = proxy[anchor]
-                    episodeBadge(episodeLabel)
-                        .position(x: groupRect.midX, y: groupRect.maxY)
-                        .allowsHitTesting(false)
+            },
+            trailing: {
+                if detailVM.shouldShowOptionsButton {
+                    optionsButton
                 }
             }
-        }
-        .padding(.bottom, detailVM.targetEpisodeLabel != nil ? 12 : 0)
+        )
+        .frame(maxWidth: 620)
+        .padding(.horizontal, 16)
         .animation(.contentReveal, value: isPlayDisabled)
         .animation(.contentReveal, value: detailVM.targetPlaybackProgress)
         .animation(.contentReveal, value: detailVM.targetEpisodeLabel)
@@ -67,9 +49,9 @@ extension MediaDetailView {
             showOptionsSheet = true
         } label: {
             Image(systemName: "gearshape.fill")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.mainOpp.opacity(isOptionsDisabled ? 0.35 : 1.0))
-                .frame(width: 52, height: 52)
+                .frame(width: HeroPlayButtonMetrics.height, height: HeroPlayButtonMetrics.height)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -77,20 +59,6 @@ extension MediaDetailView {
         .glassEffect(.regular.interactive(), in: Circle())
         .accessibilityLabel("Playback Settings")
         .animation(.contentReveal, value: isOptionsDisabled)
-    }
-
-    private func episodeBadge(_ episodeLabel: String) -> some View {
-        Text(episodeLabel)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(Color.mainOpp)
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .frame(minWidth: 50)
-            .glassEffect(.regular, in: Capsule())
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-            .accessibilityLabel(detailVM.displayItem?.type == .series ? "Up next \(episodeLabel)" : episodeLabel)
     }
 
     // MARK: - Playback Menu Content
@@ -128,10 +96,3 @@ extension MediaDetailView {
     }
 }
 
-private struct PlaybackGroupBoundsKey: PreferenceKey {
-    nonisolated static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = value ?? nextValue()
-    }
-}
