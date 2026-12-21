@@ -30,8 +30,203 @@ nonisolated enum TrailerHeroLayout {
     /// Seconds each slide stays on screen before advancing.
     static let autoAdvanceInterval: TimeInterval = 12
 
+    // Balanced carousel spring & gesture tuning.
+    static let dragSettleSpring = Spring(duration: 0.44, bounce: 0.19)
+    static let programmaticSpring = Spring(duration: 0.49, bounce: 0.14)
+    static let swipeVelocityProjection: CGFloat = 0.22
+    static let swipeCommitFraction: CGFloat = 0.26
+    static let maxInitialSpringVelocity: CGFloat = 2100
+    static let edgeRubberBandCoefficient: CGFloat = 0.55
+
     static func portraitHeight(forContainerHeight containerHeight: CGFloat) -> CGFloat {
         min(max(containerHeight * heightFraction, min(minCardHeight, containerHeight * 0.75)), maxCardHeight)
+    }
+
+    /// Asymptotic iOS-style rubber-band resistance for non-looping drags.
+    static func rubberBand(_ translation: CGFloat, dimension: CGFloat) -> CGFloat {
+        guard dimension > 0 else { return translation * 0.25 }
+        let absTranslation = abs(translation)
+        let resisted = (1.0 - (1.0 / ((absTranslation * edgeRubberBandCoefficient / dimension) + 1.0))) * dimension
+        return translation < 0 ? -resisted : resisted
+    }
+}
+
+/// Isolated 120Hz `CADisplayLink` spring driver for the hero carousel track.
+/// Drives a single `(slotProgress, springVelocity, springTarget)` state so rapid
+/// back-to-back flicks cleanly replace velocity instead of additively stacking
+/// overlapping SwiftUI `interpolatingSpring` animations.
+@Observable
+@MainActor
+private final class CarouselMotionState {
+    /// Continuous position in page units (`-slotProgress * pageWidth` points).
+    var slotProgress: CGFloat
+
+    @ObservationIgnored private(set) var currentSlot: Int
+    @ObservationIgnored private var dragBaseProgress: CGFloat = 0
+    @ObservationIgnored private var currentPageWidth: CGFloat = 0
+
+    @ObservationIgnored private var displayLink: CADisplayLink?
+    @ObservationIgnored private var lastTimestamp: CFTimeInterval?
+    @ObservationIgnored private var activeSpring: Spring?
+    @ObservationIgnored private var springTarget: Double = 0
+    @ObservationIgnored private var springVelocity: Double = 0
+    @ObservationIgnored private var onSettled: (() -> Void)?
+
+    private final class DisplayLinkProxy: NSObject {
+        weak var owner: CarouselMotionState?
+
+        init(owner: CarouselMotionState) {
+            self.owner = owner
+        }
+
+        @MainActor
+        @objc func tick(_ link: CADisplayLink) {
+            guard let owner else {
+                link.invalidate()
+                return
+            }
+            owner.stepSpring(link)
+        }
+    }
+
+    init(displaySlot: Int) {
+        self.currentSlot = displaySlot
+        self.slotProgress = CGFloat(displaySlot)
+    }
+
+    func updatePageWidth(_ width: CGFloat) {
+        if abs(currentPageWidth - width) > 0.5 {
+            currentPageWidth = width
+            if activeSpring != nil {
+                stopSpring()
+                slotProgress = CGFloat(currentSlot)
+            }
+        }
+    }
+
+    func beginDrag(pageWidth: CGFloat, recenter: (Int) -> Int?) {
+        stopSpring()
+        var live = slotProgress
+
+        if let canonical = recenter(currentSlot) {
+            let slotDelta = CGFloat(canonical - currentSlot)
+            currentSlot = canonical
+            live += slotDelta
+        }
+        slotProgress = live
+        dragBaseProgress = live
+    }
+
+    func updateDrag(translation: CGFloat, pageWidth: CGFloat, isLooping: Bool) {
+        guard pageWidth > 0 else { return }
+        let rawProgress = dragBaseProgress - (translation / pageWidth)
+        if isLooping {
+            slotProgress = rawProgress
+        } else {
+            let rawPt = (CGFloat(currentSlot) - rawProgress) * pageWidth
+            let resistedPt = TrailerHeroLayout.rubberBand(rawPt, dimension: pageWidth)
+            slotProgress = CGFloat(currentSlot) - (resistedPt / pageWidth)
+        }
+    }
+
+    func currentOffsetPoints(forPageWidth pageWidth: CGFloat) -> CGFloat {
+        (CGFloat(currentSlot) - slotProgress) * pageWidth
+    }
+
+    func animate(
+        toSlot targetSlot: Int,
+        pageWidth: CGFloat,
+        spring: Spring,
+        velocity: CGFloat? = nil,
+        onSettled: (() -> Void)? = nil
+    ) {
+        currentSlot = targetSlot
+        activeSpring = spring
+        springTarget = Double(targetSlot)
+        self.onSettled = onSettled
+
+        if let velocity {
+            let clamped = min(
+                max(velocity, -TrailerHeroLayout.maxInitialSpringVelocity),
+                TrailerHeroLayout.maxInitialSpringVelocity
+            )
+            springVelocity = pageWidth > 0 ? Double(-clamped / pageWidth) : 0
+        }
+
+        lastTimestamp = nil
+        startDisplayLinkIfNeeded()
+    }
+
+    func setSlotWithoutAnimation(_ slot: Int) {
+        stopSpring()
+        currentSlot = slot
+        dragBaseProgress = CGFloat(slot)
+        slotProgress = CGFloat(slot)
+    }
+
+    func cancelAndReset() {
+        setSlotWithoutAnimation(currentSlot)
+    }
+
+    private func startDisplayLinkIfNeeded() {
+        guard displayLink == nil else { return }
+        let proxy = DisplayLinkProxy(owner: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopSpring() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTimestamp = nil
+        activeSpring = nil
+        springVelocity = 0
+        onSettled = nil
+    }
+
+    private func stepSpring(_ link: CADisplayLink) {
+        guard let spring = activeSpring else {
+            stopSpring()
+            return
+        }
+
+        let now = link.timestamp
+        let dt: TimeInterval
+        if let lastTimestamp {
+            dt = min(max(now - lastTimestamp, 1.0 / 240.0), 1.0 / 30.0)
+        } else {
+            dt = 1.0 / 120.0
+        }
+        lastTimestamp = now
+
+        var value = Double(slotProgress)
+        var velocity = springVelocity
+        spring.update(value: &value, velocity: &velocity, target: springTarget, deltaTime: dt)
+
+        if abs(value - springTarget) < 0.0008 && abs(velocity) < 0.005 {
+            let finalTarget = CGFloat(springTarget)
+            let settled = onSettled
+            stopSpring()
+            slotProgress = finalTarget
+            settled?()
+        } else {
+            slotProgress = CGFloat(value)
+            springVelocity = velocity
+        }
+    }
+}
+
+/// Leaf wrapper that isolates per-frame offset reads away from `TrailerHero` and its cards.
+private struct CarouselMotionTrack<Content: View>: View {
+    let motion: CarouselMotionState
+    let pageWidth: CGFloat
+    let content: Content
+
+    var body: some View {
+        content
+            .offset(x: -motion.slotProgress * pageWidth)
     }
 }
 
@@ -91,8 +286,8 @@ struct TrailerHero: View {
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     @State private var activeIndex: Int
-    @State private var displaySlot: Int
-    @State private var dragOffset: CGFloat = 0
+    @State private var motion: CarouselMotionState
+    @State private var carouselPageWidth: CGFloat = 0
     @State private var loadedItemIDs: [String] = []
     @State private var favoriteOverrides: [String: Bool] = [:]
     @State private var inFlightFavoriteIDs: Set<String> = []
@@ -101,7 +296,6 @@ struct TrailerHero: View {
     @State private var isUserScrolling = false
     @State private var openActionsMenuCount = 0
     @State private var isWideCard = false
-    @State private var wrapRecenterTask: Task<Void, Never>?
 
     init(
         itemIDs: [String],
@@ -122,7 +316,7 @@ struct TrailerHero: View {
         let clamped = itemIDs.isEmpty ? 0 : min(max(0, initialIndex), itemIDs.count - 1)
         let padding = itemIDs.count > 1 ? 2 : 0
         _activeIndex = State(initialValue: clamped)
-        _displaySlot = State(initialValue: clamped + padding)
+        _motion = State(initialValue: CarouselMotionState(displaySlot: clamped + padding))
     }
 
     private struct HeroLoopSlot: Identifiable {
@@ -249,10 +443,9 @@ struct TrailerHero: View {
         }
         .onDisappear {
             isVisible = false
-            wrapRecenterTask?.cancel()
             isUserScrolling = false
             openActionsMenuCount = 0
-            dragOffset = 0
+            motion.cancelAndReset()
         }
         .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
         .onChange(of: currentItem?.isFavorite) { _, _ in
@@ -263,7 +456,6 @@ struct TrailerHero: View {
         }
         .task(id: itemIDs) {
             guard !itemIDs.isEmpty else { return }
-            wrapRecenterTask?.cancel()
             let targetIndex: Int
             if loadedItemIDs.isEmpty {
                 targetIndex = min(max(0, initialIndex), itemIDs.count - 1)
@@ -275,7 +467,6 @@ struct TrailerHero: View {
             loadedItemIDs = itemIDs
             activeIndex = targetIndex
             setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: targetIndex))
-            dragOffset = 0
             interactionToken = UUID()
             notifyActiveItem()
         }
@@ -336,39 +527,46 @@ struct TrailerHero: View {
                 && proxy.size.height >= TrailerHeroLayout.wideCardMinHeight
 
             ZStack(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(loopedSlots) { slot in
-                        AspectCappedCardLayout(
-                            aspectRatio: TrailerHeroLayout.cardAspectRatio
-                        ) {
-                            if let item = libraryViewModel.item(for: slot.itemID) {
-                                heroCard(
-                                    for: item,
-                                    isActive: slot.itemIndex == activeIndex,
-                                    isCanonical: !slot.isSentinel
-                                )
-                            } else {
-                                placeholderLayer
-                                    .clipShape(
-                                        RoundedRectangle(
-                                            cornerRadius: TrailerHeroLayout.cardCornerRadius,
-                                            style: .continuous
-                                        )
+                CarouselMotionTrack(
+                    motion: motion,
+                    pageWidth: pageWidth,
+                    content: HStack(spacing: 0) {
+                        ForEach(loopedSlots) { slot in
+                            AspectCappedCardLayout(
+                                aspectRatio: TrailerHeroLayout.cardAspectRatio
+                            ) {
+                                if let item = libraryViewModel.item(for: slot.itemID) {
+                                    heroCard(
+                                        for: item,
+                                        isActive: slot.itemIndex == activeIndex,
+                                        isCanonical: !slot.isSentinel
                                     )
+                                } else {
+                                    placeholderLayer
+                                        .clipShape(
+                                            RoundedRectangle(
+                                                cornerRadius: TrailerHeroLayout.cardCornerRadius,
+                                                style: .continuous
+                                            )
+                                        )
+                                }
                             }
+                            .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
+                            .frame(width: pageWidth, height: proxy.size.height)
                         }
-                        .padding(.horizontal, TrailerHeroLayout.horizontalPadding)
-                        .frame(width: pageWidth, height: proxy.size.height)
                     }
-                }
-                .frame(width: pageWidth, height: proxy.size.height, alignment: .leading)
-                .offset(x: -CGFloat(displaySlot) * pageWidth + dragOffset)
+                    .frame(width: pageWidth, height: proxy.size.height, alignment: .leading)
+                )
 
                 HorizontalSwipeGestureView(
                     isEnabled: isPageActive && !itemIDs.isEmpty,
-                    onBegin: { beginCarouselDrag() },
+                    onBegin: { beginCarouselDrag(pageWidth: pageWidth) },
                     onChanged: { translation in
-                        dragOffset = itemIDs.count > 1 ? translation : translation * 0.25
+                        motion.updateDrag(
+                            translation: translation,
+                            pageWidth: pageWidth,
+                            isLooping: itemIDs.count > 1
+                        )
                     },
                     onEnded: { translation, velocity in
                         endCarouselDrag(
@@ -380,6 +578,12 @@ struct TrailerHero: View {
                 )
                 .frame(width: pageWidth, height: proxy.size.height)
                 .allowsHitTesting(false)
+            }
+            .onChange(of: pageWidth, initial: true) { _, newWidth in
+                motion.updatePageWidth(newWidth)
+                if abs(carouselPageWidth - newWidth) > 0.5 {
+                    carouselPageWidth = newWidth
+                }
             }
             .onChange(of: wideCard, initial: true) { _, newValue in
                 if isWideCard != newValue {
@@ -607,24 +811,32 @@ struct TrailerHero: View {
 
     // MARK: - Actions & Navigation
 
-    private func beginCarouselDrag() {
-        wrapRecenterTask?.cancel()
-        recenterSentinelSlotIfNeeded()
+    private func beginCarouselDrag(pageWidth: CGFloat) {
+        motion.beginDrag(pageWidth: pageWidth) { slot in
+            canonicalSlotIfSentinel(slot)
+        }
         isUserScrolling = true
         interactionToken = UUID()
     }
 
     private func endCarouselDrag(translation: CGFloat, velocity: CGFloat, pageWidth: CGFloat) {
         isUserScrolling = false
-        guard itemIDs.count > 1, !loopedSlots.isEmpty else {
-            withAnimation(.snappy(duration: 0.25)) {
-                dragOffset = 0
-            }
+        let isLooping = itemIDs.count > 1 && !loopedSlots.isEmpty
+        motion.updateDrag(translation: translation, pageWidth: pageWidth, isLooping: isLooping)
+
+        guard isLooping else {
+            motion.animate(
+                toSlot: motion.currentSlot,
+                pageWidth: pageWidth,
+                spring: TrailerHeroLayout.dragSettleSpring,
+                velocity: velocity * 0.35
+            )
             return
         }
 
-        let projected = translation + velocity * 0.25
-        let threshold = pageWidth * 0.35
+        let currentOffset = motion.currentOffsetPoints(forPageWidth: pageWidth)
+        let projected = currentOffset + velocity * TrailerHeroLayout.swipeVelocityProjection
+        let threshold = pageWidth * TrailerHeroLayout.swipeCommitFraction
         let step: Int
         if projected < -threshold {
             step = 1
@@ -634,7 +846,7 @@ struct TrailerHero: View {
             step = 0
         }
 
-        let targetSlot = min(max(displaySlot + step, 0), loopedSlots.count - 1)
+        let targetSlot = min(max(motion.currentSlot + step, 0), loopedSlots.count - 1)
         let targetIndex = loopedSlots[targetSlot].itemIndex
         let didChangeItem = targetIndex != activeIndex
 
@@ -644,41 +856,45 @@ struct TrailerHero: View {
             notifyActiveItem()
         }
 
-        withAnimation(.snappy(duration: 0.32)) {
-            displaySlot = targetSlot
-            dragOffset = 0
-        }
-
-        if loopedSlots[targetSlot].isSentinel {
-            wrapRecenterTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(380))
-                guard !Task.isCancelled, !isUserScrolling else { return }
-                recenterSentinelSlotIfNeeded()
-            }
-        }
+        let needsRecenter = loopedSlots[targetSlot].isSentinel
+        motion.animate(
+            toSlot: targetSlot,
+            pageWidth: pageWidth,
+            spring: TrailerHeroLayout.dragSettleSpring,
+            velocity: velocity,
+            onSettled: needsRecenter ? { recenterSentinelSlotIfNeeded() } : nil
+        )
     }
 
     private func advanceSlide() {
         guard itemIDs.count > 1 else { return }
         let isWrappingForward = activeIndex == itemIDs.count - 1
         let next = (activeIndex + 1) % itemIDs.count
-        wrapRecenterTask?.cancel()
+        let pageWidth = max(carouselPageWidth, 1)
 
         if isWrappingForward {
             let wrapSlot = canonicalSlot(forItemIndex: itemIDs.count - 1) + 1
             activeIndex = next
-            withAnimation(.snappy(duration: 0.45)) {
-                displaySlot = wrapSlot
-            }
-            wrapRecenterTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(550))
-                guard !Task.isCancelled, !isUserScrolling else { return }
-                recenterSentinelSlotIfNeeded()
+            if carouselPageWidth > 0 {
+                motion.animate(
+                    toSlot: wrapSlot,
+                    pageWidth: pageWidth,
+                    spring: TrailerHeroLayout.programmaticSpring,
+                    onSettled: { recenterSentinelSlotIfNeeded() }
+                )
+            } else {
+                setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: next))
             }
         } else {
             activeIndex = next
-            withAnimation(.snappy(duration: 0.45)) {
-                displaySlot = canonicalSlot(forItemIndex: next)
+            if carouselPageWidth > 0 {
+                motion.animate(
+                    toSlot: canonicalSlot(forItemIndex: next),
+                    pageWidth: pageWidth,
+                    spring: TrailerHeroLayout.programmaticSpring
+                )
+            } else {
+                setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: next))
             }
         }
         notifyActiveItem()
@@ -686,28 +902,35 @@ struct TrailerHero: View {
 
     private func selectSlide(at target: Int) {
         guard itemIDs.indices.contains(target), target != activeIndex else { return }
-        wrapRecenterTask?.cancel()
         interactionToken = UUID()
         activeIndex = target
-        withAnimation(.snappy(duration: 0.35)) {
-            displaySlot = canonicalSlot(forItemIndex: target)
+        let targetSlot = canonicalSlot(forItemIndex: target)
+        if carouselPageWidth > 0 {
+            motion.animate(
+                toSlot: targetSlot,
+                pageWidth: max(carouselPageWidth, 1),
+                spring: TrailerHeroLayout.programmaticSpring
+            )
+        } else {
+            setDisplaySlotWithoutAnimation(targetSlot)
         }
         notifyActiveItem()
     }
 
     private func setDisplaySlotWithoutAnimation(_ slot: Int) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            displaySlot = slot
-        }
+        motion.setSlotWithoutAnimation(slot)
+    }
+
+    private func canonicalSlotIfSentinel(_ slot: Int) -> Int? {
+        guard itemIDs.count > 1,
+              loopedSlots.indices.contains(slot),
+              loopedSlots[slot].isSentinel else { return nil }
+        return canonicalSlot(forItemIndex: loopedSlots[slot].itemIndex)
     }
 
     private func recenterSentinelSlotIfNeeded() {
-        guard itemIDs.count > 1,
-              loopedSlots.indices.contains(displaySlot),
-              loopedSlots[displaySlot].isSentinel else { return }
-        setDisplaySlotWithoutAnimation(canonicalSlot(forItemIndex: loopedSlots[displaySlot].itemIndex))
+        guard let canonical = canonicalSlotIfSentinel(motion.currentSlot) else { return }
+        setDisplaySlotWithoutAnimation(canonical)
     }
 
     private func notifyActiveItem() {
@@ -938,8 +1161,9 @@ private struct HorizontalSwipeGestureView: UIViewRepresentable {
 
             switch pan.state {
             case .began:
+                // Reset pan hysteresis offset so the card tracks 1:1 from 0pt without jumping.
+                pan.setTranslation(.zero, in: referenceView)
                 onBegin()
-                onChanged(translation)
             case .changed:
                 onChanged(translation)
             case .ended, .cancelled, .failed:
@@ -950,9 +1174,13 @@ private struct HorizontalSwipeGestureView: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard isEnabled, let probeView, probeView.window != nil, probeView.bounds.height > 0 else { return false }
+            guard isEnabled,
+                  let probeView,
+                  probeView.window != nil,
+                  probeView.bounds.width > 0,
+                  probeView.bounds.height > 0 else { return false }
             let location = touch.location(in: probeView)
-            return location.y >= 0 && location.y <= probeView.bounds.height
+            return probeView.bounds.contains(location)
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
