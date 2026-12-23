@@ -286,6 +286,7 @@ struct HeroCarousel: View {
     @Environment(\.presentMediaOrganizationSheet) private var presentOrganizationSheet
 
     @State private var activeIndex: Int
+    @State private var loadedArtworkItemIDs: Set<String> = []
     @State private var motion: CarouselMotionState
     @State private var loadedItemIDs: [String] = []
     @State private var favoriteOverrides: [String: Bool] = [:]
@@ -471,7 +472,39 @@ struct HeroCarousel: View {
 
     // MARK: - Portrait Card
 
-    private func heroCard(for item: BaseItemDto, isActive: Bool) -> some View {
+    private var activeItemID: String? {
+        itemIDs.indices.contains(activeIndex) ? itemIDs[activeIndex] : nil
+    }
+
+    private var isActiveCardReady: Bool {
+        guard let activeItemID else { return false }
+        if loadedArtworkItemIDs.contains(activeItemID) { return true }
+        guard let item = libraryViewModel.item(for: activeItemID) else { return false }
+        return cardArtworkURL(for: item) == nil
+    }
+
+    private func shouldLoadArtwork(for slot: HeroLoopSlot) -> Bool {
+        let count = itemIDs.count
+        guard count > 0 else { return false }
+        let canonical = canonicalSlot(forItemIndex: activeIndex)
+        if slot.id == canonical {
+            return true
+        }
+        guard isActiveCardReady else {
+            return false
+        }
+        if count <= 3 { return true }
+        return abs(slot.id - canonical) <= 1
+    }
+
+    private func handleArtworkLoadFinished(for itemID: String) {
+        let inserted = loadedArtworkItemIDs.insert(itemID).inserted
+        if inserted, itemID == activeItemID {
+            onActiveItemChange(activeIndex, itemID)
+        }
+    }
+
+    private func heroCard(for item: BaseItemDto, isActive: Bool, shouldLoad: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: HeroCarouselLayout.cardCornerRadius, style: .continuous)
 
         return ZStack(alignment: isWideCard ? .bottomLeading : .bottom) {
@@ -483,6 +516,7 @@ struct HeroCarousel: View {
                     artworkView(
                         for: item,
                         isActive: isActive,
+                        shouldLoad: shouldLoad,
                         focalAnchor: isWideCard ? CGPoint(x: 0.70, y: 0.50) : CGPoint(x: 0.50, y: 0.70)
                     )
                     bottomScrim(isWide: isWideCard)
@@ -525,7 +559,8 @@ struct HeroCarousel: View {
                                 if let item = libraryViewModel.item(for: slot.itemID) {
                                     heroCard(
                                         for: item,
-                                        isActive: slot.itemIndex == activeIndex
+                                        isActive: slot.itemIndex == activeIndex,
+                                        shouldLoad: shouldLoadArtwork(for: slot)
                                     )
                                 } else {
                                     HeroArtworkPlaceholder(iconSize: 90)
@@ -580,6 +615,7 @@ struct HeroCarousel: View {
     private func artworkView(
         for item: BaseItemDto,
         isActive: Bool,
+        shouldLoad: Bool,
         focalAnchor: CGPoint
     ) -> some View {
         ZStack {
@@ -589,8 +625,14 @@ struct HeroCarousel: View {
                 HeroArtworkView(
                     url: url,
                     isActive: isActive,
+                    shouldLoad: shouldLoad,
                     focalAnchor: focalAnchor,
-                    artworkCache: dependencies.artworkCache
+                    artworkCache: dependencies.artworkCache,
+                    onLoadFinished: {
+                        if let itemID = item.id {
+                            handleArtworkLoadFinished(for: itemID)
+                        }
+                    }
                 )
                 .id(item.id)
             }
@@ -749,7 +791,7 @@ struct HeroCarousel: View {
         let isLeading = alignment == .leading
         return HeroTitleView(
             title: item.name ?? "",
-            logoURL: item.logoURL(client: serverViewModel.client, maxWidth: 1600, quality: 100),
+            logoURL: item.heroLogoURL(client: serverViewModel.client),
             maxLogoWidth: maxWidth,
             maxLogoHeight: isLeading ? 76 : 68,
             alignment: alignment,
@@ -867,9 +909,8 @@ struct HeroCarousel: View {
 
     private func notifyActiveItem() {
         viewModel.heroCarouselIndex = activeIndex
-        if itemIDs.indices.contains(activeIndex) {
-            onActiveItemChange(activeIndex, itemIDs[activeIndex])
-        }
+        guard let activeItemID, isActiveCardReady else { return }
+        onActiveItemChange(activeIndex, activeItemID)
     }
 
     private func resumeEpisode(forSeriesID seriesID: String) -> BaseItemDto? {

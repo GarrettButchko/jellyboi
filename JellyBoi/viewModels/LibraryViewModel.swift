@@ -512,7 +512,7 @@ class LibraryViewModel {
                 cardURLs.append(cardURL)
                 urls.append(cardURL)
             }
-            if let logoURL = item.logoURL(client: client, maxWidth: 1600, quality: 100) {
+            if let logoURL = item.heroLogoURL(client: client) {
                 urls.append(logoURL)
             }
         }

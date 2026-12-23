@@ -265,7 +265,7 @@ struct MediaDetailView: View {
                 AppLogger.info("[BENCHMARK:ABANDON] engine=newBackend item_id=\(itemID) dwell_s=\(String(format: "%.2f", dwell)) did_trigger_api=false did_spawn_transcode=false was_session_orphaned=false")
             }
         }
-        .task(id: displayItem.id) {
+        .task(id: detailVM.sourceItemId) {
             if let client = serverViewModel.client {
                 await detailVM.load(
                     client: client,

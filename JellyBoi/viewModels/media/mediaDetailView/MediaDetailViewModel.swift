@@ -462,7 +462,8 @@ class MediaDetailViewModel {
             return
         }
 
-        // STAGE 1 & 2 in parallel: Fetch essential details and series/collections concurrently
+        // STAGE 1, 2 & 3 in parallel: Fetch essential details, series/collections, and below-the-fold
+        // secondary content concurrently instead of gating Stage 3 behind Stages 1 & 2.
         let actors = (currentItem.people ?? []).filter { $0.type == .actor }
         let requiresMediaSources = !isSeries && !isBoxSet && !isPlaylist
         let hasPlayableSources = !requiresMediaSources || !(currentItem.mediaSources ?? []).isEmpty
@@ -489,6 +490,17 @@ class MediaDetailViewModel {
             }
         }()
 
+        let shouldLoadSecondary = !isBoxSet && !isPlaylist && !isEpisode
+        let initialSpecialCount = currentItem.specialFeatureCount
+        async let secondaryTask: (similar: [String], features: [String])? = { @MainActor in
+            guard shouldLoadSecondary else { return nil }
+            async let similarFetch = loadSimilarItems(itemID: itemID, client: client, userID: userID)
+            async let featuresFetch: [String] = initialSpecialCount == 0
+                ? []
+                : loadSpecialFeatures(itemID: itemID, client: client, userID: userID)
+            return await (similarFetch, featuresFetch)
+        }()
+
         let fetchedItem = await fetchedItemTask
         guard !Task.isCancelled else { return }
 
@@ -509,21 +521,13 @@ class MediaDetailViewModel {
         _ = await seriesOrCollectionTask
         guard !Task.isCancelled else { return }
 
-        // STAGE 3: Secondary below-the-fold content (Similar items & Special features)
-        if !isBoxSet && !isPlaylist && !isEpisode {
-            let specialCount = displayItem?.specialFeatureCount ?? 0
-            async let similarFetch = loadSimilarItems(itemID: itemID, client: client, userID: userID)
-            async let featuresFetch: [String] = specialCount == 0
-                ? []
-                : loadSpecialFeatures(itemID: itemID, client: client, userID: userID)
-
-            let (similar, features) = await (similarFetch, featuresFetch)
+        if let secondary = await secondaryTask {
             guard !Task.isCancelled else { return }
-
-            self.similarItems = similar
-            self.specialFeatures = features
-            self.secondaryStatus = (similar.isEmpty && features.isEmpty) ? .empty : .loaded
+            self.similarItems = secondary.similar
+            self.specialFeatures = secondary.features
+            self.secondaryStatus = (secondary.similar.isEmpty && secondary.features.isEmpty) ? .empty : .loaded
         } else {
+            guard !Task.isCancelled else { return }
             self.similarItems = []
             self.specialFeatures = []
             self.secondaryStatus = .empty

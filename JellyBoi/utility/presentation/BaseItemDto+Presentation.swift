@@ -489,12 +489,32 @@ extension BaseItemDto {
         )
     }
 
+    /// Shared URL parameters for hero artwork and logos so `HeroCarousel`, `HeroSection`,
+    /// and `LibraryViewModel` prefetching always hit the same cache entries.
+    public static let heroBackdropMaxWidth = 1280
+    public static let heroBackdropQuality = 70
+    public static let heroThumbnailMaxWidth = 1600
+    public static let heroThumbnailQuality = 70
+    public static let heroPosterMaxWidth = 1200
+    public static let heroPosterQuality = 70
+    public static let heroLogoMaxWidth = 1600
+    public static let heroLogoQuality = 100
+
+    /// Resolves the shared transparent title logo URL for Featured Hero cards, detail headers, and preloading.
+    public func heroLogoURL(client: JellyfinClient?) -> URL? {
+        logoURL(
+            client: client,
+            maxWidth: Self.heroLogoMaxWidth,
+            quality: Self.heroLogoQuality
+        )
+    }
+
     /// Computes wide artwork that does not have the title baked into it.
     /// Falls back to the parent backdrop for episodes.
     public func heroBackdropURL(
         client: JellyfinClient?,
-        maxWidth: Int = 1920,
-        quality: Int = 95
+        maxWidth: Int = heroBackdropMaxWidth,
+        quality: Int = heroBackdropQuality
     ) -> URL? {
         guard let client else { return nil }
 
@@ -517,11 +537,17 @@ extension BaseItemDto {
         return nil
     }
 
-    /// Resolves high-resolution artwork for Featured Hero cards and preloading.
+    /// Resolves high-resolution artwork for Featured Hero cards, detail headers, and preloading.
     public func heroCardArtworkURL(client: JellyfinClient?) -> URL? {
-        heroBackdropURL(client: client, maxWidth: 2560, quality: 95)
-            ?? thumbnailURL(client: client, parameters: .thumbnail(maxWidth: 1600, quality: 95))
-            ?? posterURL(client: client, parameters: .poster(maxWidth: 1200, quality: 95))
+        heroBackdropURL(client: client)
+            ?? thumbnailURL(
+                client: client,
+                parameters: .thumbnail(maxWidth: Self.heroThumbnailMaxWidth, quality: Self.heroThumbnailQuality)
+            )
+            ?? posterURL(
+                client: client,
+                parameters: .poster(maxWidth: Self.heroPosterMaxWidth, quality: Self.heroPosterQuality)
+            )
     }
 
     /// Computes the poster URL for the item using the given client.

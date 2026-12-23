@@ -22,23 +22,18 @@ extension MediaDetailView {
         if displayItem.type == .episode {
             return displayItem.thumbnailURL(
                 client: serverViewModel.client,
-                parameters: .thumbnail(maxWidth: 1600, quality: 100)
-            ) ?? displayItem.heroBackdropURL(client: serverViewModel.client, maxWidth: 1920, quality: 100)
+                parameters: .thumbnail(
+                    maxWidth: BaseItemDto.heroThumbnailMaxWidth,
+                    quality: BaseItemDto.heroThumbnailQuality
+                )
+            ) ?? displayItem.heroBackdropURL(client: serverViewModel.client)
         }
-        return displayItem.heroBackdropURL(client: serverViewModel.client, maxWidth: 1920, quality: 100)
-            ?? displayItem.thumbnailURL(
-                client: serverViewModel.client,
-                parameters: .thumbnail(maxWidth: 1600, quality: 100)
-            )
-            ?? displayItem.posterURL(
-                client: serverViewModel.client,
-                parameters: .detailPoster(quality: 100)
-            )
+        return displayItem.heroCardArtworkURL(client: serverViewModel.client)
     }
 
     private var heroLogoURL: URL? {
         guard displayItem.type != .episode else { return nil }
-        return displayItem.logoURL(client: serverViewModel.client, maxWidth: 1200, quality: 100)
+        return displayItem.heroLogoURL(client: serverViewModel.client)
     }
 
     private var heroBackdropURLs: [URL] {
